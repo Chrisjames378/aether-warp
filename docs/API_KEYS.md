@@ -1,66 +1,49 @@
-# AETHER-WARP API key configuration
+# AETHER-WARP OpenAI API key configuration
 
-AETHER-WARP already supports server-side credentials for multiple AI providers. The hybrid router reads these environment variables at runtime and determines provider availability without returning credential values to the browser.
+AETHER-WARP is configured to use OpenAI as its only AI provider. All AI requests and model failover use the single server-side `OPENAI_API_KEY` secret. Separate Gemini, Claude, Groq, DeepSeek, Mistral, OpenRouter, or Ollama credentials are not required.
 
-## Supported AI providers
+## Create your OpenAI API key
 
-| Provider | Environment variable | Used for |
-|---|---|---|
-| OpenAI | `OPENAI_API_KEY` | OpenAI model routes |
-| OpenRouter | `OPENROUTER_API_KEY` | OpenRouter gateway |
-| Groq | `GROQ_API_KEY` | Groq fast and reasoning routes |
-| Anthropic | `ANTHROPIC_API_KEY` | Claude routes |
-| DeepSeek | `DEEPSEEK_API_KEY` | DeepSeek chat and reasoning |
-| Mistral | `MISTRAL_API_KEY` | Mistral Large |
-| Google Gemini | `GEMINI_API_KEY` | Gemini routes |
-| Ollama | `OLLAMA_URL` | Local/self-hosted Ollama endpoint (no API key required by this integration) |
+1. Open the [OpenAI API keys page](https://platform.openai.com/api-keys).
+2. Sign in to your OpenAI Platform account.
+3. Create a new secret key for AETHER-WARP staging.
+4. Copy it once and keep it private.
 
-Configure only the providers you want to use. The application can fall back between configured providers; having a key does not guarantee provider billing, quota, model access, or live availability.
+ChatGPT subscriptions and API Platform billing are separate. API usage may incur separate charges. Set an API usage budget/limit in the OpenAI Platform before enabling live requests.
 
-## Fly.io staging secrets
+## Configure Fly.io staging
 
-From the repository root, after signing in to the intended Fly organization and selecting the staging app:
+After Fly.io account access is authorised and the staging app is available, run this command in your own terminal. Paste the key only into the terminal or secure secret workflow, never into chat or GitHub:
 
 ```sh
-fly secrets set OPENAI_API_KEY='your-key'
+fly secrets set OPENAI_API_KEY='your-openai-api-key' --app aether-warp-staging-chrisjames378
 ```
 
-For additional providers, set their secrets explicitly:
+Inspect configured secret names without revealing values:
 
 ```sh
-fly secrets set GEMINI_API_KEY='your-key' GROQ_API_KEY='your-key'
-fly secrets set ANTHROPIC_API_KEY='your-key' OPENROUTER_API_KEY='your-key'
-fly secrets set DEEPSEEK_API_KEY='your-key' MISTRAL_API_KEY='your-key'
+fly secrets list --app aether-warp-staging-chrisjames378
 ```
 
-These commands update Fly's encrypted runtime secret store and restart Machines as needed. Use the actual secret values in your local terminal only; do not paste them into chat, source files, GitHub issues, pull requests, or browser-visible frontend settings. Do not use a `VITE_*` prefix for provider secrets.
-
-To inspect configured secret names without displaying their values:
+To rotate or remove the key:
 
 ```sh
-fly secrets list
-```
-
-To remove a provider credential:
-
-```sh
-fly secrets unset OPENAI_API_KEY
+fly secrets set OPENAI_API_KEY='new-key' --app aether-warp-staging-chrisjames378
+fly secrets unset OPENAI_API_KEY --app aether-warp-staging-chrisjames378
 ```
 
 ## Local development
 
-Copy `.env.example` to `.env`, add keys locally, and keep `.env` untracked. Never commit a populated `.env` file. Restart the server after changing environment variables.
+Copy `.env.example` to `.env`, add `OPENAI_API_KEY`, and keep `.env` untracked. Restart the server after changing environment variables.
 
-## Security notes
+## Security requirements
 
-- Credentials are server-only environment variables. Do not add endpoints that return key values, prefixes, or hashes to the client.
-- Do not store provider keys in mission JSON state, browser local storage, frontend build variables, or logs.
-- Use separate provider credentials for staging and production, with minimum required provider permissions and spend limits.
-- Rotate a key immediately if it is accidentally exposed.
-- An unset key means that provider is unavailable; the router should continue to use eligible configured fallbacks.
-- A configured key is not a live integration test. Verify provider access with a deliberate low-cost request and review provider usage/billing independently.
-- Fly secrets are not included in the image or repository. This change does not create Fly resources or deploy the app.
+- Keep the key server-side. Never use a `VITE_*` prefix, browser storage, frontend configuration, logs, or source control.
+- Use a dedicated staging key, separate from production.
+- Apply an OpenAI Platform usage budget and monitor usage.
+- Rotate the key immediately if it is exposed.
+- A configured key indicates presence only; it does not prove billing, model access, quota, or successful live API connectivity.
 
-## Current readiness
+## Deployment readiness
 
-The AI router already recognises the provider variables above. The Fly staging deployment remains gated on API and WebSocket authentication/authorization, persistence and backup review, and the separate Fly account authorization step. Do not use live customer or billing credentials in staging.
+This repository change does not create Fly.io resources, set secrets, or deploy the application. Public deployment remains gated on API and WebSocket authentication/authorization, durable storage and backup review, and Fly.io account authorisation.
