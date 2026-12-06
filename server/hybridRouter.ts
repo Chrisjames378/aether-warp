@@ -274,18 +274,18 @@ export const STRATEGY_AGENT_PRESETS: Record<
   },
 };
 
-function hasConfiguredSecret(value: string | undefined): boolean {
+export function isConfiguredSecret(value: string | undefined): boolean {
   const secret = value?.trim();
   if (!secret) return false;
   return !/^(my_|your_|replace[_-]?me|changeme|placeholder)/i.test(secret);
 }
 
 function hasOpenAiKey(): boolean {
-  return hasConfiguredSecret(process.env.OPENAI_API_KEY);
+  return isConfiguredSecret(process.env.OPENAI_API_KEY);
 }
 
 function hasGeminiKey(): boolean {
-  return hasConfiguredSecret(process.env.GEMINI_API_KEY);
+  return isConfiguredSecret(process.env.GEMINI_API_KEY);
 }
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -441,11 +441,11 @@ export function formatUpstreamApiError(err: unknown): {
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   const hasOpenAI = hasOpenAiKey();
   const hasGemini = hasGeminiKey();
-  const hasOpenRouter = hasConfiguredSecret(process.env.OPENROUTER_API_KEY);
-  const hasGroq = hasConfiguredSecret(process.env.GROQ_API_KEY);
-  const hasAnthropic = hasConfiguredSecret(process.env.ANTHROPIC_API_KEY);
-  const hasDeepSeek = hasConfiguredSecret(process.env.DEEPSEEK_API_KEY);
-  const hasMistral = hasConfiguredSecret(process.env.MISTRAL_API_KEY);
+  const hasOpenRouter = isConfiguredSecret(process.env.OPENROUTER_API_KEY);
+  const hasGroq = isConfiguredSecret(process.env.GROQ_API_KEY);
+  const hasAnthropic = isConfiguredSecret(process.env.ANTHROPIC_API_KEY);
+  const hasDeepSeek = isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
+  const hasMistral = isConfiguredSecret(process.env.MISTRAL_API_KEY);
 
   let hasOllama = false;
   const ollamaUrl = process.env.OLLAMA_URL?.trim();
@@ -731,18 +731,18 @@ function isProviderConfigured(modelId: HybridModelId): boolean {
   ) {
     return hasOpenAiKey();
   }
-  if (modelId === 'openrouter-auto') return hasConfiguredSecret(process.env.OPENROUTER_API_KEY);
+  if (modelId === 'openrouter-auto') return isConfiguredSecret(process.env.OPENROUTER_API_KEY);
   if (modelId === 'groq-llama-3.3-70b' || modelId === 'groq-deepseek-r1') {
-    return hasConfiguredSecret(process.env.GROQ_API_KEY);
+    return isConfiguredSecret(process.env.GROQ_API_KEY);
   }
   if (modelId === 'anthropic-claude-haiku' || modelId === 'anthropic-claude-sonnet') {
-    return hasConfiguredSecret(process.env.ANTHROPIC_API_KEY);
+    return isConfiguredSecret(process.env.ANTHROPIC_API_KEY);
   }
   if (modelId === 'deepseek-chat' || modelId === 'deepseek-reasoner') {
-    return hasConfiguredSecret(process.env.DEEPSEEK_API_KEY);
+    return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
   }
   if (modelId === 'mistral-large') {
-    return hasConfiguredSecret(process.env.MISTRAL_API_KEY);
+    return isConfiguredSecret(process.env.MISTRAL_API_KEY);
   }
   if (modelId.startsWith('gemini-')) return hasGeminiKey();
   if (modelId === 'ollama-local') {
@@ -842,7 +842,7 @@ async function invokeSingleModel(
     modelId === 'openai-o3-mini'
   ) {
     const openaiKey = process.env.OPENAI_API_KEY?.trim();
-    if (!hasConfiguredSecret(openaiKey)) {
+    if (!isConfiguredSecret(openaiKey)) {
       throw new HybridRouterError(
         'OPENAI_API_KEY is not configured in Settings -> Secrets on the server.',
         400,
