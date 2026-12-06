@@ -14,6 +14,7 @@ export interface ProviderAttempt {
   success: boolean;
   latencyMs: number;
   statusCode?: number;
+  countsTowardCircuit?: boolean;
   at: string;
 }
 
@@ -69,12 +70,14 @@ export function recordProviderAttempt(attempt: ProviderAttempt, now = Date.now()
     current.circuitOpenUntil = 0;
   } else {
     current.failures += 1;
-    current.consecutiveFailures += 1;
+    if (attempt.countsTowardCircuit !== false) {
+      current.consecutiveFailures += 1;
+      if (current.consecutiveFailures >= FAILURE_THRESHOLD) {
+        current.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
+      }
+    }
     current.lastFailureAt = attempt.at;
     current.lastStatusCode = attempt.statusCode ?? null;
-    if (current.consecutiveFailures >= FAILURE_THRESHOLD) {
-      current.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
-    }
   }
   stats.set(attempt.provider, current);
   history.push({ ...attempt });
