@@ -1664,7 +1664,8 @@ async function startServer() {
       addSpend(primary.costUsd);
 
       let verifier: HybridConsensusResult['verifier'] | undefined;
-      if (mode === 'dual-consensus') {
+      let verifierSkippedReason: string | undefined;
+      if (mode === 'dual-consensus' && checkBudget()) {
         const critique = await callHybridModelWithFallback(
           verifierModel,
           `${contextHeader}\n\nOriginal Query: ${prompt}\n\nPrimary Model (${primary.modelId}) Draft:\n${primary.text}\n\nAudit the primary draft for relativistic edge cases, energy conservation errors, or thermal bottlenecks and deliver a concise verification verdict.`,
@@ -1679,6 +1680,8 @@ async function startServer() {
           latencyMs: critique.latencyMs,
           costUsd: critique.costUsd,
         };
+      } else if (mode === 'dual-consensus') {
+        verifierSkippedReason = 'Daily spend limit reached after the primary response; verifier call was skipped to protect the configured budget.';
       }
 
       const totalCostUsd = Number(
@@ -1715,6 +1718,7 @@ async function startServer() {
           costUsd: primary.costUsd,
         },
         verifier,
+        verifierSkippedReason,
         consensusReview,
         totalCostUsd,
         totalCostNzd: Number((totalCostUsd * USD_TO_NZD).toFixed(4)),
