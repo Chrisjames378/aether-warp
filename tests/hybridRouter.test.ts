@@ -5,6 +5,7 @@ import {
   formatUpstreamApiError,
   getModelCostRate,
   resolveConfiguredModel,
+  isConfiguredSecret,
 } from '../server/hybridRouter.ts';
 
 test('configured provider selection honours a preferred available model', () => {
@@ -70,4 +71,16 @@ test('reasoning fallback prefers the reasoning-backed Gemini alias over Flash-ba
     resolveConfiguredModel('mistral-large', ['gemini-4-neon', 'gemini-4-hydrogen-high']),
     'gemini-4-hydrogen-high',
   );
+});
+
+
+test('API credential readiness rejects empty and common placeholder values', () => {
+  for (const value of [undefined, '', '   ', 'your-api-key', 'my_secret', 'replace-me', 'changeme', 'placeholder-value']) {
+    assert.equal(isConfiguredSecret(value), false, String(value));
+  }
+});
+
+test('API credential readiness accepts non-placeholder secrets without exposing them', () => {
+  assert.equal(isConfiguredSecret('sk-proj-example-realistic-secret-value'), true);
+  assert.equal(isConfiguredSecret('AIzaSyExampleRealisticSecretValue'), true);
 });
