@@ -741,6 +741,17 @@ async function startServer() {
         prompt: string,
         systemInstruction: string,
       ): Promise<Awaited<ReturnType<typeof callHybridModelWithFallback>> | null> => {
+        if (!checkBudget()) {
+          failedAgentCount += 1;
+          await appendAgentLog(
+            role,
+            'Agent skipped: daily spend limit reached before dispatch; no provider request was made.',
+            0,
+            0,
+            { error: true },
+          );
+          return null;
+        }
         try {
           const result = await callHybridModelWithFallback(modelId, prompt, systemInstruction);
           appendEvidenceRecord({
