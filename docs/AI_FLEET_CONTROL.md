@@ -61,3 +61,10 @@ Protected endpoints:
 Successful specialist model responses are recorded with agent, provider/model identifier, timestamp, source kind, claim text, and SHA-256 chain linkage. Model-generated content is explicitly labelled `unverified`; the ledger does not turn model output into scientific evidence or independently corroborate a claim. The in-memory ledger retains the newest 500 records and maintains a rolling anchor hash so the retained segment can still be verified.
 
 External papers, measurements, calculations, and human reviews must be recorded with their actual source and reviewed before changing a record's status to corroborated. This first implementation is process-local and resets on restart; durable storage, reviewer identity, and signed external-source capture remain staging follow-up work.
+
+
+## Multi-model disagreement review
+
+The dual-model consensus endpoint now returns a `consensusReview` object alongside both model outputs. It looks for explicit opposing language in selected safety, feasibility, stability, and evidence-strength phrases, and highlights numeric values that appear in only one output. It also reports a simple lexical-overlap score.
+
+This is a triage aid, not a semantic contradiction detector. It can miss subtle conflicts, flag harmless differences in context or units, and cannot establish agreement, factual accuracy, or scientific validity. A result of `no_obvious_conflict_detected` must never be interpreted as model consensus or independent verification. Both outputs are stored as `unverified` evidence records.
