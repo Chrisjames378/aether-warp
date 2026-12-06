@@ -37,3 +37,27 @@ This is process-local telemetry: counters and circuit state reset when the serve
 - No secrets are included in health output.
 - No automatic production deployment or branch merge is performed by this change.
 - Provider credentials, model access, billing, and external rate limits still require real staging smoke tests.
+
+
+## Protected operations diagnostics
+
+The fleet and evidence-chain endpoints require the server-side `AI_FLEET_HEALTH_TOKEN` secret. Set a randomly generated token of at least 24 characters in the staging environment and send it only as an HTTP bearer token:
+
+```http
+Authorization: Bearer <AI_FLEET_HEALTH_TOKEN>
+```
+
+- Without a valid configured token, these endpoints remain hidden (404).
+- A missing or invalid bearer token receives 401.
+- Token comparison uses constant-time byte comparison after checking equal lengths.
+- Never place this token in browser code, public environment variables, source control, URLs, or client logs.
+
+Protected endpoints:
+- `GET /api/ai-fleet/health` — provider configuration and runtime telemetry.
+- `GET /api/evidence/chain` — bounded evidence provenance ledger and hash-chain verification.
+
+## Evidence provenance ledger
+
+Successful specialist model responses are recorded with agent, provider/model identifier, timestamp, source kind, claim text, and SHA-256 chain linkage. Model-generated content is explicitly labelled `unverified`; the ledger does not turn model output into scientific evidence or independently corroborate a claim. The in-memory ledger retains the newest 500 records and maintains a rolling anchor hash so the retained segment can still be verified.
+
+External papers, measurements, calculations, and human reviews must be recorded with their actual source and reviewed before changing a record's status to corroborated. This first implementation is process-local and resets on restart; durable storage, reviewer identity, and signed external-source capture remain staging follow-up work.
