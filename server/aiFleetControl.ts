@@ -51,10 +51,12 @@ function emptyStats(): ProviderStats {
   };
 }
 
-export function recordProviderAttempt(attempt: ProviderAttempt): void {
+export function recordProviderAttempt(attempt: ProviderAttempt, now = Date.now()): void {
   const current = stats.get(attempt.provider) ?? emptyStats();
   current.attempts += 1;
-  current.lastLatencyMs = Math.max(0, Math.round(attempt.latencyMs));
+  current.lastLatencyMs = Number.isFinite(attempt.latencyMs)
+    ? Math.max(0, Math.round(attempt.latencyMs))
+    : 0;
   current.averageLatencyMs = Math.round(
     current.averageLatencyMs +
       (current.lastLatencyMs - current.averageLatencyMs) / current.attempts,
@@ -71,7 +73,7 @@ export function recordProviderAttempt(attempt: ProviderAttempt): void {
     current.lastFailureAt = attempt.at;
     current.lastStatusCode = attempt.statusCode ?? null;
     if (current.consecutiveFailures >= FAILURE_THRESHOLD) {
-      current.circuitOpenUntil = Date.now() + CIRCUIT_COOLDOWN_MS;
+      current.circuitOpenUntil = now + CIRCUIT_COOLDOWN_MS;
     }
   }
   stats.set(attempt.provider, current);
