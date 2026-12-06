@@ -6,6 +6,8 @@ import {
   getModelCostRate,
   resolveConfiguredModel,
   isConfiguredSecret,
+  getAvailableHybridModels,
+  isProviderConfigured,
 } from '../server/hybridRouter.ts';
 
 test('configured provider selection honours a preferred available model', () => {
@@ -78,4 +80,21 @@ test('API credential readiness rejects empty and common placeholder values', () 
 test('API credential readiness accepts non-placeholder secrets without exposing them', () => {
   assert.equal(isConfiguredSecret('sk-proj-example-realistic-secret-value'), true);
   assert.equal(isConfiguredSecret('AIzaSyExampleRealisticSecretValue'), true);
+});
+
+
+test('provider availability is restricted to OpenAI models with one OpenAI key', async () => {
+  const previous = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'sk-proj-test-key-for-unit-tests';
+  try {
+    assert.equal(isProviderConfigured('openai-gpt-4o-mini'), true);
+    assert.equal(isProviderConfigured('gemini-3.1-flash-lite'), false);
+    assert.equal(isProviderConfigured('groq-llama-3.3-70b'), false);
+    const models = await getAvailableHybridModels();
+    assert.equal(models.length, 4);
+    assert.ok(models.every((model) => model.provider === 'OpenAI' && model.available));
+  } finally {
+    if (previous === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous;
+  }
 });
