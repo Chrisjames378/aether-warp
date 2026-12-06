@@ -1140,6 +1140,7 @@ export async function callHybridModelWithFallback(
 
   let firstUpstreamError: HybridRouterError | null = null;
   let attemptedCount = 0;
+  const providersAlreadyCountedForCircuit = new Set<FleetProvider>();
   const providerByModel: Record<string, FleetProvider> = {
     'openai-gpt-4o-mini': 'OpenAI', 'openai-gpt-4.1-mini': 'OpenAI',
     'openai-gpt-4o': 'OpenAI', 'openai-o3-mini': 'OpenAI',
@@ -1166,12 +1167,23 @@ export async function callHybridModelWithFallback(
       return result;
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
+      const isTransientProviderFailure =
+        formatted.statusCode === 408 ||
+        formatted.statusCode === 429 ||
+        formatted.statusCode >= 500;
+      const countsTowardCircuit =
+        isTransientProviderFailure &&
+        !providersAlreadyCountedForCircuit.has(candidateProvider);
+      if (countsTowardCircuit) {
+        providersAlreadyCountedForCircuit.add(candidateProvider);
+      }
       recordProviderAttempt({
         provider: candidateProvider,
         modelId: candidate,
         success: false,
         latencyMs: Date.now() - attemptStarted,
         statusCode: formatted.statusCode,
+        countsTowardCircuit,
         at: new Date().toISOString(),
       });
       if (!firstUpstreamError) {
