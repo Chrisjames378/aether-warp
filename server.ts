@@ -33,6 +33,7 @@ import { getAiFleetSnapshot } from './server/aiFleetControl';
 import { appendEvidenceRecord, getEvidenceSnapshot } from './server/evidenceLedger';
 import { isAuthorizedOpsRequest } from './server/opsAccess';
 import { reviewConsensusOutputs } from './server/consensusReview';
+import { verifyPayPalWebhook } from './server/paypalWebhook';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -1870,7 +1871,11 @@ async function startServer() {
         process.env.NOTION_TOKEN?.trim() && process.env.NOTION_DATABASE_ID?.trim(),
       );
       const hasTermux = Boolean(process.env.TERMUX_WEBHOOK_URL?.trim());
-      const hasPaypalSig = Boolean(process.env.PAYPAL_WEBHOOK_SECRET?.trim());
+      const hasPaypalConfig = Boolean(
+        process.env.PAYPAL_CLIENT_ID?.trim() &&
+        process.env.PAYPAL_CLIENT_SECRET?.trim() &&
+        process.env.PAYPAL_WEBHOOK_ID?.trim(),
+      );
       const grounding = missionState.scienceGrounding;
 
       const items: IntegrationStatusItem[] = [
@@ -1919,11 +1924,11 @@ async function startServer() {
           id: 'paypal_hmac',
           name: 'PayPal Dual-Currency Webhook Listener',
           category: 'Billing',
-          configured: hasPaypalSig,
-          mode: hasPaypalSig ? 'HMAC Verified' : 'Secret Unset',
-          detail: hasPaypalSig
-            ? `NZD/USD FX locked at ${USD_TO_NZD.toFixed(2)} (${Object.keys(missionState.activeSubscriptions).length} verified sub records).`
-            : 'Configure PAYPAL_WEBHOOK_SECRET in Settings -> Secrets to verify incoming PayPal billing webhooks.',
+          configured: hasPaypalConfig,
+          mode: hasPaypalConfig ? 'PayPal API Verification Configured' : 'Verification Not Configured',
+          detail: hasPaypalConfig
+            ? `PayPal's verification API is configured (${Object.keys(missionState.activeSubscriptions).length} subscription records currently stored).`
+            : 'Configure PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID. Events are rejected until PayPal verification is configured.',
         },
       ];
 
@@ -2016,23 +2021,27 @@ async function startServer() {
     res.json({ status: 'dispatched', record, state: snapshot });
   });
 
-  // PayPal billing webhook (server-side HMAC check when PAYPAL_WEBHOOK_SECRET is configured)
-  app.post('/api/billing/paypal-webhook', (req, res) => {
-    const secret = process.env.PAYPAL_WEBHOOK_SECRET?.trim();
-    const transmissionSig = req.header('paypal-transmission-sig') || '';
-    if (secret) {
-      const expected = crypto
-        .createHmac('sha256', secret)
-        .update(JSON.stringify(req.body || {}))
-        .digest('hex');
-      if (
-        !transmissionSig ||
-        transmissionSig.length !== expected.length ||
-        !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(transmissionSig))
-      ) {
-        res.status(401).json({ error: 'Invalid PayPal webhook signature.' });
-        return;
-      }
+  // PayPal webhook: use PayPal's verification API; never trust unsigned events.
+  app.post('/api/billing/paypal-webhook', async (req, res) => {
+    const verified = await verifyPayPalWebhook(
+      {
+        transmissionId: req.get('paypal-transmission-id') || '',
+        transmissionTime: req.get('paypal-transmission-time') || '',
+        transmissionSignature: req.get('paypal-transmission-sig') || '',
+        certUrl: req.get('paypal-cert-url') || '',
+        authAlgorithm: req.get('paypal-auth-algo') || '',
+      },
+      req.body,
+      {
+        clientId: process.env.PAYPAL_CLIENT_ID,
+        clientSecret: process.env.PAYPAL_CLIENT_SECRET,
+        webhookId: process.env.PAYPAL_WEBHOOK_ID,
+        apiBaseUrl: process.env.PAYPAL_API_BASE_URL,
+      },
+    );
+    if (!verified) {
+      res.status(401).json({ error: 'PayPal webhook verification failed or is not configured.' });
+      return;
     }
 
     const eventType = String(req.body?.event_type || '');
