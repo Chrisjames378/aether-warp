@@ -35,6 +35,7 @@ import { isAuthorizedOpsRequest } from './server/opsAccess';
 import { reviewConsensusOutputs } from './server/consensusReview';
 import { verifyPayPalWebhook } from './server/paypalWebhook';
 import { claimPayPalEvent } from './server/paypalEventGuard';
+import { allowWebhookRequest } from './server/webhookRateLimit';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -2024,6 +2025,12 @@ async function startServer() {
 
   // PayPal webhook: use PayPal's verification API; never trust unsigned events.
   app.post('/api/billing/paypal-webhook', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!allowWebhookRequest(clientKey)) {
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ error: 'Webhook verification rate limit exceeded.' });
+      return;
+    }
     const verified = await verifyPayPalWebhook(
       {
         transmissionId: req.get('paypal-transmission-id') || '',
