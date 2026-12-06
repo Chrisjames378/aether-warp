@@ -273,14 +273,18 @@ export const STRATEGY_AGENT_PRESETS: Record<
   },
 };
 
+function hasConfiguredSecret(value: string | undefined): boolean {
+  const secret = value?.trim();
+  if (!secret) return false;
+  return !/^(my_|your_|replace[_-]?me|changeme|placeholder)/i.test(secret);
+}
+
 function hasOpenAiKey(): boolean {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  return Boolean(apiKey && apiKey !== 'MY_OPENAI_API_KEY');
+  return hasConfiguredSecret(process.env.OPENAI_API_KEY);
 }
 
 function hasGeminiKey(): boolean {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+  return hasConfiguredSecret(process.env.GEMINI_API_KEY);
 }
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -436,11 +440,11 @@ export function formatUpstreamApiError(err: unknown): {
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   const hasOpenAI = hasOpenAiKey();
   const hasGemini = hasGeminiKey();
-  const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
-  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
-  const hasAnthropic = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
-  const hasDeepSeek = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
-  const hasMistral = Boolean(process.env.MISTRAL_API_KEY?.trim());
+  const hasOpenRouter = hasConfiguredSecret(process.env.OPENROUTER_API_KEY);
+  const hasGroq = hasConfiguredSecret(process.env.GROQ_API_KEY);
+  const hasAnthropic = hasConfiguredSecret(process.env.ANTHROPIC_API_KEY);
+  const hasDeepSeek = hasConfiguredSecret(process.env.DEEPSEEK_API_KEY);
+  const hasMistral = hasConfiguredSecret(process.env.MISTRAL_API_KEY);
 
   let hasOllama = false;
   const ollamaUrl = process.env.OLLAMA_URL?.trim();
@@ -842,7 +846,7 @@ async function invokeSingleModel(
     modelId === 'openai-o3-mini'
   ) {
     const openaiKey = process.env.OPENAI_API_KEY?.trim();
-    if (!openaiKey || openaiKey === 'MY_OPENAI_API_KEY') {
+    if (!hasConfiguredSecret(openaiKey)) {
       throw new HybridRouterError(
         'OPENAI_API_KEY is not configured in Settings -> Secrets on the server.',
         400,
@@ -1072,7 +1076,7 @@ async function invokeSingleModel(
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
-        model: 'llama3',
+        model: process.env.OLLAMA_MODEL?.trim() || 'llama3',
         prompt: `${systemInstruction}\n\n${prompt}`,
         stream: false,
       }),
