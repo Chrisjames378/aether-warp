@@ -10,10 +10,10 @@ import {
   isProviderConfigured,
 } from '../server/hybridRouter.ts';
 
-test('configured provider selection honours a preferred available model', () => {
+test('configured provider selection honours the preferred OpenAI model', () => {
   assert.equal(
-    resolveConfiguredModel('deepseek-reasoner', ['deepseek-reasoner', 'openai-gpt-4o-mini']),
-    'deepseek-reasoner',
+    resolveConfiguredModel('openai-gpt-4o', ['openai-gpt-4o', 'openai-gpt-4o-mini']),
+    'openai-gpt-4o',
   );
 });
 
