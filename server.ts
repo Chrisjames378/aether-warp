@@ -1776,14 +1776,22 @@ async function startServer() {
   });
 
   // AI Fleet Control Centre telemetry (runtime attempts only; no provider credentials exposed)
-  app.get('/api/ai-fleet/health', (_req, res) => {
-    res.json({
-      fleet: getAiFleetSnapshot(),
-      configuredModels: getAvailableHybridModels().then((models) =>
-        models.map(({ id, provider, tier, available }) => ({ id, provider, tier, configured: available })),
-      ),
-      note: 'Configured means a non-placeholder credential or reachable local Ollama endpoint exists; runtime health is measured only after actual requests.',
-    });
+  app.get('/api/ai-fleet/health', async (_req, res) => {
+    try {
+      const models = await getAvailableHybridModels();
+      res.json({
+        fleet: getAiFleetSnapshot(),
+        configuredModels: models.map(({ id, provider, tier, available }) => ({
+          id, provider, tier, configured: available,
+        })),
+        note: 'Configured means a non-placeholder credential or reachable local Ollama endpoint exists; runtime health is measured only after actual requests.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'AI fleet health lookup failed.',
+        fleet: getAiFleetSnapshot(),
+      });
+    }
   });
 
   // Unified Integrations Status Overview (non-secret diagnostics)
