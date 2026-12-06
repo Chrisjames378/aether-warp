@@ -33,3 +33,5 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Build Fly.io production container
+        run: docker build --tag aether-warp-ci .
