@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { recordProviderAttempt } from './aiFleetControl';
 import {
   AgentRole,
   HybridModelDescriptor,
@@ -1138,10 +1139,36 @@ export async function callHybridModelWithFallback(
 
   let firstUpstreamError: HybridRouterError | null = null;
   for (const candidate of executionOrder) {
+    const attemptStarted = Date.now();
     try {
-      return await invokeSingleModel(candidate, prompt, systemInstruction);
+      const result = await invokeSingleModel(candidate, prompt, systemInstruction);
+      recordProviderAttempt({
+        provider: result.provider as import('./aiFleetControl').FleetProvider,
+        modelId: candidate,
+        success: true,
+        latencyMs: result.latencyMs,
+        at: new Date().toISOString(),
+      });
+      return result;
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
+      const providerByModel: Record<string, import('./aiFleetControl').FleetProvider> = {
+        'openai-gpt-4o-mini': 'OpenAI', 'openai-gpt-4.1-mini': 'OpenAI',
+        'openai-gpt-4o': 'OpenAI', 'openai-o3-mini': 'OpenAI',
+        'openrouter-auto': 'OpenRouter', 'groq-llama-3.3-70b': 'Groq',
+        'groq-deepseek-r1': 'Groq', 'deepseek-chat': 'DeepSeek',
+        'deepseek-reasoner': 'DeepSeek', 'anthropic-claude-haiku': 'Anthropic',
+        'anthropic-claude-sonnet': 'Anthropic', 'mistral-large': 'Mistral',
+        'ollama-local': 'Local Ollama',
+      };
+      recordProviderAttempt({
+        provider: providerByModel[candidate] ?? 'Google Gemini',
+        modelId: candidate,
+        success: false,
+        latencyMs: Date.now() - attemptStarted,
+        statusCode: formatted.statusCode,
+        at: new Date().toISOString(),
+      });
       if (!firstUpstreamError) {
         firstUpstreamError = new HybridRouterError(
           formatted.message,
