@@ -53,3 +53,27 @@ test('snapshot bounds recent attempt history and reports open circuit totals', (
   assert.equal(snapshot.totals.attempts, 105);
   assert.equal(snapshot.totals.openCircuits, 0);
 });
+
+test('provider circuit expires deterministically after its cooldown', () => {
+  resetAiFleetTelemetry();
+  const now = 1_800_000_000_000;
+  for (let i = 0; i < 4; i += 1) {
+    recordProviderAttempt({
+      provider: 'Anthropic', modelId: 'anthropic-claude-sonnet', success: false,
+      latencyMs: 30, statusCode: 503, at: new Date(now).toISOString(),
+    }, now);
+  }
+  assert.equal(isProviderCircuitOpen('Anthropic', now + 59_999), true);
+  assert.equal(isProviderCircuitOpen('Anthropic', now + 60_000), false);
+});
+
+test('invalid latency values cannot poison fleet aggregate metrics', () => {
+  resetAiFleetTelemetry();
+  recordProviderAttempt({
+    provider: 'Mistral', modelId: 'mistral-large', success: true,
+    latencyMs: Number.NaN, at: new Date().toISOString(),
+  });
+  const snapshot = getAiFleetSnapshot();
+  assert.equal(snapshot.providers[0].averageLatencyMs, 0);
+  assert.equal(Number.isFinite(snapshot.providers[0].averageLatencyMs), true);
+});
