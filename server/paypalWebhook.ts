@@ -40,8 +40,8 @@ export async function verifyPayPalWebhook(
     return false;
   }
 
-  const baseUrl = (required(config.apiBaseUrl) ?? 'https://api-m.paypal.com').replace(/\\/+$/, '');
-  if (!/^https:\\/\\/api-m\\.paypal\\.com$|^https:\\/\\/api-m\\.sandbox\\.paypal\\.com$/.test(baseUrl)) {
+  const baseUrl = (required(config.apiBaseUrl) ?? 'https://api-m.paypal.com').replace(/\/+$/, '');
+  if (!/^https:\/\/api-m\.paypal\.com$|^https:\/\/api-m\.sandbox\.paypal\.com$/.test(baseUrl)) {
     return false;
   }
 
