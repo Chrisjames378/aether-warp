@@ -29,6 +29,13 @@ import {
   USD_TO_NZD,
 } from './src/shared/warpTypes';
 import { calculateMissionTelemetry } from './server/physics';
+import { getAiFleetSnapshot } from './server/aiFleetControl';
+import { appendEvidenceRecord, getEvidenceSnapshot } from './server/evidenceLedger';
+import { isAuthorizedOpsRequest } from './server/opsAccess';
+import { reviewConsensusOutputs } from './server/consensusReview';
+import { verifyPayPalWebhook } from './server/paypalWebhook';
+import { claimPayPalEvent } from './server/paypalEventGuard';
+import { allowWebhookRequest } from './server/webhookRateLimit';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -43,9 +50,11 @@ import {
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_FILE = path.resolve(process.cwd(), 'aether_warp_state.json');
-const DOSSIER_MD_FILE = path.resolve(
-  process.cwd(),
+const DATA_DIR = path.resolve(process.env.DATA_DIR || process.cwd());
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DATA_FILE = path.join(DATA_DIR, 'aether_warp_state.json');
+const DOSSIER_MD_FILE = path.join(
+  DATA_DIR,
   'NotebookLM_Interstellar_Master_Dossier.md',
 );
 
@@ -730,96 +739,129 @@ async function startServer() {
         : missionState.targetSystem;
 
       const modelMap = missionState.agentModelMap;
+      let failedAgentCount = 0;
+      const runAgent = async (
+        role: AgentRole,
+        modelId: HybridModelId,
+        prompt: string,
+        systemInstruction: string,
+      ): Promise<Awaited<ReturnType<typeof callHybridModelWithFallback>> | null> => {
+        if (!checkBudget()) {
+          failedAgentCount += 1;
+          await appendAgentLog(
+            role,
+            'Agent skipped: daily spend limit reached before dispatch; no provider request was made.',
+            0,
+            0,
+            { error: true },
+          );
+          return null;
+        }
+        try {
+          const result = await callHybridModelWithFallback(modelId, prompt, systemInstruction);
+          appendEvidenceRecord({
+            agent: role,
+            sourceKind: 'model_output',
+            source: `${result.provider} / ${result.modelId}`,
+            claim: result.text,
+            status: 'unverified',
+          });
+          await appendAgentLog(role, result.text, result.tokens, result.costUsd, result);
+          return result;
+        } catch (agentError) {
+          failedAgentCount += 1;
+          const formatted = formatUpstreamApiError(agentError);
+          await appendAgentLog(
+            role,
+            `Agent unavailable after provider failover: ${formatted.message}`,
+            0,
+            0,
+            { error: true },
+          );
+          return null;
+        }
+      };
+
+      const researchGuardrails =
+        'Research integrity: treat warp propulsion and faster-than-light travel as hypothetical, not demonstrated technology. Never invent experimental results, citations, material properties, or validated performance. Separate sourced facts, derived estimates, and assumptions. State uncertainty and identify missing evidence. Prefer actionable checks over unsupported certainty.';
 
       // 1. Director
-      const dirRes = await callHybridModelWithFallback(
+      await runAgent(
+        'Director',
         modelMap.Director,
-        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding reference: "${paperTitle}". State the R&D cycle objective in 1 crisp technical sentence.`,
-        'You are the AETHER-WARP Mission Director. Respond in 1 concise, authoritative engineering sentence without markdown.',
+        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding reference: "${paperTitle}". State one research objective, its evidence requirement, and the key uncertainty.`,
+        `${researchGuardrails} You are the AETHER-WARP Mission Director. Be concise and operational.`,
       );
-      await appendAgentLog('Director', dirRes.text, dirRes.tokens, dirRes.costUsd, dirRes);
 
       // 2. Propulsion Physicist
-      const physRes = await callHybridModelWithFallback(
-        modelMap['Propulsion Physicist'],
-        `Telemetry: fuel_mass=${telemetry.exoticFuelMassKg} kg, hawking_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Validate Lentz positive-energy soliton stability in 1 crisp technical sentence.`,
-        'You are the Propulsion Physicist. Respond in 1 concise, quantitative sentence without markdown.',
-      );
-      missionState.dossier.propulsion = physRes.text;
-      await appendAgentLog(
+      const physRes = await runAgent(
         'Propulsion Physicist',
-        physRes.text,
-        physRes.tokens,
-        physRes.costUsd,
-        physRes,
+        modelMap['Propulsion Physicist'],
+        `Illustrative telemetry only: fuel_mass=${telemetry.exoticFuelMassKg} kg, bubble_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Assess what can and cannot be concluded about the selected hypothetical metric; identify required equations, assumptions, and validation data.`,
+        `${researchGuardrails} You are the Propulsion Physicist. Do not imply these telemetry values are measured or physically validated.`,
       );
+      if (physRes) missionState.dossier.propulsion = physRes.text;
+      const propulsionFinding = physRes?.text ?? 'No verified propulsion analysis was produced in this cycle; specialist provider calls failed.';
 
       // 3. Red-Team Critic
-      const criticRes = await callHybridModelWithFallback(
-        modelMap['Red-Team Critic'],
-        `Audit this propulsion finding: "${physRes.text}". Target exoplanet: ${exoplanetLabel}. Identify and resolve one relativistic or thermal edge case in 1 sentence.`,
-        'You are the Red-Team Critic. Respond in 1 concise, adversarial engineering sentence without markdown.',
-      );
-      await appendAgentLog(
+      const criticRes = await runAgent(
         'Red-Team Critic',
-        criticRes.text,
-        criticRes.tokens,
-        criticRes.costUsd,
-        criticRes,
+        modelMap['Red-Team Critic'],
+        `Adversarially audit this propulsion analysis: "${propulsionFinding}". Target context: ${exoplanetLabel}. Identify unsupported assumptions, unit errors, conservation-law issues, thermal edge cases, and the single most important falsification test.`,
+        `${researchGuardrails} You are the Red-Team Critic. Be skeptical and distinguish a failed assumption from a proven impossibility.`,
       );
+      const criticFinding = criticRes?.text ?? 'Independent red-team review unavailable; do not treat the propulsion analysis as verified.';
 
       // 4. Naval CAD
-      const cadRes = await callHybridModelWithFallback(
+      const cadRes = await runAgent(
+        'Naval CAD',
         modelMap['Naval CAD'],
-        `Given bow-shock Hawking Temp=${telemetry.hawkingBubbleTempK} K and Critic note "${criticRes.text}", refine the 142m HfC deflector & radiator hull design in 1 sentence.`,
-        'You are the Naval CAD structural architect. Respond in 1 crisp spacecraft engineering sentence without markdown.',
+        `Review the conceptual 142m deflector/radiator hull against the illustrative bubble temperature ${telemetry.hawkingBubbleTempK} K and red-team finding "${criticFinding}". Provide the engineering inputs and validation tests still required; do not claim flight readiness.`,
+        `${researchGuardrails} You are the Naval CAD structural architect. Flag missing structural, materials, thermal, and manufacturing data.`,
       );
-      await appendAgentLog('Naval CAD', cadRes.text, cadRes.tokens, cadRes.costUsd, cadRes);
 
       // 5. Exo-Suit BioMed
-      const bioRes = await callHybridModelWithFallback(
-        modelMap['Exo-Suit BioMed'],
-        `Target exoplanet: ${exoplanetLabel}. Specify mechanical counter-pressure (MCP) suit compression and BNNT radiation protection updates in 1 concise sentence.`,
-        'You are the Exo-Suit BioMed lead. Respond in 1 crisp biomedical engineering sentence without markdown.',
-      );
-      missionState.dossier.spacesuit = bioRes.text;
-      await appendAgentLog(
+      const bioRes = await runAgent(
         'Exo-Suit BioMed',
-        bioRes.text,
-        bioRes.tokens,
-        bioRes.costUsd,
-        bioRes,
+        modelMap['Exo-Suit BioMed'],
+        `For target context ${exoplanetLabel}, review the conceptual mechanical counter-pressure suit and radiation protection. Identify human-factors, pressure, dose, material biocompatibility, and test evidence needed; do not invent safe exposure limits.`,
+        `${researchGuardrails} You are the Exo-Suit BioMed lead. Avoid medical or human-safety claims without authoritative evidence.`,
       );
+      if (bioRes) missionState.dossier.spacesuit = bioRes.text;
 
       // 6. Astrophysics Nav
-      const navRes = await callHybridModelWithFallback(
-        modelMap['Astrophysics Nav'],
-        `Confirm terminal deceleration offset (+${telemetry.gammaBurstOffsetAu} AU) and 1550nm optical laser downlink calibration for ${missionState.targetSystem} at ${missionState.warpFactor}c in 1 technical sentence.`,
-        'You are the Astrophysics Nav lead. Respond in 1 concise sentence without markdown.',
-      );
-      missionState.dossier.communications = navRes.text;
-      await appendAgentLog(
+      const navRes = await runAgent(
         'Astrophysics Nav',
-        navRes.text,
-        navRes.tokens,
-        navRes.costUsd,
-        navRes,
+        modelMap['Astrophysics Nav'],
+        `Assess navigation and communications assumptions for ${missionState.targetSystem} at scenario warp factor ${missionState.warpFactor}c. Treat the offset +${telemetry.gammaBurstOffsetAu} AU as a model output, not a validated trajectory. Identify required ephemeris, deceleration, link-budget, pointing, and latency inputs.`,
+        `${researchGuardrails} You are the Astrophysics Navigation lead. Do not claim a route or communications link is confirmed without data.`,
       );
+      if (navRes) missionState.dossier.communications = navRes.text;
 
       // 7. Colony Robotics
-      const roboticsRes = await callHybridModelWithFallback(
-        modelMap['Colony Robotics'],
-        `For ${exoplanetLabel} after transit (${telemetry.transitYears} yr), verify the 42,800 kg Von Neumann ISRU seed-fabricator deployment protocol in 1 sentence.`,
-        'You are the Colony Robotics lead. Respond in 1 crisp robotics & ISRU engineering sentence without markdown.',
-      );
-      missionState.dossier.colony_payload = roboticsRes.text;
-      await appendAgentLog(
+      const roboticsRes = await runAgent(
         'Colony Robotics',
-        roboticsRes.text,
-        roboticsRes.tokens,
-        roboticsRes.costUsd,
-        roboticsRes,
+        modelMap['Colony Robotics'],
+        `Review the conceptual 42,800 kg autonomous ISRU seed-fabricator scenario for ${exoplanetLabel}. Identify robotics autonomy, power, thermal, feedstock, maintenance, fault recovery, and deployment assumptions requiring validation.`,
+        `${researchGuardrails} You are the Colony Robotics lead. Distinguish a proposed operating concept from a verified deployment protocol.`,
       );
+      if (roboticsRes) missionState.dossier.colony_payload = roboticsRes.text;
+
+      if (failedAgentCount > 0) {
+        await appendAgentLog(
+          'Director',
+          `Research cycle incomplete: ${failedAgentCount} of 7 specialist agents failed after provider failover. Successful findings were retained; progress was not advanced.`,
+          0,
+          0,
+          { error: true },
+        );
+        writeNotebookLmDossier();
+        persistState();
+        if (missionState.autopilot24x7) {
+          nextCycleTimestampMs = Date.now() + Math.max(300, missionState.cycleIntervalSeconds) * 1000;
+        }
+        return;
+      }
 
       missionState.totalCyclesCompleted += 1;
       missionState.progress = Math.min(
@@ -1638,7 +1680,8 @@ async function startServer() {
       addSpend(primary.costUsd);
 
       let verifier: HybridConsensusResult['verifier'] | undefined;
-      if (mode === 'dual-consensus') {
+      let verifierSkippedReason: string | undefined;
+      if (mode === 'dual-consensus' && checkBudget()) {
         const critique = await callHybridModelWithFallback(
           verifierModel,
           `${contextHeader}\n\nOriginal Query: ${prompt}\n\nPrimary Model (${primary.modelId}) Draft:\n${primary.text}\n\nAudit the primary draft for relativistic edge cases, energy conservation errors, or thermal bottlenecks and deliver a concise verification verdict.`,
@@ -1653,11 +1696,32 @@ async function startServer() {
           latencyMs: critique.latencyMs,
           costUsd: critique.costUsd,
         };
+      } else if (mode === 'dual-consensus') {
+        verifierSkippedReason = 'Daily spend limit reached after the primary response; verifier call was skipped to protect the configured budget.';
       }
 
       const totalCostUsd = Number(
         (primary.costUsd + (verifier?.costUsd ?? 0)).toFixed(4),
       );
+      const consensusReview = verifier
+        ? reviewConsensusOutputs(primary.text, verifier.output)
+        : undefined;
+      appendEvidenceRecord({
+        agent: 'Consensus Primary',
+        sourceKind: 'model_output',
+        source: `${primary.provider} / ${primary.modelId}`,
+        claim: primary.text,
+        status: 'unverified',
+      });
+      if (verifier) {
+        appendEvidenceRecord({
+          agent: 'Consensus Verifier',
+          sourceKind: 'model_output',
+          source: `${verifier.provider} / ${verifier.modelId}`,
+          claim: verifier.output,
+          status: 'unverified',
+        });
+      }
       const result: HybridConsensusResult = {
         mode,
         prompt,
@@ -1670,6 +1734,8 @@ async function startServer() {
           costUsd: primary.costUsd,
         },
         verifier,
+        verifierSkippedReason,
+        consensusReview,
         totalCostUsd,
         totalCostNzd: Number((totalCostUsd * USD_TO_NZD).toFixed(4)),
         timestamp: new Date().toISOString(),
@@ -1759,6 +1825,45 @@ async function startServer() {
     }
   });
 
+  // Operations diagnostics are opt-in protected; no token means the endpoint stays hidden.
+  function authorizeOperations(req: Request, res: Response): boolean {
+    const token = process.env.AI_FLEET_HEALTH_TOKEN;
+    if (!token || token.trim().length < 24) {
+      res.status(404).json({ error: 'Operations diagnostics are not enabled.' });
+      return false;
+    }
+    if (!isAuthorizedOpsRequest(req.get('authorization'), token)) {
+      res.status(401).json({ error: 'Unauthorized.' });
+      return false;
+    }
+    return true;
+  }
+
+  // AI Fleet Control Centre telemetry (runtime attempts only; no provider credentials exposed)
+  app.get('/api/ai-fleet/health', async (req, res) => {
+    if (!authorizeOperations(req, res)) return;
+    try {
+      const models = await getAvailableHybridModels();
+      res.json({
+        fleet: getAiFleetSnapshot(),
+        configuredModels: models.map(({ id, provider, tier, available }) => ({
+          id, provider, tier, configured: available,
+        })),
+        note: 'Configured means a non-placeholder credential or reachable local Ollama endpoint exists; runtime health is measured only after actual requests.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'AI fleet health lookup failed.',
+        fleet: getAiFleetSnapshot(),
+      });
+    }
+  });
+
+  app.get('/api/evidence/chain', (req, res) => {
+    if (!authorizeOperations(req, res)) return;
+    res.json(getEvidenceSnapshot());
+  });
+
   // Unified Integrations Status Overview (non-secret diagnostics)
   app.get('/api/integrations/status', async (_req, res) => {
     try {
@@ -1770,7 +1875,11 @@ async function startServer() {
         process.env.NOTION_TOKEN?.trim() && process.env.NOTION_DATABASE_ID?.trim(),
       );
       const hasTermux = Boolean(process.env.TERMUX_WEBHOOK_URL?.trim());
-      const hasPaypalSig = Boolean(process.env.PAYPAL_WEBHOOK_SECRET?.trim());
+      const hasPaypalConfig = Boolean(
+        process.env.PAYPAL_CLIENT_ID?.trim() &&
+        process.env.PAYPAL_CLIENT_SECRET?.trim() &&
+        process.env.PAYPAL_WEBHOOK_ID?.trim(),
+      );
       const grounding = missionState.scienceGrounding;
 
       const items: IntegrationStatusItem[] = [
@@ -1779,11 +1888,11 @@ async function startServer() {
           name: '24/7 OpenAI & Hybrid AI Fleet',
           category: 'AI Fleet',
           configured: readyProviders.length > 0,
-          mode: `${readyProviders.length}/8 Providers`,
+          mode: readyProviders.length > 0 ? 'OpenAI only' : 'OpenAI key required',
           detail:
             readyProviders.length > 0
               ? `Ready: ${readyProviders.join(', ')}`
-              : 'Add OPENAI_API_KEY (or backup provider keys) in Settings -> Secrets',
+              : 'Add OPENAI_API_KEY in the server secret store',
         },
         {
           id: 'science_feeds',
@@ -1819,11 +1928,11 @@ async function startServer() {
           id: 'paypal_hmac',
           name: 'PayPal Dual-Currency Webhook Listener',
           category: 'Billing',
-          configured: hasPaypalSig,
-          mode: hasPaypalSig ? 'HMAC Verified' : 'Secret Unset',
-          detail: hasPaypalSig
-            ? `NZD/USD FX locked at ${USD_TO_NZD.toFixed(2)} (${Object.keys(missionState.activeSubscriptions).length} verified sub records).`
-            : 'Configure PAYPAL_WEBHOOK_SECRET in Settings -> Secrets to verify incoming PayPal billing webhooks.',
+          configured: hasPaypalConfig,
+          mode: hasPaypalConfig ? 'PayPal API Verification Configured' : 'Verification Not Configured',
+          detail: hasPaypalConfig
+            ? `PayPal's verification API is configured (${Object.keys(missionState.activeSubscriptions).length} subscription records currently stored).`
+            : 'Configure PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID. Events are rejected until PayPal verification is configured.',
         },
       ];
 
@@ -1916,30 +2025,49 @@ async function startServer() {
     res.json({ status: 'dispatched', record, state: snapshot });
   });
 
-  // PayPal billing webhook (server-side HMAC check when PAYPAL_WEBHOOK_SECRET is configured)
-  app.post('/api/billing/paypal-webhook', (req, res) => {
-    const secret = process.env.PAYPAL_WEBHOOK_SECRET?.trim();
-    const transmissionSig = req.header('paypal-transmission-sig') || '';
-    if (secret) {
-      const expected = crypto
-        .createHmac('sha256', secret)
-        .update(JSON.stringify(req.body || {}))
-        .digest('hex');
-      if (
-        !transmissionSig ||
-        transmissionSig.length !== expected.length ||
-        !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(transmissionSig))
-      ) {
-        res.status(401).json({ error: 'Invalid PayPal webhook signature.' });
-        return;
-      }
+  // PayPal webhook: use PayPal's verification API; never trust unsigned events.
+  app.post('/api/billing/paypal-webhook', async (req, res) => {
+    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!allowWebhookRequest(clientKey)) {
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ error: 'Webhook verification rate limit exceeded.' });
+      return;
+    }
+    const verified = await verifyPayPalWebhook(
+      {
+        transmissionId: req.get('paypal-transmission-id') || '',
+        transmissionTime: req.get('paypal-transmission-time') || '',
+        transmissionSignature: req.get('paypal-transmission-sig') || '',
+        certUrl: req.get('paypal-cert-url') || '',
+        authAlgorithm: req.get('paypal-auth-algo') || '',
+      },
+      req.body,
+      {
+        clientId: process.env.PAYPAL_CLIENT_ID,
+        clientSecret: process.env.PAYPAL_CLIENT_SECRET,
+        webhookId: process.env.PAYPAL_WEBHOOK_ID,
+        apiBaseUrl: process.env.PAYPAL_API_BASE_URL,
+      },
+    );
+    if (!verified) {
+      res.status(401).json({ error: 'PayPal webhook verification failed or is not configured.' });
+      return;
     }
 
+    const eventId = String(req.body?.id || '').trim();
+    if (!eventId) {
+      res.status(400).json({ error: 'Missing PayPal event id.' });
+      return;
+    }
     const eventType = String(req.body?.event_type || '');
     const resource = (req.body?.resource || {}) as { id?: string; plan_id?: string };
     const subId = String(resource.id || '').trim();
     if (!subId) {
       res.status(400).json({ error: 'Missing PayPal subscription resource.id.' });
+      return;
+    }
+    if (!claimPayPalEvent(eventId)) {
+      res.json({ received: true, duplicate: true, eventId });
       return;
     }
     const planId = String(resource.plan_id || 'commander');

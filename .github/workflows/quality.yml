@@ -1,0 +1,66 @@
+name: Quality
+
+on:
+  push:
+    branches: [main, "aether-warp/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type check
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Build Fly.io production container
+        run: docker build --tag aether-warp-ci .
+
+      - name: Smoke test Fly.io production container
+        shell: bash
+        run: |
+          set -euo pipefail
+          container_id=""
+          cleanup() {
+            if [[ -n "$container_id" ]]; then
+              docker logs "$container_id" || true
+              docker rm --force "$container_id" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          container_id="$(docker run --detach --publish 3000:3000 --env NODE_ENV=production --env PORT=3000 --env DATA_DIR=/tmp/aether-warp-data aether-warp-ci)"
+          healthy=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/health >/tmp/aether-warp-health.json; then
+              healthy=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$healthy" -ne 1 ]]; then
+            echo "Container did not become healthy within 60 seconds."
+            exit 1
+          fi
+          grep -q '"service":"AETHER-WARP"' /tmp/aether-warp-health.json
+          curl --fail --silent http://127.0.0.1:3000/api/mission/status >/dev/null
+          curl --fail --silent http://127.0.0.1:3000/ | grep -qi '<html'

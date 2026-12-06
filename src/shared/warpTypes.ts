@@ -356,6 +356,16 @@ export interface HybridConsensusResult {
     latencyMs: number;
     costUsd: number;
   };
+  verifierSkippedReason?: string;
+  consensusReview?: {
+    status: 'review_required' | 'no_obvious_conflict_detected';
+    lexicalOverlap: number;
+    primaryNumbers: string[];
+    verifierNumbers: string[];
+    unmatchedNumbers: string[];
+    contradictionSignals: string[];
+    limitation: string;
+  };
   totalCostUsd: number;
   totalCostNzd: number;
   timestamp: string;

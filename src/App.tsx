@@ -1356,17 +1356,17 @@ export default function App() {
                   <div className="flex items-center gap-1.5">
                     <Gauge className="w-3.5 h-3.5 text-cyan-400" />
                     <span className="text-[11px] font-semibold text-slate-200">
-                      Will It Work? Feasibility
+                      Hypothetical Model Score
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-amber-300 tabular-nums font-semibold">
-                    Real {telemetry.viability.realWorldFeasibilityPct.toFixed(1)}%
+                    Heuristic {telemetry.viability.realWorldFeasibilityPct.toFixed(1)}%
                   </span>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-mono mb-1">
-                    <span className="text-slate-400">Model Sim Integrity</span>
+                    <span className="text-slate-400">Illustrative Model Index</span>
                     <span
                       className={`font-bold tabular-nums ${
                         telemetry.viability.simConfidencePct >= 75
