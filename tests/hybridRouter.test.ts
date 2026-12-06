@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   classifyPromptHeuristically,
   formatUpstreamApiError,
+  getModelCostRate,
   resolveConfiguredModel,
 } from '../server/hybridRouter.ts';
 
@@ -44,4 +45,22 @@ test('upstream errors are normalised without provider-specific credential assump
   const result = formatUpstreamApiError({ status: 429, message: 'rate limit exceeded' });
   assert.equal(result.statusCode, 429);
   assert.match(result.message, /selected AI provider/i);
+});
+
+
+test('reasoning-tier aliases retain reasoning-capable fallback candidates', () => {
+  assert.equal(
+    resolveConfiguredModel('mistral-large', ['openai-gpt-4o-mini', 'openai-gpt-4o', 'mistral-large']),
+    'mistral-large',
+  );
+  assert.equal(
+    resolveConfiguredModel('gemini-4-hydrogen-high', ['openai-gpt-4o-mini', 'openai-gpt-4o']),
+    'openai-gpt-4o',
+  );
+});
+
+test('Gemini aliases sharing one configured model use aligned cost estimates', () => {
+  assert.equal(getModelCostRate('gemini-3.1-flash-lite'), getModelCostRate('gemini-4-neon'));
+  assert.equal(getModelCostRate('gemini-4-hydrogen-low'), getModelCostRate('gemini-4-hydrogen-medium'));
+  assert.equal(getModelCostRate('gemini-4-hydrogen-high'), getModelCostRate('gemini-4-argon'));
 });
