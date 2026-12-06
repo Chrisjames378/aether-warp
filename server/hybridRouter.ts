@@ -483,6 +483,38 @@ const COMPLEXITY_RUBRIC_CRITERIA = [
   'Deep architectural design, formal physics proof, or complex root-cause debugging.',
 ];
 
+export function resolveConfiguredModel(
+  preferred: HybridModelId,
+  available: readonly HybridModelId[],
+): HybridModelId {
+  const availableSet = new Set(available);
+  const tierFallbacks: HybridModelId[] = [
+    preferred,
+    'openai-gpt-4o-mini',
+    'gemini-3.1-flash-lite',
+    'groq-llama-3.3-70b',
+    'anthropic-claude-haiku',
+    'deepseek-chat',
+    'mistral-large',
+    'openrouter-auto',
+    'ollama-local',
+    'openai-gpt-4.1-mini',
+    'openai-gpt-4o',
+    'openai-o3-mini',
+    'groq-deepseek-r1',
+    'deepseek-reasoner',
+    'anthropic-claude-sonnet',
+    'gemini-4-hydrogen-low',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-high',
+    'gemini-4-hydrogen-xhigh',
+    'gemini-4-neon',
+    'gemini-4-carbon',
+    'gemini-4-argon',
+  ];
+  return tierFallbacks.find((id) => availableSet.has(id)) ?? preferred;
+}
+
 function selectModelForClassification(
   strategy: HybridStrategy,
   complexityTier: TaskComplexityTier,
@@ -490,74 +522,51 @@ function selectModelForClassification(
   complexityScore: number,
   confidence: number,
 ): { selectedModel: HybridModelId; rationale: string } {
+  let preferred: HybridModelId;
+  let rationale: string;
+
   if (strategy === 'eco') {
     if (complexityTier === 'deep_reasoning' || (requiresCodingOrMath && complexityScore > 0.72)) {
-      return {
-        selectedModel: 'openai-gpt-4o',
-        rationale:
-          'Eco override escalated to OpenAI GPT-4o due to high coding/proof complexity score.',
-      };
+      preferred = 'openai-gpt-4o';
+      rationale = 'Complex task escalated above the eco tier for safer technical analysis.';
+    } else if (complexityTier === 'complex_coding' || complexityTier === 'standard') {
+      preferred = 'openai-gpt-4.1-mini';
+      rationale = 'Moderate or coding task routed to a capable low-latency model.';
+    } else {
+      preferred = 'openai-gpt-4o-mini';
+      rationale = 'Simple task routed to a lightweight low-cost model.';
     }
-    if (complexityTier === 'complex_coding' || complexityTier === 'standard') {
-      return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale:
-          'Eco tier routed moderate/coding task to fast OpenAI GPT-4.1 Mini.',
-      };
-    }
-    return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Simple task routed to lightweight OpenAI GPT-4o Mini for minimal latency and cost.',
-    };
-  }
-
-  if (strategy === 'rigor') {
+  } else if (strategy === 'rigor') {
     if (complexityTier === 'simple' && !requiresCodingOrMath && confidence >= 0.85) {
-      return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale:
-          'High-confidence simple prompt routed to OpenAI GPT-4.1 Mini under Max Rigor policy.',
-      };
+      preferred = 'openai-gpt-4.1-mini';
+      rationale = 'High-confidence simple request routed efficiently under rigor policy.';
+    } else if (complexityTier === 'deep_reasoning' || complexityScore >= 0.75) {
+      preferred = 'openai-o3-mini';
+      rationale = 'Deep reasoning or architectural task escalated to a reasoning-class model.';
+    } else {
+      preferred = 'openai-gpt-4o';
+      rationale = 'Complex STEM or coding task routed to a stronger general model.';
     }
-    if (complexityTier === 'deep_reasoning' || complexityScore >= 0.75) {
-      return {
-        selectedModel: 'openai-o3-mini',
-        rationale:
-          'Deep reasoning/architectural task routed to OpenAI o3-mini for maximum proof rigor.',
-      };
-    }
-    return {
-      selectedModel: 'openai-gpt-4o',
-      rationale:
-        'Complex STEM/coding task routed to OpenAI GPT-4o under Max Rigor policy.',
-    };
+  } else if (complexityTier === 'simple' && !requiresCodingOrMath && complexityScore < 0.35) {
+    preferred = 'openai-gpt-4o-mini';
+    rationale = 'Simple request routed to a lightweight model for low latency and cost.';
+  } else if (complexityTier === 'deep_reasoning' || complexityScore >= 0.8) {
+    preferred = 'openai-o3-mini';
+    rationale = 'High-complexity task routed to a reasoning-class model.';
+  } else if (complexityTier === 'complex_coding' || requiresCodingOrMath) {
+    preferred = 'openai-gpt-4o';
+    rationale = 'Coding or quantitative STEM task routed to a capable technical model.';
+  } else {
+    preferred = 'openai-gpt-4.1-mini';
+    rationale = 'Standard multi-factor synthesis routed to a balanced model.';
   }
 
-  // Balanced / Custom intelligent routing (OpenAI-first)
-  if (complexityTier === 'simple' && !requiresCodingOrMath && complexityScore < 0.35) {
-    return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Calibrated simple request routed to lightweight OpenAI GPT-4o Mini (minimal latency).',
-    };
+  const configured = VALID_HYBRID_MODEL_IDS.filter(isProviderConfigured);
+  const selectedModel = resolveConfiguredModel(preferred, configured);
+  if (selectedModel !== preferred) {
+    rationale += ` Preferred model unavailable; failover selected ${selectedModel}.`;
   }
-  if (complexityTier === 'deep_reasoning' || complexityScore >= 0.8) {
-    return {
-      selectedModel: 'openai-o3-mini',
-      rationale: 'High-complexity architectural/proof prompt escalated to OpenAI o3-mini.',
-    };
-  }
-  if (complexityTier === 'complex_coding' || requiresCodingOrMath) {
-    return {
-      selectedModel: 'openai-gpt-4o',
-      rationale: 'Coding or quantitative STEM task routed to OpenAI GPT-4o.',
-    };
-  }
-  return {
-    selectedModel: 'openai-gpt-4.1-mini',
-    rationale: 'Standard multi-factor synthesis routed to OpenAI GPT-4.1 Mini.',
-  };
+  return { selectedModel, rationale };
 }
 
 const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
