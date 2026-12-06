@@ -857,7 +857,7 @@ async function invokeSingleModel(
 
     return callOpenAiCompatibleProvider({
       url: 'https://api.openai.com/v1/chat/completions',
-      apiKey: openaiKey,
+      apiKey: openaiKey!,
       targetModel,
       modelId,
       provider: 'OpenAI',
