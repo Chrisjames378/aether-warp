@@ -21,7 +21,7 @@ export function resetPayPalSubscriptionTokenCache(): void { tokenCache.clear(); 
 
 function clean(value?: string): string { return value?.trim() ?? ''; }
 function apiBase(config: PayPalSubscriptionConfig): string {
-  const value = (clean(config.apiBaseUrl) || 'https://api-m.paypal.com').replace(/\\/+$/, '');
+  const value = (clean(config.apiBaseUrl) || 'https://api-m.paypal.com').replace(/\/+$/, '');
   if (value !== 'https://api-m.paypal.com' && value !== 'https://api-m.sandbox.paypal.com') {
     throw new Error('PayPal API host is not allowed.');
   }
