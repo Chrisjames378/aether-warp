@@ -18,6 +18,7 @@ COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/server.ts ./server.ts
 COPY --from=build /app/server ./server
 COPY --from=build /app/src/shared ./src/shared
+COPY --from=build /app/src/utils ./src/utils
 COPY --from=build /app/dist ./dist
 
 RUN mkdir -p /data && chown -R node:node /app /data
