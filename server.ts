@@ -50,9 +50,11 @@ import {
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_FILE = path.resolve(process.cwd(), 'aether_warp_state.json');
-const DOSSIER_MD_FILE = path.resolve(
-  process.cwd(),
+const DATA_DIR = path.resolve(process.env.DATA_DIR || process.cwd());
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DATA_FILE = path.join(DATA_DIR, 'aether_warp_state.json');
+const DOSSIER_MD_FILE = path.join(
+  DATA_DIR,
   'NotebookLM_Interstellar_Master_Dossier.md',
 );
 
