@@ -383,7 +383,7 @@ export function formatUpstreamApiError(err: unknown): {
     return {
       statusCode: 402,
       message:
-        'Upstream billing credits depleted (402). Add OPENAI_API_KEY (or another active provider secret) in Settings -> Secrets.',
+        'The selected AI provider has no available billing credits (402). Check that provider’s billing balance or configure another provider.',
     };
   }
 
@@ -397,7 +397,7 @@ export function formatUpstreamApiError(err: unknown): {
     return {
       statusCode: 429,
       message:
-        'OpenAI / AI provider quota or rate limit reached (429). Verify your OpenAI billing balance or backup failover key in Settings -> Secrets.',
+        'The selected AI provider reached its quota or rate limit (429). Retry later or use another configured provider.',
     };
   }
 
@@ -413,7 +413,7 @@ export function formatUpstreamApiError(err: unknown): {
     return {
       statusCode: 403,
       message:
-        'API key rejected or unauthorized (403). Verify OPENAI_API_KEY in Settings -> Secrets.',
+        'The selected AI provider rejected its credentials (401/403). Check that provider’s server-side API key.',
     };
   }
 
@@ -580,6 +580,7 @@ const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
   'deepseek-chat',
   'anthropic-claude-haiku',
   'mistral-large',
+  'gemini-3.1-flash-lite',
   'ollama-local',
 ];
 
@@ -614,11 +615,14 @@ async function classifyViaChatClassifier(
       )
         ? parsed.task_tier
         : 'standard') as TaskComplexityTier;
-      const confidence = Math.max(0.5, Math.min(0.99, Number(parsed.confidence ?? 0.85)));
-      const complexityScore = Math.max(
-        0,
-        Math.min(1, Number(parsed.complexity_score ?? 0.5)),
-      );
+      const rawConfidence = Number(parsed.confidence ?? 0.85);
+      const confidence = Number.isFinite(rawConfidence)
+        ? Math.max(0.5, Math.min(0.99, rawConfidence))
+        : 0.75;
+      const rawComplexity = Number(parsed.complexity_score ?? 0.5);
+      const complexityScore = Number.isFinite(rawComplexity)
+        ? Math.max(0, Math.min(1, rawComplexity))
+        : 0.5;
       const requiresCodingOrMath = Boolean(parsed.needs_coding_or_math);
 
       const { selectedModel, rationale } = selectModelForClassification(
@@ -735,18 +739,18 @@ function isProviderConfigured(modelId: HybridModelId): boolean {
   ) {
     return hasOpenAiKey();
   }
-  if (modelId === 'openrouter-auto') return Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  if (modelId === 'openrouter-auto') return hasConfiguredSecret(process.env.OPENROUTER_API_KEY);
   if (modelId === 'groq-llama-3.3-70b' || modelId === 'groq-deepseek-r1') {
-    return Boolean(process.env.GROQ_API_KEY?.trim());
+    return hasConfiguredSecret(process.env.GROQ_API_KEY);
   }
   if (modelId === 'anthropic-claude-haiku' || modelId === 'anthropic-claude-sonnet') {
-    return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+    return hasConfiguredSecret(process.env.ANTHROPIC_API_KEY);
   }
   if (modelId === 'deepseek-chat' || modelId === 'deepseek-reasoner') {
-    return Boolean(process.env.DEEPSEEK_API_KEY?.trim());
+    return hasConfiguredSecret(process.env.DEEPSEEK_API_KEY);
   }
   if (modelId === 'mistral-large') {
-    return Boolean(process.env.MISTRAL_API_KEY?.trim());
+    return hasConfiguredSecret(process.env.MISTRAL_API_KEY);
   }
   if (modelId.startsWith('gemini-')) return hasGeminiKey();
   if (modelId === 'ollama-local') {
@@ -1134,6 +1138,12 @@ export async function callHybridModelWithFallback(
   // Gemini secondary failover only after OpenAI / configured gateways
   pushUnique('gemini-3.1-flash-lite');
   pushUnique('gemini-4-hydrogen-low');
+  pushUnique('gemini-4-hydrogen-medium');
+  pushUnique('gemini-4-hydrogen-high');
+  pushUnique('gemini-4-hydrogen-xhigh');
+  pushUnique('gemini-4-neon');
+  pushUnique('gemini-4-carbon');
+  pushUnique('gemini-4-argon');
 
   const configuredCandidates = ordered.filter(isProviderConfigured);
   if (configuredCandidates.length === 0) {
