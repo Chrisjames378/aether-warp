@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
   AgentRole,
   HybridModelDescriptor,
@@ -158,7 +158,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash Lite',
+    label: 'Gemini Flash (Fast route)',
     provider: 'Google Gemini',
     tier: 'eco',
     thinkingDepth: 'Minimal Latency',
@@ -167,7 +167,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-hydrogen-low',
-    label: 'Gemini 4 Hydrogen (Low)',
+    label: 'Gemini Flash (Low-latency route)',
     provider: 'Google Gemini',
     tier: 'fast',
     thinkingDepth: 'ThinkingLevel.LOW',
@@ -176,7 +176,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-hydrogen-medium',
-    label: 'Gemini 4 Hydrogen (Medium)',
+    label: 'Gemini Flash (Balanced route)',
     provider: 'Google Gemini',
     tier: 'fast',
     thinkingDepth: 'ThinkingLevel.MEDIUM',
@@ -185,7 +185,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-hydrogen-high',
-    label: 'Gemini 4 Hydrogen (High)',
+    label: 'Gemini Pro (High-reasoning route)',
     provider: 'Google Gemini',
     tier: 'reasoning',
     thinkingDepth: 'ThinkingLevel.HIGH',
@@ -194,7 +194,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-hydrogen-xhigh',
-    label: 'Gemini 4 Hydrogen (XHigh)',
+    label: 'Gemini Pro (Extended reasoning route)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
     thinkingDepth: 'ThinkingLevel.XHIGH',
@@ -203,7 +203,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon (Coding & STEM)',
+    label: 'Gemini Flash (Coding & STEM route)',
     provider: 'Google Gemini',
     tier: 'reasoning',
     thinkingDepth: 'ThinkingLevel.HIGH',
@@ -212,7 +212,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon (Deep Proofs)',
+    label: 'Gemini Pro (Deep-analysis route)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
     thinkingDepth: 'ThinkingLevel.HIGH',
@@ -221,7 +221,7 @@ const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
   },
   {
     id: 'gemini-4-argon',
-    label: 'Gemini 4 Argon (Frontier)',
+    label: 'Gemini Pro (Advanced reasoning route)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
     thinkingDepth: 'ThinkingLevel.HIGH',
@@ -1013,26 +1013,14 @@ async function invokeSingleModel(
         ? reasoningGeminiModel
         : fastGeminiModel;
 
-    const thinkingLevel =
-      modelId === 'gemini-3.1-flash-lite'
-        ? ThinkingLevel.MINIMAL
-        : modelId === 'gemini-4-hydrogen-low'
-          ? ThinkingLevel.LOW
-          : modelId === 'gemini-4-hydrogen-medium'
-            ? ThinkingLevel.MEDIUM
-            : modelId === 'gemini-4-hydrogen-xhigh'
-              ? ThinkingLevel.XHIGH
-              : ThinkingLevel.HIGH;
+
 
     let response;
     try {
       response = await ai.models.generateContent({
         model: actualModel,
         contents: prompt,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel },
-        },
+        config: { systemInstruction },
       });
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
