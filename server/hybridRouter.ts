@@ -498,7 +498,7 @@ export function resolveConfiguredModel(
     'anthropic-claude-sonnet', 'groq-deepseek-r1', 'gemini-4-hydrogen-xhigh',
     'gemini-4-carbon', 'gemini-4-argon', 'openai-gpt-4o', 'mistral-large',
     'openrouter-auto', 'gemini-4-hydrogen-high', 'openai-gpt-4.1-mini', 'ollama-local'];
-  const coding: HybridModelId[] = [preferred, 'openai-gpt-4o', 'gemini-4-neon',
+  const coding: HybridModelId[] = [preferred, 'openai-gpt-4o', 'gemini-4-hydrogen-high',
     'anthropic-claude-sonnet', 'deepseek-reasoner', 'groq-deepseek-r1',
     'mistral-large', 'openrouter-auto', 'openai-gpt-4.1-mini',
     'gemini-4-hydrogen-high', 'groq-llama-3.3-70b', 'ollama-local'];
