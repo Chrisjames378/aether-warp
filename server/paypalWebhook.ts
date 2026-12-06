@@ -15,6 +15,10 @@ export interface PayPalVerifierConfig {
 
 export type FetchLike = typeof fetch;
 
+interface CachedAccessToken { token: string; expiresAt: number; }
+const accessTokenCache = new Map<string, CachedAccessToken>();
+export function resetPayPalAccessTokenCache(): void { accessTokenCache.clear(); }
+
 function required(value: string | undefined): string | null {
   const cleaned = value?.trim();
   return cleaned ? cleaned : null;
@@ -48,24 +52,35 @@ export async function verifyPayPalWebhook(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-    const tokenResponse = await fetcher(`${baseUrl}/v1/oauth2/token`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${credentials}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: 'grant_type=client_credentials',
-      signal: controller.signal,
-    });
-    if (!tokenResponse.ok) return false;
-    const tokenBody = await tokenResponse.json() as { access_token?: string };
-    if (!tokenBody.access_token) return false;
+    const cacheKey = baseUrl + ':' + clientId + ':' + Buffer.from(clientSecret).toString('base64');
+    let accessToken = accessTokenCache.get(cacheKey);
+    if (!accessToken || accessToken.expiresAt <= Date.now()) {
+      const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
+      const tokenResponse = await fetcher(baseUrl + '/v1/oauth2/token', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Basic ' + credentials,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: 'grant_type=client_credentials',
+        signal: controller.signal,
+      });
+      if (!tokenResponse.ok) return false;
+      const tokenBody = await tokenResponse.json() as { access_token?: string; expires_in?: number };
+      if (!tokenBody.access_token) return false;
+      const expiresInSeconds = Number.isFinite(tokenBody.expires_in) ? Math.max(1, Number(tokenBody.expires_in) - 60) : 240;
+      accessToken = { token: tokenBody.access_token, expiresAt: Date.now() + expiresInSeconds * 1000 };
+      accessTokenCache.set(cacheKey, accessToken);
+      if (accessTokenCache.size > 100) {
+        const oldestKey = accessTokenCache.keys().next().value as string | undefined;
+        if (oldestKey) accessTokenCache.delete(oldestKey);
+      }
+    }
 
-    const verificationResponse = await fetcher(`${baseUrl}/v1/notifications/verify-webhook-signature`, {
+    const verificationResponse = await fetcher(baseUrl + '/v1/notifications/verify-webhook-signature', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${tokenBody.access_token}`,
+        Authorization: 'Bearer ' + accessToken.token,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
