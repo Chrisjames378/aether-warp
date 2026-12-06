@@ -440,42 +440,10 @@ export function formatUpstreamApiError(err: unknown): {
 
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   const hasOpenAI = hasOpenAiKey();
-  const hasGemini = hasGeminiKey();
-  const hasOpenRouter = isConfiguredSecret(process.env.OPENROUTER_API_KEY);
-  const hasGroq = isConfiguredSecret(process.env.GROQ_API_KEY);
-  const hasAnthropic = isConfiguredSecret(process.env.ANTHROPIC_API_KEY);
-  const hasDeepSeek = isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
-  const hasMistral = isConfiguredSecret(process.env.MISTRAL_API_KEY);
-
-  let hasOllama = false;
-  const ollamaUrl = process.env.OLLAMA_URL?.trim();
-  if (ollamaUrl && isSafeOllamaUrl(ollamaUrl)) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 900);
-    try {
-      const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`, {
-        signal: controller.signal,
-      });
-      hasOllama = res.ok;
-    } catch {
-      hasOllama = false;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  return BASE_MODEL_CATALOG.map((item) => {
-    let available = false;
-    if (item.provider === 'OpenAI') available = hasOpenAI;
-    else if (item.provider === 'OpenRouter') available = hasOpenRouter;
-    else if (item.provider === 'Groq') available = hasGroq;
-    else if (item.provider === 'Anthropic') available = hasAnthropic;
-    else if (item.provider === 'DeepSeek') available = hasDeepSeek;
-    else if (item.provider === 'Mistral') available = hasMistral;
-    else if (item.provider === 'Google Gemini') available = hasGemini;
-    else if (item.provider === 'Local Ollama') available = hasOllama;
-    return { ...item, available };
-  });
+  return BASE_MODEL_CATALOG.map((item) => ({
+    ...item,
+    available: item.provider === 'OpenAI' && hasOpenAI,
+  }));
 }
 
 export function getModelCostRate(modelId: HybridModelId): number {
@@ -567,13 +535,7 @@ function selectModelForClassification(
 
 const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
   'openai-gpt-4o-mini',
-  'groq-llama-3.3-70b',
-  'openrouter-auto',
-  'deepseek-chat',
-  'anthropic-claude-haiku',
-  'mistral-large',
-  'gemini-3.1-flash-lite',
-  'ollama-local',
+  'openai-gpt-4.1-mini',
 ];
 
 async function classifyViaChatClassifier(
@@ -723,33 +685,12 @@ export interface HybridCallResult {
 }
 
 function isProviderConfigured(modelId: HybridModelId): boolean {
-  if (
+  return (
     modelId === 'openai-gpt-4o-mini' ||
     modelId === 'openai-gpt-4.1-mini' ||
     modelId === 'openai-gpt-4o' ||
     modelId === 'openai-o3-mini'
-  ) {
-    return hasOpenAiKey();
-  }
-  if (modelId === 'openrouter-auto') return isConfiguredSecret(process.env.OPENROUTER_API_KEY);
-  if (modelId === 'groq-llama-3.3-70b' || modelId === 'groq-deepseek-r1') {
-    return isConfiguredSecret(process.env.GROQ_API_KEY);
-  }
-  if (modelId === 'anthropic-claude-haiku' || modelId === 'anthropic-claude-sonnet') {
-    return isConfiguredSecret(process.env.ANTHROPIC_API_KEY);
-  }
-  if (modelId === 'deepseek-chat' || modelId === 'deepseek-reasoner') {
-    return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
-  }
-  if (modelId === 'mistral-large') {
-    return isConfiguredSecret(process.env.MISTRAL_API_KEY);
-  }
-  if (modelId.startsWith('gemini-')) return hasGeminiKey();
-  if (modelId === 'ollama-local') {
-    const ollamaUrl = process.env.OLLAMA_URL?.trim();
-    return Boolean(ollamaUrl && isSafeOllamaUrl(ollamaUrl));
-  }
-  return false;
+  ) && hasOpenAiKey();
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -1097,37 +1038,16 @@ export async function callHybridModelWithFallback(
     if (!ordered.includes(id)) ordered.push(id);
   };
 
-  // Primary OpenAI tier failover first
+  // OpenAI-only failover: all routes use the single OPENAI_API_KEY secret.
   pushUnique('openai-gpt-4o-mini');
   pushUnique('openai-gpt-4.1-mini');
   pushUnique('openai-gpt-4o');
   pushUnique('openai-o3-mini');
 
-  // External 24/7 failover pool
-  pushUnique('openrouter-auto');
-  pushUnique('groq-llama-3.3-70b');
-  pushUnique('groq-deepseek-r1');
-  pushUnique('deepseek-chat');
-  pushUnique('deepseek-reasoner');
-  pushUnique('anthropic-claude-haiku');
-  pushUnique('anthropic-claude-sonnet');
-  pushUnique('mistral-large');
-  pushUnique('ollama-local');
-
-  // Gemini secondary failover only after OpenAI / configured gateways
-  pushUnique('gemini-3.1-flash-lite');
-  pushUnique('gemini-4-hydrogen-low');
-  pushUnique('gemini-4-hydrogen-medium');
-  pushUnique('gemini-4-hydrogen-high');
-  pushUnique('gemini-4-hydrogen-xhigh');
-  pushUnique('gemini-4-neon');
-  pushUnique('gemini-4-carbon');
-  pushUnique('gemini-4-argon');
-
   const configuredCandidates = ordered.filter(isProviderConfigured);
   if (configuredCandidates.length === 0) {
     throw new HybridRouterError(
-      'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY (or an optional failover key) in Settings -> Secrets.',
+      'OPENAI_API_KEY is not configured. Add your OpenAI API key in the server secret store.',
       400,
     );
   }
@@ -1142,13 +1062,10 @@ export async function callHybridModelWithFallback(
   let attemptedCount = 0;
   const providersAlreadyCountedForCircuit = new Set<FleetProvider>();
   const providerByModel: Record<string, FleetProvider> = {
-    'openai-gpt-4o-mini': 'OpenAI', 'openai-gpt-4.1-mini': 'OpenAI',
-    'openai-gpt-4o': 'OpenAI', 'openai-o3-mini': 'OpenAI',
-    'openrouter-auto': 'OpenRouter', 'groq-llama-3.3-70b': 'Groq',
-    'groq-deepseek-r1': 'Groq', 'deepseek-chat': 'DeepSeek',
-    'deepseek-reasoner': 'DeepSeek', 'anthropic-claude-haiku': 'Anthropic',
-    'anthropic-claude-sonnet': 'Anthropic', 'mistral-large': 'Mistral',
-    'ollama-local': 'Local Ollama',
+    'openai-gpt-4o-mini': 'OpenAI',
+    'openai-gpt-4.1-mini': 'OpenAI',
+    'openai-gpt-4o': 'OpenAI',
+    'openai-o3-mini': 'OpenAI',
   };
   for (const candidate of executionOrder) {
     const candidateProvider = providerByModel[candidate] ?? 'Google Gemini';
