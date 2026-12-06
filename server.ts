@@ -34,6 +34,7 @@ import { appendEvidenceRecord, getEvidenceSnapshot } from './server/evidenceLedg
 import { isAuthorizedOpsRequest } from './server/opsAccess';
 import { reviewConsensusOutputs } from './server/consensusReview';
 import { verifyPayPalWebhook } from './server/paypalWebhook';
+import { claimPayPalEvent } from './server/paypalEventGuard';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -2044,11 +2045,20 @@ async function startServer() {
       return;
     }
 
+    const eventId = String(req.body?.id || '').trim();
+    if (!eventId) {
+      res.status(400).json({ error: 'Missing PayPal event id.' });
+      return;
+    }
     const eventType = String(req.body?.event_type || '');
     const resource = (req.body?.resource || {}) as { id?: string; plan_id?: string };
     const subId = String(resource.id || '').trim();
     if (!subId) {
       res.status(400).json({ error: 'Missing PayPal subscription resource.id.' });
+      return;
+    }
+    if (!claimPayPalEvent(eventId)) {
+      res.json({ received: true, duplicate: true, eventId });
       return;
     }
     const planId = String(resource.plan_id || 'commander');
