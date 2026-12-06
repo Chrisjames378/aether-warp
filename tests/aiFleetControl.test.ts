@@ -77,3 +77,45 @@ test('invalid latency values cannot poison fleet aggregate metrics', () => {
   assert.equal(snapshot.providers[0].averageLatencyMs, 0);
   assert.equal(Number.isFinite(snapshot.providers[0].averageLatencyMs), true);
 });
+
+
+test('request-specific failures do not increment the provider circuit failure streak', () => {
+  resetAiFleetTelemetry();
+  for (let i = 0; i < 8; i += 1) {
+    recordProviderAttempt({
+      provider: 'OpenAI', modelId: 'openai-gpt-4o-mini', success: false,
+      latencyMs: 15, statusCode: 400, countsTowardCircuit: false,
+      at: new Date().toISOString(),
+    });
+  }
+  const snapshot = getAiFleetSnapshot();
+  assert.equal(snapshot.totals.failures, 8);
+  assert.equal(snapshot.providers[0].consecutiveFailures, 0);
+  assert.equal(isProviderCircuitOpen('OpenAI'), false);
+});
+
+test('non-counting failures do not erase a transient provider failure streak', () => {
+  resetAiFleetTelemetry();
+  const now = 1_800_000_000_000;
+  recordProviderAttempt({
+    provider: 'Groq', modelId: 'groq-llama-3.3-70b', success: false,
+    latencyMs: 30, statusCode: 503, countsTowardCircuit: true,
+    at: new Date(now).toISOString(),
+  }, now);
+  for (let i = 0; i < 5; i += 1) {
+    recordProviderAttempt({
+      provider: 'Groq', modelId: 'groq-llama-3.3-70b', success: false,
+      latencyMs: 20, statusCode: 400, countsTowardCircuit: false,
+      at: new Date(now + i + 1).toISOString(),
+    }, now + i + 1);
+  }
+  assert.equal(isProviderCircuitOpen('Groq', now + 10), false);
+  for (let i = 0; i < 3; i += 1) {
+    recordProviderAttempt({
+      provider: 'Groq', modelId: 'groq-llama-3.3-70b', success: false,
+      latencyMs: 30, statusCode: 503, countsTowardCircuit: true,
+      at: new Date(now + 20 + i).toISOString(),
+    }, now + 20 + i);
+  }
+  assert.equal(isProviderCircuitOpen('Groq', now + 30), true);
+});
