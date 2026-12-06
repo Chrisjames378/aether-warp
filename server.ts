@@ -730,96 +730,111 @@ async function startServer() {
         : missionState.targetSystem;
 
       const modelMap = missionState.agentModelMap;
+      let failedAgentCount = 0;
+      const runAgent = async (
+        role: AgentRole,
+        modelId: HybridModelId,
+        prompt: string,
+        systemInstruction: string,
+      ): Promise<Awaited<ReturnType<typeof callHybridModelWithFallback>> | null> => {
+        try {
+          const result = await callHybridModelWithFallback(modelId, prompt, systemInstruction);
+          await appendAgentLog(role, result.text, result.tokens, result.costUsd, result);
+          return result;
+        } catch (agentError) {
+          failedAgentCount += 1;
+          const formatted = formatUpstreamApiError(agentError);
+          await appendAgentLog(
+            role,
+            `Agent unavailable after provider failover: ${formatted.message}`,
+            0,
+            0,
+            { error: true },
+          );
+          return null;
+        }
+      };
+
+      const researchGuardrails =
+        'Research integrity: treat warp propulsion and faster-than-light travel as hypothetical, not demonstrated technology. Never invent experimental results, citations, material properties, or validated performance. Separate sourced facts, derived estimates, and assumptions. State uncertainty and identify missing evidence. Prefer actionable checks over unsupported certainty.';
 
       // 1. Director
-      const dirRes = await callHybridModelWithFallback(
+      await runAgent(
+        'Director',
         modelMap.Director,
-        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding reference: "${paperTitle}". State the R&D cycle objective in 1 crisp technical sentence.`,
-        'You are the AETHER-WARP Mission Director. Respond in 1 concise, authoritative engineering sentence without markdown.',
+        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding reference: "${paperTitle}". State one research objective, its evidence requirement, and the key uncertainty.`,
+        `${researchGuardrails} You are the AETHER-WARP Mission Director. Be concise and operational.`,
       );
-      await appendAgentLog('Director', dirRes.text, dirRes.tokens, dirRes.costUsd, dirRes);
 
       // 2. Propulsion Physicist
-      const physRes = await callHybridModelWithFallback(
-        modelMap['Propulsion Physicist'],
-        `Telemetry: fuel_mass=${telemetry.exoticFuelMassKg} kg, hawking_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Validate Lentz positive-energy soliton stability in 1 crisp technical sentence.`,
-        'You are the Propulsion Physicist. Respond in 1 concise, quantitative sentence without markdown.',
-      );
-      missionState.dossier.propulsion = physRes.text;
-      await appendAgentLog(
+      const physRes = await runAgent(
         'Propulsion Physicist',
-        physRes.text,
-        physRes.tokens,
-        physRes.costUsd,
-        physRes,
+        modelMap['Propulsion Physicist'],
+        `Illustrative telemetry only: fuel_mass=${telemetry.exoticFuelMassKg} kg, bubble_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Assess what can and cannot be concluded about the selected hypothetical metric; identify required equations, assumptions, and validation data.`,
+        `${researchGuardrails} You are the Propulsion Physicist. Do not imply these telemetry values are measured or physically validated.`,
       );
+      if (physRes) missionState.dossier.propulsion = physRes.text;
+      const propulsionFinding = physRes?.text ?? 'No verified propulsion analysis was produced in this cycle; specialist provider calls failed.';
 
       // 3. Red-Team Critic
-      const criticRes = await callHybridModelWithFallback(
-        modelMap['Red-Team Critic'],
-        `Audit this propulsion finding: "${physRes.text}". Target exoplanet: ${exoplanetLabel}. Identify and resolve one relativistic or thermal edge case in 1 sentence.`,
-        'You are the Red-Team Critic. Respond in 1 concise, adversarial engineering sentence without markdown.',
-      );
-      await appendAgentLog(
+      const criticRes = await runAgent(
         'Red-Team Critic',
-        criticRes.text,
-        criticRes.tokens,
-        criticRes.costUsd,
-        criticRes,
+        modelMap['Red-Team Critic'],
+        `Adversarially audit this propulsion analysis: "${propulsionFinding}". Target context: ${exoplanetLabel}. Identify unsupported assumptions, unit errors, conservation-law issues, thermal edge cases, and the single most important falsification test.`,
+        `${researchGuardrails} You are the Red-Team Critic. Be skeptical and distinguish a failed assumption from a proven impossibility.`,
       );
+      const criticFinding = criticRes?.text ?? 'Independent red-team review unavailable; do not treat the propulsion analysis as verified.';
 
       // 4. Naval CAD
-      const cadRes = await callHybridModelWithFallback(
+      const cadRes = await runAgent(
+        'Naval CAD',
         modelMap['Naval CAD'],
-        `Given bow-shock Hawking Temp=${telemetry.hawkingBubbleTempK} K and Critic note "${criticRes.text}", refine the 142m HfC deflector & radiator hull design in 1 sentence.`,
-        'You are the Naval CAD structural architect. Respond in 1 crisp spacecraft engineering sentence without markdown.',
+        `Review the conceptual 142m deflector/radiator hull against the illustrative bubble temperature ${telemetry.hawkingBubbleTempK} K and red-team finding "${criticFinding}". Provide the engineering inputs and validation tests still required; do not claim flight readiness.`,
+        `${researchGuardrails} You are the Naval CAD structural architect. Flag missing structural, materials, thermal, and manufacturing data.`,
       );
-      await appendAgentLog('Naval CAD', cadRes.text, cadRes.tokens, cadRes.costUsd, cadRes);
 
       // 5. Exo-Suit BioMed
-      const bioRes = await callHybridModelWithFallback(
-        modelMap['Exo-Suit BioMed'],
-        `Target exoplanet: ${exoplanetLabel}. Specify mechanical counter-pressure (MCP) suit compression and BNNT radiation protection updates in 1 concise sentence.`,
-        'You are the Exo-Suit BioMed lead. Respond in 1 crisp biomedical engineering sentence without markdown.',
-      );
-      missionState.dossier.spacesuit = bioRes.text;
-      await appendAgentLog(
+      const bioRes = await runAgent(
         'Exo-Suit BioMed',
-        bioRes.text,
-        bioRes.tokens,
-        bioRes.costUsd,
-        bioRes,
+        modelMap['Exo-Suit BioMed'],
+        `For target context ${exoplanetLabel}, review the conceptual mechanical counter-pressure suit and radiation protection. Identify human-factors, pressure, dose, material biocompatibility, and test evidence needed; do not invent safe exposure limits.`,
+        `${researchGuardrails} You are the Exo-Suit BioMed lead. Avoid medical or human-safety claims without authoritative evidence.`,
       );
+      if (bioRes) missionState.dossier.spacesuit = bioRes.text;
 
       // 6. Astrophysics Nav
-      const navRes = await callHybridModelWithFallback(
-        modelMap['Astrophysics Nav'],
-        `Confirm terminal deceleration offset (+${telemetry.gammaBurstOffsetAu} AU) and 1550nm optical laser downlink calibration for ${missionState.targetSystem} at ${missionState.warpFactor}c in 1 technical sentence.`,
-        'You are the Astrophysics Nav lead. Respond in 1 concise sentence without markdown.',
-      );
-      missionState.dossier.communications = navRes.text;
-      await appendAgentLog(
+      const navRes = await runAgent(
         'Astrophysics Nav',
-        navRes.text,
-        navRes.tokens,
-        navRes.costUsd,
-        navRes,
+        modelMap['Astrophysics Nav'],
+        `Assess navigation and communications assumptions for ${missionState.targetSystem} at scenario warp factor ${missionState.warpFactor}c. Treat the offset +${telemetry.gammaBurstOffsetAu} AU as a model output, not a validated trajectory. Identify required ephemeris, deceleration, link-budget, pointing, and latency inputs.`,
+        `${researchGuardrails} You are the Astrophysics Navigation lead. Do not claim a route or communications link is confirmed without data.`,
       );
+      if (navRes) missionState.dossier.communications = navRes.text;
 
       // 7. Colony Robotics
-      const roboticsRes = await callHybridModelWithFallback(
-        modelMap['Colony Robotics'],
-        `For ${exoplanetLabel} after transit (${telemetry.transitYears} yr), verify the 42,800 kg Von Neumann ISRU seed-fabricator deployment protocol in 1 sentence.`,
-        'You are the Colony Robotics lead. Respond in 1 crisp robotics & ISRU engineering sentence without markdown.',
-      );
-      missionState.dossier.colony_payload = roboticsRes.text;
-      await appendAgentLog(
+      const roboticsRes = await runAgent(
         'Colony Robotics',
-        roboticsRes.text,
-        roboticsRes.tokens,
-        roboticsRes.costUsd,
-        roboticsRes,
+        modelMap['Colony Robotics'],
+        `Review the conceptual 42,800 kg autonomous ISRU seed-fabricator scenario for ${exoplanetLabel}. Identify robotics autonomy, power, thermal, feedstock, maintenance, fault recovery, and deployment assumptions requiring validation.`,
+        `${researchGuardrails} You are the Colony Robotics lead. Distinguish a proposed operating concept from a verified deployment protocol.`,
       );
+      if (roboticsRes) missionState.dossier.colony_payload = roboticsRes.text;
+
+      if (failedAgentCount > 0) {
+        await appendAgentLog(
+          'Director',
+          `Research cycle incomplete: ${failedAgentCount} of 7 specialist agents failed after provider failover. Successful findings were retained; progress was not advanced.`,
+          0,
+          0,
+          { error: true },
+        );
+        writeNotebookLmDossier();
+        persistState();
+        if (missionState.autopilot24x7) {
+          nextCycleTimestampMs = Date.now() + Math.max(300, missionState.cycleIntervalSeconds) * 1000;
+        }
+        return;
+      }
 
       missionState.totalCyclesCompleted += 1;
       missionState.progress = Math.min(
