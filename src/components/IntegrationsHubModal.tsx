@@ -1,0 +1,376 @@
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Plug,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import { IntegrationStatusItem, OutreachDispatchRecord } from '../shared/warpTypes';
+
+interface IntegrationsHubModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  shareableShowcaseUrl: string;
+  outreachDispatches: OutreachDispatchRecord[];
+  onSyncNotion: () => Promise<void>;
+  onTestWebhook: (milestone: number) => Promise<void>;
+  onRefreshScience: () => Promise<void>;
+  onRunLiveProbe: () => Promise<void>;
+  onOpenShowcase: () => void;
+  onOpenTermuxGuide: () => void;
+  onExportBlueprint: () => Promise<void>;
+  onImportBlueprint: (file: File) => Promise<void>;
+  onToast: (
+    title: string,
+    subtitle: string,
+    tone: 'cyan' | 'emerald' | 'amber' | 'rose',
+  ) => void;
+}
+
+export function IntegrationsHubModal({
+  isOpen,
+  onClose,
+  shareableShowcaseUrl,
+  outreachDispatches,
+  onSyncNotion,
+  onTestWebhook,
+  onRefreshScience,
+  onRunLiveProbe,
+  onOpenShowcase,
+  onOpenTermuxGuide,
+  onExportBlueprint,
+  onImportBlueprint,
+  onToast,
+}: IntegrationsHubModalProps) {
+  const [items, setItems] = useState<IntegrationStatusItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [milestonePct, setMilestonePct] = useState(50);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusyAction('import');
+    try {
+      await onImportBlueprint(file);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const loadStatuses = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/integrations/status');
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.items)) {
+        setItems(data.items);
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      void loadStatuses();
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleCopyShowcaseLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareableShowcaseUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2500);
+      onToast(
+        'Public Showcase Link Copied',
+        'Ready to send to NASA NIAC, SpaceX, or Elon Musk.',
+        'emerald',
+      );
+    } catch {
+      onToast('Copy Link', shareableShowcaseUrl, 'cyan');
+    }
+  };
+
+  const runAction = async (key: string, fn: () => Promise<void>) => {
+    setBusyAction(key);
+    try {
+      await fn();
+      await loadStatuses();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <div className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 overflow-y-auto">
+      <div className="w-full max-w-4xl rounded-2xl bg-[#070b17] border border-slate-800 shadow-2xl overflow-hidden my-auto">
+        <div className="px-6 py-4 border-b border-slate-800 bg-[#0b1120] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Plug className="w-5 h-5 text-cyan-400 shrink-0" />
+            <div>
+              <h2 className="text-base font-bold text-slate-100">
+                Unified Integrations &amp; Outreach Hub
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Live server integrations, webhook triggers, science feeds, and public pitch link
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close integrations hub"
+            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 max-h-[78vh] overflow-y-auto space-y-5">
+          {/* Public Showcase & Advertise Banner */}
+          <div className="p-4 rounded-xl bg-[#0b1120] border border-cyan-500/30 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Shareable Showcase &amp; Executive Pitch Link (NASA / SpaceX)
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Send this standalone public briefing link to NASA STMD / NIAC, SpaceX, or Elon Musk.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShowcaseLink()}
+                  className="px-3.5 py-2 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {copiedUrl ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                  )}
+                  <span>{copiedUrl ? 'Link Copied' : 'Copy Showcase URL'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShowcase();
+                  }}
+                  className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Showcase Page</span>
+                </button>
+              </div>
+            </div>
+            <div className="px-3 py-2 rounded-lg bg-[#060913] border border-slate-800 text-[11px] font-mono text-cyan-300 truncate select-all">
+              {shareableShowcaseUrl}
+            </div>
+          </div>
+
+          {/* Live Integration Actions & Diagnostics */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                Connected Stack &amp; Actions
+              </h3>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadStatuses()}
+                className="text-[11px] font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh Diagnostics</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-100">
+                        {item.name}
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono shrink-0 ${
+                          item.configured ? 'text-emerald-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {item.configured ? '● Connected' : '○ Local Mode'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-cyan-400">{item.mode}</p>
+                    <p className="text-xs text-slate-400 leading-snug">{item.detail}</p>
+                  </div>
+
+                  {item.id === 'notion_sync' && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void runAction('notion', onSyncNotion)}
+                      className="w-full py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-cyan-400 ${
+                          busyAction === 'notion' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Sync Notion &amp; Export Dossier</span>
+                    </button>
+                  )}
+
+                  {item.id === 'science_feeds' && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void runAction('science', onRefreshScience)}
+                      className="w-full py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Fetch Latest arXiv &amp; NASA TAP</span>
+                    </button>
+                  )}
+
+                  {item.id === 'ai_fleet' && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void runAction('probe', onRunLiveProbe)}
+                      className="w-full py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Run Live Multi-Provider Probe</span>
+                    </button>
+                  )}
+
+                  {item.id === 'termux_webhook' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={milestonePct}
+                          onChange={(e) => setMilestonePct(Number(e.target.value))}
+                          className="rounded-lg bg-[#060913] border border-slate-700 px-2.5 py-2 text-xs font-mono text-slate-200"
+                        >
+                          <option value={25}>25%</option>
+                          <option value={50}>50%</option>
+                          <option value={75}>75%</option>
+                          <option value={100}>100%</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() =>
+                            void runAction('webhook', () => onTestWebhook(milestonePct))
+                          }
+                          className="flex-1 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-medium text-emerald-300 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send Milestone Alert</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenTermuxGuide();
+                        }}
+                        className="w-full py-1.5 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-[11px] font-mono text-cyan-300 flex items-center justify-center gap-1.5"
+                      >
+                        <BookOpen className="w-3 h-3" />
+                        <span>Open Termux Android Setup &amp; Watcher Script</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Portable Mission Blueprint Snapshot (.json) */}
+          <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-100">
+                Portable Mission Blueprint Backup &amp; Restore (.json)
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Archive your locked NASA targets, warp settings, hybrid routing matrix, and verified subsystem dossiers (excludes private server secrets).
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleFileChange(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void runAction('export', onExportBlueprint)}
+                className="px-3 py-2 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-cyan-300 flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export .json</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3 py-2 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{busyAction === 'import' ? 'Importing...' : 'Import .json'}</span>
+              </button>
+            </div>
+          </div>
+
+          {outreachDispatches.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                Recent Executive Outreach Log ({outreachDispatches.length})
+              </h3>
+              <div className="space-y-1.5 max-h-[140px] overflow-y-auto">
+                {[...outreachDispatches].reverse().map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                  >
+                    <span className="text-cyan-300">
+                      {rec.recipientTrack} · {rec.senderName} ({rec.organization})
+                    </span>
+                    <span className="text-slate-400 tabular-nums">
+                      {rec.warpFactorSnapshot.toFixed(1)}c · {rec.createdAt.slice(0, 16)} UTC
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

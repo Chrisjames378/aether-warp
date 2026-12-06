@@ -1,0 +1,6 @@
+{
+  "name": "AETHER-WARP Interstellar R&D Control",
+  "description": "Autonomous interstellar R&D command center with 3D Alcubierre-Lentz starship digital twin, relativistic physics telemetry, and hybrid multi-model AI agent orchestration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
