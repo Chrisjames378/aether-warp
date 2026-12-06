@@ -73,3 +73,8 @@ This is a triage aid, not a semantic contradiction detector. It can miss subtle 
 ## Consensus budget guard
 
 The dual-model workbench checks the daily spend circuit breaker again after the primary model returns and its cost is recorded. If the remaining budget is exhausted, the verifier call is skipped and the response includes `verifierSkippedReason`. This prevents knowingly starting the second call after the configured cap has been reached. It does not reserve estimated token spend across concurrent requests; strict global budget enforcement under concurrent traffic remains a separate hardening task.
+
+
+## Autonomous-cycle budget preflight
+
+Each specialist-agent dispatch rechecks the daily spend circuit breaker immediately before making a provider request. Once the configured spend cap is reached, remaining agents are skipped without issuing additional provider calls, and the cycle is marked incomplete. This limits additional spend after the cap is observed, but cannot guarantee a hard dollar ceiling for an already-running request or concurrent API requests. A durable atomic budget reservation service is still required for strict enforcement across multiple server instances.
