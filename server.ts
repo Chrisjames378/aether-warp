@@ -32,6 +32,7 @@ import { calculateMissionTelemetry } from './server/physics';
 import { getAiFleetSnapshot } from './server/aiFleetControl';
 import { appendEvidenceRecord, getEvidenceSnapshot } from './server/evidenceLedger';
 import { isAuthorizedOpsRequest } from './server/opsAccess';
+import { reviewConsensusOutputs } from './server/consensusReview';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -1683,6 +1684,25 @@ async function startServer() {
       const totalCostUsd = Number(
         (primary.costUsd + (verifier?.costUsd ?? 0)).toFixed(4),
       );
+      const consensusReview = verifier
+        ? reviewConsensusOutputs(primary.text, verifier.output)
+        : undefined;
+      appendEvidenceRecord({
+        agent: 'Consensus Primary',
+        sourceKind: 'model_output',
+        source: `${primary.provider} / ${primary.modelId}`,
+        claim: primary.text,
+        status: 'unverified',
+      });
+      if (verifier) {
+        appendEvidenceRecord({
+          agent: 'Consensus Verifier',
+          sourceKind: 'model_output',
+          source: `${verifier.provider} / ${verifier.modelId}`,
+          claim: verifier.output,
+          status: 'unverified',
+        });
+      }
       const result: HybridConsensusResult = {
         mode,
         prompt,
@@ -1695,6 +1715,7 @@ async function startServer() {
           costUsd: primary.costUsd,
         },
         verifier,
+        consensusReview,
         totalCostUsd,
         totalCostNzd: Number((totalCostUsd * USD_TO_NZD).toFixed(4)),
         timestamp: new Date().toISOString(),
