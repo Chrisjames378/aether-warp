@@ -277,7 +277,7 @@ export const STRATEGY_AGENT_PRESETS: Record<
 export function isConfiguredSecret(value: string | undefined): boolean {
   const secret = value?.trim();
   if (!secret) return false;
-  return !/^(my_|your_|replace[_-]?me|changeme|placeholder)/i.test(secret);
+  return !/^(?:my|your)[_-]|^(?:replace[_-]?me|change[_-]?me|placeholder|example)(?:[_-]|$)/i.test(secret);
 }
 
 function hasOpenAiKey(): boolean {
