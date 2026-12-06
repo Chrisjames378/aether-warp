@@ -356,6 +356,7 @@ export interface HybridConsensusResult {
     latencyMs: number;
     costUsd: number;
   };
+  verifierSkippedReason?: string;
   consensusReview?: {
     status: 'review_required' | 'no_obvious_conflict_detected';
     lexicalOverlap: number;
