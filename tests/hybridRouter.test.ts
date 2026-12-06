@@ -50,8 +50,8 @@ test('upstream errors are normalised without provider-specific credential assump
 
 test('reasoning-tier aliases retain reasoning-capable fallback candidates', () => {
   assert.equal(
-    resolveConfiguredModel('mistral-large', ['openai-gpt-4o-mini', 'openai-gpt-4o', 'mistral-large']),
-    'mistral-large',
+    resolveConfiguredModel('mistral-large', ['openai-gpt-4o-mini', 'openai-gpt-4o']),
+    'openai-gpt-4o',
   );
   assert.equal(
     resolveConfiguredModel('gemini-4-hydrogen-high', ['openai-gpt-4o-mini', 'openai-gpt-4o']),
