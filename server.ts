@@ -30,6 +30,8 @@ import {
 } from './src/shared/warpTypes';
 import { calculateMissionTelemetry } from './server/physics';
 import { getAiFleetSnapshot } from './server/aiFleetControl';
+import { appendEvidenceRecord, getEvidenceSnapshot } from './server/evidenceLedger';
+import { isAuthorizedOpsRequest } from './server/opsAccess';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -740,6 +742,13 @@ async function startServer() {
       ): Promise<Awaited<ReturnType<typeof callHybridModelWithFallback>> | null> => {
         try {
           const result = await callHybridModelWithFallback(modelId, prompt, systemInstruction);
+          appendEvidenceRecord({
+            agent: role,
+            sourceKind: 'model_output',
+            source: `${result.provider} / ${result.modelId}`,
+            claim: result.text,
+            status: 'unverified',
+          });
           await appendAgentLog(role, result.text, result.tokens, result.costUsd, result);
           return result;
         } catch (agentError) {
@@ -1775,8 +1784,23 @@ async function startServer() {
     }
   });
 
+  // Operations diagnostics are opt-in protected; no token means the endpoint stays hidden.
+  function authorizeOperations(req: Request, res: Response): boolean {
+    const token = process.env.AI_FLEET_HEALTH_TOKEN;
+    if (!token || token.trim().length < 24) {
+      res.status(404).json({ error: 'Operations diagnostics are not enabled.' });
+      return false;
+    }
+    if (!isAuthorizedOpsRequest(req.get('authorization'), token)) {
+      res.status(401).json({ error: 'Unauthorized.' });
+      return false;
+    }
+    return true;
+  }
+
   // AI Fleet Control Centre telemetry (runtime attempts only; no provider credentials exposed)
-  app.get('/api/ai-fleet/health', async (_req, res) => {
+  app.get('/api/ai-fleet/health', async (req, res) => {
+    if (!authorizeOperations(req, res)) return;
     try {
       const models = await getAvailableHybridModels();
       res.json({
@@ -1792,6 +1816,11 @@ async function startServer() {
         fleet: getAiFleetSnapshot(),
       });
     }
+  });
+
+  app.get('/api/evidence/chain', (req, res) => {
+    if (!authorizeOperations(req, res)) return;
+    res.json(getEvidenceSnapshot());
   });
 
   // Unified Integrations Status Overview (non-secret diagnostics)
