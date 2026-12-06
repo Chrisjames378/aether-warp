@@ -491,32 +491,22 @@ export function resolveConfiguredModel(
   preferred: HybridModelId,
   available: readonly HybridModelId[],
 ): HybridModelId {
-  const availableSet = new Set(available);
-  const tierFallbacks: HybridModelId[] = [
-    preferred,
-    'openai-gpt-4o-mini',
-    'gemini-3.1-flash-lite',
-    'groq-llama-3.3-70b',
-    'anthropic-claude-haiku',
-    'deepseek-chat',
-    'mistral-large',
-    'openrouter-auto',
-    'ollama-local',
-    'openai-gpt-4.1-mini',
-    'openai-gpt-4o',
-    'openai-o3-mini',
-    'groq-deepseek-r1',
-    'deepseek-reasoner',
-    'anthropic-claude-sonnet',
-    'gemini-4-hydrogen-low',
-    'gemini-4-hydrogen-medium',
-    'gemini-4-hydrogen-high',
-    'gemini-4-hydrogen-xhigh',
-    'gemini-4-neon',
-    'gemini-4-carbon',
-    'gemini-4-argon',
-  ];
-  return tierFallbacks.find((id) => availableSet.has(id)) ?? preferred;
+  const set = new Set(available);
+  const deep: HybridModelId[] = [preferred, 'openai-o3-mini', 'deepseek-reasoner',
+    'anthropic-claude-sonnet', 'groq-deepseek-r1', 'gemini-4-hydrogen-xhigh',
+    'gemini-4-carbon', 'gemini-4-argon', 'openai-gpt-4o', 'mistral-large',
+    'openrouter-auto', 'gemini-4-hydrogen-high', 'openai-gpt-4.1-mini', 'ollama-local'];
+  const coding: HybridModelId[] = [preferred, 'openai-gpt-4o', 'gemini-4-neon',
+    'anthropic-claude-sonnet', 'deepseek-reasoner', 'groq-deepseek-r1',
+    'mistral-large', 'openrouter-auto', 'openai-gpt-4.1-mini',
+    'gemini-4-hydrogen-high', 'groq-llama-3.3-70b', 'ollama-local'];
+  const fast: HybridModelId[] = [preferred, 'openai-gpt-4o-mini', 'gemini-3.1-flash-lite',
+    'groq-llama-3.3-70b', 'anthropic-claude-haiku', 'deepseek-chat',
+    'mistral-large', 'openrouter-auto', 'ollama-local', 'openai-gpt-4.1-mini'];
+  const isDeep = ['openai-o3-mini','deepseek-reasoner','anthropic-claude-sonnet',
+    'groq-deepseek-r1','gemini-4-hydrogen-xhigh','gemini-4-carbon','gemini-4-argon'].includes(preferred);
+  const isCoding = preferred === 'openai-gpt-4o' || preferred === 'gemini-4-neon';
+  return (isDeep ? deep : isCoding ? coding : fast).find((id) => set.has(id)) ?? preferred;
 }
 
 function selectModelForClassification(
