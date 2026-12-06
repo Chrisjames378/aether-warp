@@ -657,121 +657,60 @@ async function classifyViaChatClassifier(
   return { decision: null, lastError };
 }
 
+export function classifyPromptHeuristically(prompt: string): {
+  complexityTier: TaskComplexityTier;
+  requiresCodingOrMath: boolean;
+  complexityScore: number;
+} {
+  const text = prompt.toLowerCase();
+  const codeSignals = /\b(code|coding|typescript|javascript|python|sql|compile|debug|refactor|algorithm|function|class|api|stack trace|exception|test suite)\b/.test(text);
+  const mathSignals = /\b(equation|derive|integral|differential|matrix|proof|calculate|numerical|physics|quantum|relativistic)\b/.test(text);
+  const deepSignals = /\b(architecture|root cause|formal proof|security audit|threat model|multi[- ]step|optimise|optimize|system design|failure analysis)\b/.test(text);
+  const complexityScore = Math.min(0.98,
+    0.18 + (codeSignals ? 0.28 : 0) + (mathSignals ? 0.24 : 0) + (deepSignals ? 0.28 : 0) +
+    (text.length > 1800 ? 0.12 : text.length > 700 ? 0.06 : 0));
+  const requiresCodingOrMath = codeSignals || mathSignals;
+  const complexityTier: TaskComplexityTier = deepSignals || complexityScore >= 0.78
+    ? 'deep_reasoning'
+    : codeSignals && mathSignals ? 'complex_coding'
+    : complexityScore >= 0.42 ? 'standard' : 'simple';
+  return { complexityTier, requiresCodingOrMath, complexityScore };
+}
+
 export async function classifyAndSelectModel(
   prompt: string,
   strategy: HybridStrategy,
 ): Promise<RoutingDecision> {
-  // 1. Primary Classifier: OpenAI (and configured fast external failover providers)
+  const started = Date.now();
   const chatAttempt = await classifyViaChatClassifier(prompt, strategy);
-  if (chatAttempt.decision) {
-    return chatAttempt.decision;
-  }
+  if (chatAttempt.decision) return chatAttempt.decision;
 
-  // 2. Secondary Failover Classifier: Gemini Decisions API only if primary failed/unset and GEMINI_API_KEY is active
-  const decisionsAi = getDecisionsClient();
-  let secondaryError: HybridRouterError | null = null;
-  if (decisionsAi) {
-    const started = Date.now();
-    try {
-      const result = await decisionsAi.decisions.create({
-        model: 'gemini-decision-1',
-        input: prompt,
-        questions: {
-          task_tier: {
-            type: 'choice',
-            instructions:
-              'Classify the incoming engineering or general request into the optimal compute tier based on required reasoning depth and coding complexity.',
-            criteria: {
-              complex_coding:
-                'Writing, debugging, optimizing, or refactoring code, algorithms, numerical solvers, or multi-step STEM equations.',
-              deep_reasoning:
-                'First-principles physics proofs, system-wide architectural trade-offs, security auditing, or multi-constraint failure analysis.',
-              simple:
-                'Simple Q&A, brief summaries, single-metric lookups, formatting, greetings, or straightforward prose.',
-              standard:
-                'Moderate multi-factor comparisons, structured explanations, or synthesis without heavy code or formal proofs.',
-            },
-          },
-          needs_coding_or_math: {
-            type: 'noul',
-            instructions:
-              'Does fulfilling this request require generating executable code, numerical algorithms, or formal mathematical derivations?',
-            criteria: {
-              true_description:
-                'Requires code generation, debugging, numerical integration, or formal mathematical equations.',
-              false_description:
-                'Natural-language explanation, summary, status check, or conceptual overview.',
-            },
-          },
-          complexity_rubric: {
-            type: 'score',
-            instructions:
-              'Rate the intrinsic reasoning and technical complexity of this request.',
-            criteria: COMPLEXITY_RUBRIC_CRITERIA,
-          },
-        },
-      });
-
-      const classifierLatencyMs = Date.now() - started;
-      const tierAnswer = result.answers?.task_tier;
-      const codingAnswer = result.answers?.needs_coding_or_math;
-      const scoreAnswer = result.answers?.complexity_rubric;
-
-      if (!tierAnswer || tierAnswer.type !== 'choice') {
-        throw new HybridRouterError(
-          'Classifier returned an incomplete routing decision.',
-          502,
-        );
-      }
-
-      const complexityTier = tierAnswer.choice as TaskComplexityTier;
-      const confidence = Number(tierAnswer.confidence.toFixed(3));
-      const probabilities = tierAnswer.probabilities;
-      const requiresCodingOrMath =
-        codingAnswer?.type === 'noul' ? codingAnswer.noul > 0.55 : false;
-      const complexityScore =
-        scoreAnswer?.type === 'score'
-          ? Number(
-              (scoreAnswer.score / (COMPLEXITY_RUBRIC_CRITERIA.length - 1)).toFixed(3),
-            )
-          : 0.5;
-
-      const { selectedModel, rationale } = selectModelForClassification(
-        strategy,
-        complexityTier,
-        requiresCodingOrMath,
-        complexityScore,
-        confidence,
-      );
-
-      return {
-        classifierModel: 'gemini-decision-1',
-        complexityTier,
-        confidence,
-        probabilities,
-        complexityScore,
-        requiresCodingOrMath,
-        selectedModel,
-        rationale,
-        classifierLatencyMs,
-      };
-    } catch (err) {
-      const formatted = formatUpstreamApiError(err);
-      secondaryError = new HybridRouterError(formatted.message, formatted.statusCode);
-    }
-  }
-
-  if (chatAttempt.lastError) {
-    throw chatAttempt.lastError;
-  }
-  if (secondaryError) {
-    throw secondaryError;
-  }
-
-  throw new HybridRouterError(
-    'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY in Settings -> Secrets on the server.',
-    400,
+  // Deterministic local fallback keeps routing available when classifier APIs are
+  // unavailable, unconfigured, rate-limited, or return malformed JSON.
+  const heuristic = classifyPromptHeuristically(prompt);
+  const confidence = 0.62;
+  const { selectedModel, rationale } = selectModelForClassification(
+    strategy,
+    heuristic.complexityTier,
+    heuristic.requiresCodingOrMath,
+    heuristic.complexityScore,
+    confidence,
   );
+  const probabilities: Record<string, number> = {
+    simple: 0, standard: 0, complex_coding: 0, deep_reasoning: 0,
+  };
+  probabilities[heuristic.complexityTier] = confidence;
+  return {
+    classifierModel: 'local-heuristic-fallback',
+    complexityTier: heuristic.complexityTier,
+    confidence,
+    probabilities,
+    complexityScore: Number(heuristic.complexityScore.toFixed(3)),
+    requiresCodingOrMath: heuristic.requiresCodingOrMath,
+    selectedModel,
+    rationale: `Local heuristic fallback used because live classifier providers were unavailable or returned invalid output. ${rationale}`,
+    classifierLatencyMs: Date.now() - started,
+  };
 }
 
 export interface HybridCallResult {
