@@ -29,6 +29,7 @@ import {
   USD_TO_NZD,
 } from './src/shared/warpTypes';
 import { calculateMissionTelemetry } from './server/physics';
+import { getAiFleetSnapshot } from './server/aiFleetControl';
 import {
   callHybridModelWithFallback,
   classifyAndSelectModel,
@@ -1772,6 +1773,17 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Webhook test failed.',
       });
     }
+  });
+
+  // AI Fleet Control Centre telemetry (runtime attempts only; no provider credentials exposed)
+  app.get('/api/ai-fleet/health', (_req, res) => {
+    res.json({
+      fleet: getAiFleetSnapshot(),
+      configuredModels: getAvailableHybridModels().then((models) =>
+        models.map(({ id, provider, tier, available }) => ({ id, provider, tier, configured: available })),
+      ),
+      note: 'Configured means a non-placeholder credential or reachable local Ollama endpoint exists; runtime health is measured only after actual requests.',
+    });
   });
 
   // Unified Integrations Status Overview (non-secret diagnostics)
