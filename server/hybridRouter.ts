@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { recordProviderAttempt } from './aiFleetControl';
+import { isProviderCircuitOpen, recordProviderAttempt, type FleetProvider } from './aiFleetControl';
 import {
   AgentRole,
   HybridModelDescriptor,
@@ -1138,7 +1138,20 @@ export async function callHybridModelWithFallback(
   ];
 
   let firstUpstreamError: HybridRouterError | null = null;
+  let attemptedCount = 0;
+  const providerByModel: Record<string, FleetProvider> = {
+    'openai-gpt-4o-mini': 'OpenAI', 'openai-gpt-4.1-mini': 'OpenAI',
+    'openai-gpt-4o': 'OpenAI', 'openai-o3-mini': 'OpenAI',
+    'openrouter-auto': 'OpenRouter', 'groq-llama-3.3-70b': 'Groq',
+    'groq-deepseek-r1': 'Groq', 'deepseek-chat': 'DeepSeek',
+    'deepseek-reasoner': 'DeepSeek', 'anthropic-claude-haiku': 'Anthropic',
+    'anthropic-claude-sonnet': 'Anthropic', 'mistral-large': 'Mistral',
+    'ollama-local': 'Local Ollama',
+  };
   for (const candidate of executionOrder) {
+    const candidateProvider = providerByModel[candidate] ?? 'Google Gemini';
+    if (isProviderCircuitOpen(candidateProvider)) continue;
+    attemptedCount += 1;
     const attemptStarted = Date.now();
     try {
       const result = await invokeSingleModel(candidate, prompt, systemInstruction);
@@ -1152,17 +1165,8 @@ export async function callHybridModelWithFallback(
       return result;
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
-      const providerByModel: Record<string, import('./aiFleetControl').FleetProvider> = {
-        'openai-gpt-4o-mini': 'OpenAI', 'openai-gpt-4.1-mini': 'OpenAI',
-        'openai-gpt-4o': 'OpenAI', 'openai-o3-mini': 'OpenAI',
-        'openrouter-auto': 'OpenRouter', 'groq-llama-3.3-70b': 'Groq',
-        'groq-deepseek-r1': 'Groq', 'deepseek-chat': 'DeepSeek',
-        'deepseek-reasoner': 'DeepSeek', 'anthropic-claude-haiku': 'Anthropic',
-        'anthropic-claude-sonnet': 'Anthropic', 'mistral-large': 'Mistral',
-        'ollama-local': 'Local Ollama',
-      };
       recordProviderAttempt({
-        provider: providerByModel[candidate] ?? 'Google Gemini',
+        provider: candidateProvider,
         modelId: candidate,
         success: false,
         latencyMs: Date.now() - attemptStarted,
@@ -1178,8 +1182,14 @@ export async function callHybridModelWithFallback(
     }
   }
 
+  if (attemptedCount === 0) {
+    throw new HybridRouterError(
+      'All configured AI provider circuits are temporarily open after repeated failures. Retry after the cooldown or inspect GET /api/ai-fleet/health.',
+      503,
+    );
+  }
   throw (
     firstUpstreamError ??
-    new HybridRouterError('All configured hybrid model routes failed.', 502)
+    new HybridRouterError('All attempted hybrid model routes failed.', 502)
   );
 }
