@@ -450,16 +450,17 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
   let hasOllama = false;
   const ollamaUrl = process.env.OLLAMA_URL?.trim();
   if (ollamaUrl && isSafeOllamaUrl(ollamaUrl)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 900);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 900);
       const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`, {
         signal: controller.signal,
       });
-      clearTimeout(timer);
       hasOllama = res.ok;
     } catch {
       hasOllama = false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
