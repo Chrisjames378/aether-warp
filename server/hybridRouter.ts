@@ -1143,8 +1143,14 @@ export async function callHybridModelWithFallback(
     );
   }
 
+  const resolvedPreferred = resolveConfiguredModel(preferredModel, configuredCandidates);
+  const executionOrder = [
+    resolvedPreferred,
+    ...configuredCandidates.filter((candidate) => candidate !== resolvedPreferred),
+  ];
+
   let firstUpstreamError: HybridRouterError | null = null;
-  for (const candidate of configuredCandidates) {
+  for (const candidate of executionOrder) {
     try {
       return await invokeSingleModel(candidate, prompt, systemInstruction);
     } catch (err) {
