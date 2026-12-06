@@ -64,3 +64,10 @@ test('Gemini aliases sharing one configured model use aligned cost estimates', (
   assert.equal(getModelCostRate('gemini-4-hydrogen-low'), getModelCostRate('gemini-4-hydrogen-medium'));
   assert.equal(getModelCostRate('gemini-4-hydrogen-high'), getModelCostRate('gemini-4-argon'));
 });
+
+test('reasoning fallback prefers the reasoning-backed Gemini alias over Flash-backed neon', () => {
+  assert.equal(
+    resolveConfiguredModel('mistral-large', ['gemini-4-neon', 'gemini-4-hydrogen-high']),
+    'gemini-4-hydrogen-high',
+  );
+});
