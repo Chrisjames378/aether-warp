@@ -683,7 +683,7 @@ export interface HybridCallResult {
   latencyMs: number;
 }
 
-function isProviderConfigured(modelId: HybridModelId): boolean {
+export function isProviderConfigured(modelId: HybridModelId): boolean {
   return (
     modelId === 'openai-gpt-4o-mini' ||
     modelId === 'openai-gpt-4.1-mini' ||
