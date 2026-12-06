@@ -895,8 +895,8 @@ async function invokeSingleModel(
       apiKey: groqKey,
       targetModel:
         modelId === 'groq-deepseek-r1'
-          ? 'deepseek-r1-distill-llama-70b'
-          : 'llama-3.3-70b-versatile',
+          ? process.env.GROQ_MODEL_REASONING?.trim() || 'deepseek-r1-distill-llama-70b'
+          : process.env.GROQ_MODEL_FAST?.trim() || 'llama-3.3-70b-versatile',
       modelId,
       provider: 'Groq',
       prompt,
@@ -952,8 +952,8 @@ async function invokeSingleModel(
     }
     const targetModel =
       modelId === 'anthropic-claude-sonnet'
-        ? 'claude-sonnet-4-20250514'
-        : 'claude-3-5-haiku-latest';
+        ? process.env.ANTHROPIC_MODEL_REASONING?.trim() || 'claude-sonnet-4-20250514'
+        : process.env.ANTHROPIC_MODEL_FAST?.trim() || 'claude-3-5-haiku-latest';
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -1003,16 +1003,15 @@ async function invokeSingleModel(
       );
     }
 
+    const fastGeminiModel = process.env.GEMINI_MODEL_FAST?.trim() || 'gemini-2.5-flash';
+    const reasoningGeminiModel = process.env.GEMINI_MODEL_REASONING?.trim() || 'gemini-2.5-pro';
     const actualModel =
-      modelId === 'gemini-3.1-flash-lite'
-        ? 'gemini-3.1-flash-lite'
-        : modelId === 'gemini-4-neon'
-          ? 'gemini-4-neon'
-          : modelId === 'gemini-4-carbon'
-            ? 'gemini-4-carbon'
-            : modelId === 'gemini-4-argon'
-              ? 'gemini-4-argon'
-              : 'gemini-4-hydrogen';
+      modelId === 'gemini-4-hydrogen-high' ||
+      modelId === 'gemini-4-hydrogen-xhigh' ||
+      modelId === 'gemini-4-carbon' ||
+      modelId === 'gemini-4-argon'
+        ? reasoningGeminiModel
+        : fastGeminiModel;
 
     const thinkingLevel =
       modelId === 'gemini-3.1-flash-lite'
