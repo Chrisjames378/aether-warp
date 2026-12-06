@@ -63,6 +63,12 @@ Successful specialist model responses are recorded with agent, provider/model id
 External papers, measurements, calculations, and human reviews must be recorded with their actual source and reviewed before changing a record's status to corroborated. This first implementation is process-local and resets on restart; durable storage, reviewer identity, and signed external-source capture remain staging follow-up work.
 
 
+## PayPal webhook verification
+
+The subscription webhook now fails closed unless the PayPal REST API client ID, client secret, and webhook ID are configured. It obtains a short-lived OAuth access token and submits the PayPal transmission headers plus the event payload to PayPal's `/v1/notifications/verify-webhook-signature` endpoint. Only a PayPal `verification_status: SUCCESS` response is accepted before subscription state is changed.
+
+Use `PAYPAL_API_BASE_URL=https://api-m.sandbox.paypal.com` for sandbox testing; the default is the live API host. The verifier only permits PayPal's official live and sandbox API hosts. Do not expose client credentials in frontend/public environment variables. A missing configuration, timeout, non-success response, or invalid signature returns HTTP 401 and does not mutate subscription state. End-to-end sandbox delivery and subscription lifecycle testing are still required before enabling production billing.
+
 ## Multi-model disagreement review
 
 The dual-model consensus endpoint now returns a `consensusReview` object alongside both model outputs. It looks for explicit opposing language in selected safety, feasibility, stability, and evidence-strength phrases, and highlights numeric values that appear in only one output. It also reports a simple lexical-overlap score.
