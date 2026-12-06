@@ -440,10 +440,9 @@ export function formatUpstreamApiError(err: unknown): {
 
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   const hasOpenAI = hasOpenAiKey();
-  return BASE_MODEL_CATALOG.map((item) => ({
-    ...item,
-    available: item.provider === 'OpenAI' && hasOpenAI,
-  }));
+  return BASE_MODEL_CATALOG
+    .filter((item) => item.provider === 'OpenAI')
+    .map((item) => ({ ...item, available: hasOpenAI }));
 }
 
 export function getModelCostRate(modelId: HybridModelId): number {
