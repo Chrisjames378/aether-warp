@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyPayPalWebhook } from '../server/paypalWebhook.ts';
+import { resetPayPalAccessTokenCache, verifyPayPalWebhook } from '../server/paypalWebhook.ts';
 
 const headers = {
   transmissionId: 'transmission-id',
@@ -46,4 +46,25 @@ test('PayPal verification rejects non-success responses and refuses untrusted AP
   const rejectedFetcher = (async () => new Response(JSON.stringify({ verification_status: 'FAILURE' }), { status: 200 })) as typeof fetch;
   assert.equal(await verifyPayPalWebhook(headers, {}, config, rejectedFetcher), false);
   assert.equal(await verifyPayPalWebhook(headers, {}, { ...config, apiBaseUrl: 'https://attacker.example' }, rejectedFetcher), false);
+});
+
+test('PayPal OAuth access tokens are reused across webhook verification calls', async () => {
+  resetPayPalAccessTokenCache();
+  let tokenRequests = 0;
+  let verificationRequests = 0;
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/v1/oauth2/token')) {
+      tokenRequests += 1;
+      return new Response(JSON.stringify({ access_token: 'cached-token', expires_in: 3600 }), { status: 200 });
+    }
+    verificationRequests += 1;
+    return new Response(JSON.stringify({ verification_status: 'SUCCESS' }), { status: 200 });
+  }) as typeof fetch;
+
+  assert.equal(await verifyPayPalWebhook(headers, {}, config, fetcher), true);
+  assert.equal(await verifyPayPalWebhook({ ...headers, transmissionId: 'second-id' }, {}, config, fetcher), true);
+  assert.equal(tokenRequests, 1);
+  assert.equal(verificationRequests, 2);
+  resetPayPalAccessTokenCache();
 });
