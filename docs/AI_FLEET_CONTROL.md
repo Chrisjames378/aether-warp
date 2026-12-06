@@ -68,3 +68,8 @@ External papers, measurements, calculations, and human reviews must be recorded 
 The dual-model consensus endpoint now returns a `consensusReview` object alongside both model outputs. It looks for explicit opposing language in selected safety, feasibility, stability, and evidence-strength phrases, and highlights numeric values that appear in only one output. It also reports a simple lexical-overlap score.
 
 This is a triage aid, not a semantic contradiction detector. It can miss subtle conflicts, flag harmless differences in context or units, and cannot establish agreement, factual accuracy, or scientific validity. A result of `no_obvious_conflict_detected` must never be interpreted as model consensus or independent verification. Both outputs are stored as `unverified` evidence records.
+
+
+## Consensus budget guard
+
+The dual-model workbench checks the daily spend circuit breaker again after the primary model returns and its cost is recorded. If the remaining budget is exhausted, the verifier call is skipped and the response includes `verifierSkippedReason`. This prevents knowingly starting the second call after the configured cap has been reached. It does not reserve estimated token spend across concurrent requests; strict global budget enforcement under concurrent traffic remains a separate hardening task.
