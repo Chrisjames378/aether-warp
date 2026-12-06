@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 export interface PayPalVerificationHeaders {
   transmissionId: string;
   transmissionTime: string;
@@ -52,7 +53,8 @@ export async function verifyPayPalWebhook(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const cacheKey = baseUrl + ':' + clientId + ':' + Buffer.from(clientSecret).toString('base64');
+    const secretFingerprint = createHash('sha256').update(clientSecret).digest('hex');
+    const cacheKey = baseUrl + ':' + clientId + ':' + secretFingerprint;
     let accessToken = accessTokenCache.get(cacheKey);
     if (!accessToken || accessToken.expiresAt <= Date.now()) {
       const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
