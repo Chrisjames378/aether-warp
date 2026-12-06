@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+*.log
+aether_warp_state.json
+aether_warp_state.json.tmp
+NotebookLM_Interstellar_Master_Dossier.md
+tests
+docs
