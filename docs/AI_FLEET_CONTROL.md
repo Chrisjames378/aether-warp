@@ -18,7 +18,7 @@ The endpoint never returns API keys or credential values. A provider shown as co
 
 ## Circuit breaker
 
-A provider circuit opens after four consecutive failed model attempts. While open, subsequent routing attempts skip that provider for 60 seconds. A successful call resets the failure streak and closes the circuit. The router continues to try other configured providers in its existing fallback order. If every configured route is temporarily circuit-open, the router returns HTTP 503 with a retry/diagnostic message.
+A provider circuit opens after four eligible transient upstream failures (HTTP 408, 429, or 5xx) across routing calls. Request-specific 4xx errors are recorded in telemetry but do not count toward the circuit. Within one routing call, at most one failure per provider counts toward its circuit, even if multiple model aliases are attempted. While open, subsequent routing attempts skip that provider for 60 seconds. A successful call resets the failure streak and closes the circuit. The router continues to try other configured providers in its existing fallback order. If every configured route is temporarily circuit-open, the router returns HTTP 503 with a retry/diagnostic message.
 
 This is process-local telemetry: counters and circuit state reset when the server restarts or the process is replaced. It is not a durable billing ledger or a distributed circuit breaker.
 
@@ -78,3 +78,8 @@ The dual-model workbench checks the daily spend circuit breaker again after the 
 ## Autonomous-cycle budget preflight
 
 Each specialist-agent dispatch rechecks the daily spend circuit breaker immediately before making a provider request. Once the configured spend cap is reached, remaining agents are skipped without issuing additional provider calls, and the cycle is marked incomplete. This limits additional spend after the cap is observed, but cannot guarantee a hard dollar ceiling for an already-running request or concurrent API requests. A durable atomic budget reservation service is still required for strict enforcement across multiple server instances.
+
+
+## Model alias and fallback accounting
+
+Fallback depth is selected from the model catalogue tier, so unavailable reasoning-tier preferences retain a reasoning-capable fallback path instead of dropping into the lightweight list. Gemini catalogue IDs are aliases for the configured fast or reasoning model, not independent upstream models with distinct thinking-level controls. Cost estimates are aligned across aliases that resolve to the same configured model. The estimates remain approximate; provider billing can differ by input/output token mix, cached tokens, model version, and pricing changes.
