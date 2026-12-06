@@ -1888,11 +1888,11 @@ async function startServer() {
           name: '24/7 OpenAI & Hybrid AI Fleet',
           category: 'AI Fleet',
           configured: readyProviders.length > 0,
-          mode: `${readyProviders.length}/8 Providers`,
+          mode: readyProviders.length > 0 ? 'OpenAI only' : 'OpenAI key required',
           detail:
             readyProviders.length > 0
               ? `Ready: ${readyProviders.join(', ')}`
-              : 'Add OPENAI_API_KEY (or backup provider keys) in Settings -> Secrets',
+              : 'Add OPENAI_API_KEY in the server secret store',
         },
         {
           id: 'science_feeds',
