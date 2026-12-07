@@ -67,6 +67,7 @@ import { ShowcaseView } from './components/ShowcaseView';
 import { SpacecraftSystemsModal } from './components/SpacecraftSystemsModal';
 import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
+import { Analytics } from '@vercel/analytics/react';
 
 const AGENT_COLORS: Record<string, string> = {
   Director: 'text-cyan-400',
@@ -2027,6 +2028,7 @@ export default function App() {
         totalCyclesCompleted={totalCyclesCompleted}
         spacecraftConfig={spacecraftConfig}
       />
+      <Analytics />
     </div>
   );
 }
