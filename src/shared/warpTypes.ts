@@ -64,6 +64,9 @@ export type HybridModelId =
   | 'deepseek-chat'
   | 'deepseek-reasoner'
   | 'mistral-large'
+  | 'xai-grok-3-mini'
+  | 'cohere-command-r-plus'
+  | 'together-mixtral-8x22b'
   | 'gemini-3.1-flash-lite'
   | 'gemini-4-hydrogen-low'
   | 'gemini-4-hydrogen-medium'
@@ -72,7 +75,9 @@ export type HybridModelId =
   | 'gemini-4-neon'
   | 'gemini-4-carbon'
   | 'gemini-4-argon'
-  | 'ollama-local';
+  | 'ollama-local'
+  | 'local-echo'
+  | 'mock-reasoner';
 
 export type HybridProviderName =
   | 'Google Gemini'
@@ -82,7 +87,12 @@ export type HybridProviderName =
   | 'Anthropic'
   | 'DeepSeek'
   | 'Mistral'
-  | 'Local Ollama';
+  | 'xAI'
+  | 'Cohere'
+  | 'Together AI'
+  | 'Local Ollama'
+  | 'Local Diagnostic'
+  | 'Offline Evaluator';
 
 export type TaskComplexityTier =
   | 'simple'
@@ -91,15 +101,22 @@ export type TaskComplexityTier =
   | 'deep_reasoning';
 
 export type AgentRole =
+  | 'Mission Planner'
   | 'Director'
   | 'Propulsion Physicist'
   | 'Red-Team Critic'
   | 'Naval CAD'
   | 'Exo-Suit BioMed'
   | 'Astrophysics Nav'
-  | 'Colony Robotics';
+  | 'Colony Robotics'
+  | 'Quantum Metrologist'
+  | 'Materials Scientist'
+  | 'Flight Ops Surgeon'
+  | 'Interstellar Diplomat'
+  | 'Fleet Safety Officer';
 
 export const AGENT_ROLES: AgentRole[] = [
+  'Mission Planner',
   'Director',
   'Propulsion Physicist',
   'Red-Team Critic',
@@ -107,7 +124,96 @@ export const AGENT_ROLES: AgentRole[] = [
   'Exo-Suit BioMed',
   'Astrophysics Nav',
   'Colony Robotics',
+  'Quantum Metrologist',
+  'Materials Scientist',
+  'Flight Ops Surgeon',
+  'Interstellar Diplomat',
+  'Fleet Safety Officer',
 ];
+
+export const AGENT_ROLE_METADATA: Record<
+  AgentRole,
+  { code: string; specialty: string; defaultPrompt: string }
+> = {
+  'Mission Planner': {
+    code: 'PLN-01',
+    specialty: 'Cycle decomposition & priority sequencing',
+    defaultPrompt:
+      'Decompose current mission target parameters into a 3-point execution sequence.',
+  },
+  Director: {
+    code: 'DIR-02',
+    specialty: 'Cross-team synthesis & budget command',
+    defaultPrompt:
+      'Synthesize propulsion, thermal, and mass margins into a single operational directive.',
+  },
+  'Propulsion Physicist': {
+    code: 'PHY-03',
+    specialty: 'Alcubierre-Lentz PDEs & exotic fuel scaling',
+    defaultPrompt:
+      'Verify positive-energy soliton stability and 4.8 GW p-B11 fusion drive margin.',
+  },
+  'Red-Team Critic': {
+    code: 'CRT-04',
+    specialty: 'Relativistic causality & failure mode audits',
+    defaultPrompt:
+      'Identify the primary thermal, radiation, or causality failure risk at current warp velocity.',
+  },
+  'Naval CAD': {
+    code: 'CAD-05',
+    specialty: '142m titanium spine, toroids & radiators',
+    defaultPrompt:
+      'Check REBCO toroid stress and Stefan-Boltzmann radiator sizing against current warp load.',
+  },
+  'Exo-Suit BioMed': {
+    code: 'BIO-06',
+    specialty: '29.6 kPa MCP suits & BNNT shielding',
+    defaultPrompt:
+      'Assess GCR/spallation dose margins and MCP suit compression readiness for the target world.',
+  },
+  'Astrophysics Nav': {
+    code: 'NAV-07',
+    specialty: 'Terminal deceleration & 1550nm laser comms',
+    defaultPrompt:
+      'Validate deceleration gamma-burst offset and optical PPM downlink throughput.',
+  },
+  'Colony Robotics': {
+    code: 'ROB-08',
+    specialty: 'Von Neumann ISRU seed-ship & scouts',
+    defaultPrompt:
+      'Verify autonomous ISRU fabrication mass margins and quadruped surface scout readiness.',
+  },
+  'Quantum Metrologist': {
+    code: 'QMT-09',
+    specialty: 'Atomic clocks & metric-gradient interferometry',
+    defaultPrompt:
+      'Define interferometer phase-lock tolerances for peak soliton wall gradient monitoring.',
+  },
+  'Materials Scientist': {
+    code: 'MAT-10',
+    specialty: 'HfC nose tiles, REBCO HTS & BNNT composites',
+    defaultPrompt:
+      'Recommend forward shield thickness and HfC/BNNT composite substitution limits.',
+  },
+  'Flight Ops Surgeon': {
+    code: 'MED-11',
+    specialty: 'Crew dosimetry & 1.00g centrifuge health',
+    defaultPrompt:
+      'Prescribe crew biomedical countermeasures scaled to projected transit years.',
+  },
+  'Interstellar Diplomat': {
+    code: 'DIP-12',
+    specialty: 'Pre-contact beacons & COSPAR quarantine',
+    defaultPrompt:
+      'Specify passive optical beacon framing and planetary protection quarantine criteria.',
+  },
+  'Fleet Safety Officer': {
+    code: 'SAF-13',
+    specialty: 'Final go/no-go cycle safety verdict gate',
+    defaultPrompt:
+      'Evaluate cycle safety margins and return a JSON go/no-go verdict.',
+  },
+};
 
 export interface HybridModelDescriptor {
   id: HybridModelId;
@@ -118,6 +224,7 @@ export interface HybridModelDescriptor {
   costPer1kUsd: number;
   description: string;
   available: boolean;
+  offline?: boolean;
 }
 
 export interface AgentLogEntry {
@@ -173,6 +280,9 @@ export interface SpacecraftEngineeringMetrics {
   totalLaunchMassTons: number;
   heavyLiftLaunches: number;
   opticalLinkKbps: number;
+  launchCampaignCostUsdM: number;
+  fusionFuelBurnKg: number;
+  magneticStandoffTesla: number;
   radarProfile: RadarAxisPoint[];
 }
 
@@ -193,15 +303,41 @@ export interface NasaExoplanetSearchItem {
   st_spectype?: string;
 }
 
+export interface TrajectoryWaypoint {
+  phaseCode: string;
+  label: string;
+  progressPct: number;
+  distanceCoveredLy: number;
+  distanceCoveredKm: number;
+  distanceCoveredMiles: number;
+  distanceRemainingKm: number;
+  distanceRemainingMiles: number;
+  velocityC: number;
+  velocityKph: number;
+  velocityMph: number;
+  elapsedYears: number;
+  hawkingTempK: number;
+  bowShockFluxWm2: number;
+}
+
 export interface WarpTelemetry {
   warpFactorC: number;
   apparentSpeedMs: number;
+  apparentSpeedKph: number;
+  apparentSpeedMph: number;
   distanceLy: number;
+  distanceKm: number;
+  distanceMiles: number;
   transitYears: number;
   transitMonths: number;
   exoticFuelMassKg: number;
   hawkingBubbleTempK: number;
   gammaBurstOffsetAu: number;
+  gammaBurstOffsetKm: number;
+  gammaBurstOffsetMiles: number;
+  bowShockFluxWm2: number;
+  ismProtonEnergyKev: number;
+  opticalSignalRoundTripYears: number;
   symbolicMetricFactor: number;
   wallGradientPeak: number;
   viability: WarpViabilityBreakdown;
@@ -309,6 +445,14 @@ export interface IntegrationStatusItem {
   detail: string;
 }
 
+export interface ScheduledCycleSlot {
+  cycleNumber: number;
+  scheduledAt: string | null;
+  etaSeconds: number | null;
+  paused: boolean;
+  status: 'armed' | 'paused' | 'running' | 'autopilot-off';
+}
+
 export interface MissionSnapshot {
   progress: number;
   phase: string;
@@ -326,8 +470,12 @@ export interface MissionSnapshot {
   cycleIntervalSeconds: number;
   nextCycleAt: string | null;
   totalCyclesCompleted: number;
+  skippedCycleNumbers: number[];
+  upcomingCycles: ScheduledCycleSlot[];
+  spacecraftConfig?: SpacecraftEngineeringConfig;
   serverTimeUtc: string;
   cycleActive: boolean;
+  activeCycleStage?: AgentRole | null;
   dossier: MissionDossier;
   scienceGrounding: ScienceGroundingRecord | null;
   telemetry: WarpTelemetry;
@@ -335,6 +483,10 @@ export interface MissionSnapshot {
   activeSubscriptions: Record<string, SubscriptionRecord>;
   outreachDispatches: OutreachDispatchRecord[];
   customStars?: StarSystem[];
+  spaceWeather?: SpaceWeatherSnapshot | null;
+  flightState?: LiveFlightState;
+  alerts?: AlertEvent[];
+  routePlan?: MultiLegRoutePlan | null;
 }
 
 export interface HybridConsensusResult {
@@ -360,3 +512,197 @@ export interface HybridConsensusResult {
   totalCostNzd: number;
   timestamp: string;
 }
+
+export interface CircuitBreakerSnapshot {
+  provider: string;
+  state: 'closed' | 'open' | 'half-open';
+  failures: number;
+  successes: number;
+  lastError: string | null;
+  openedAt: string | null;
+  cooldownRemainingMs: number;
+}
+
+export interface AgentMemoryItem {
+  timestamp: string;
+  summary: string;
+  modelId: string;
+}
+
+export interface FleetAgentStatus {
+  role: AgentRole;
+  assignedModel: HybridModelId;
+  provider: HybridProviderName;
+  available: boolean;
+  memoryDepth: number;
+  tools: string[];
+  recentMemories?: AgentMemoryItem[];
+}
+
+export interface FleetDeployReport {
+  status: 'READY' | 'DEGRADED';
+  generatedAt: string;
+  modelsRegistered: number;
+  modelsReadyCount: number;
+  agentsRegistered: number;
+  offlineChannelsCount: number;
+  models: HybridModelDescriptor[];
+  agents: FleetAgentStatus[];
+  circuitBreakers: CircuitBreakerSnapshot[];
+  warnings: string[];
+}
+
+export interface EnsembleRunResult {
+  role: AgentRole;
+  prompt: string;
+  divergenceTolerance: number;
+  diverged: boolean;
+  winner: 'primary' | 'verifier';
+  finalOutput: string;
+  primary: {
+    modelId: HybridModelId;
+    provider: string;
+    output: string;
+    tokens: number;
+    latencyMs: number;
+    costUsd: number;
+  };
+  verifier: {
+    modelId: HybridModelId;
+    provider: string;
+    output: string;
+    tokens: number;
+    latencyMs: number;
+    costUsd: number;
+  };
+  totalCostUsd: number;
+  totalCostNzd: number;
+  timestamp: string;
+}
+
+export interface AgentDispatchResult {
+  role: AgentRole;
+  modelId: HybridModelId;
+  provider: string;
+  output: string;
+  tokens: number;
+  latencyMs: number;
+  costUsd: number;
+  costNzd: number;
+  toolsUsed: string[];
+  memoryDepth: number;
+  log?: AgentLogEntry;
+  timestamp: string;
+}
+
+export interface CouncilRunResult {
+  objective: string;
+  targetSystem: string;
+  warpFactor: number;
+  distanceKm: number;
+  distanceMiles: number;
+  speedKph: number;
+  speedMph: number;
+  briefings: AgentDispatchResult[];
+  consensusSummary: string;
+  approved: boolean;
+  totalTokens: number;
+  totalCostUsd: number;
+  totalCostNzd: number;
+  timestamp: string;
+}
+
+export interface SpaceWeatherSnapshot {
+  source: 'NOAA SWPC Live JSON';
+  sourceStatus: 'LIVE' | 'UNAVAILABLE';
+  solarWindKmS: number | null;
+  solarWindKph: number | null;
+  solarWindMph: number | null;
+  plasmaDensityPcm3: number | null;
+  kpIndex: number | null;
+  geomagneticScale: string;
+  protonFluxPfu: number | null;
+  shieldAdvisory: string;
+  fetchedAt: string;
+  error?: string;
+}
+
+export type FaultScenarioId =
+  | 'NONE'
+  | 'REBCO_QUENCH'
+  | 'ISM_DUST_SPIKE'
+  | 'PB11_THERMAL_SURGE'
+  | 'BOW_COLLAPSE';
+
+export interface LiveFlightState {
+  active: boolean;
+  timeScale: number;
+  elapsedFlightSeconds: number;
+  distanceCoveredLy: number;
+  distanceCoveredKm: number;
+  distanceCoveredMiles: number;
+  distanceRemainingKm: number;
+  distanceRemainingMiles: number;
+  progressPct: number;
+  currentPhaseCode: string;
+  currentPhaseLabel: string;
+  activeFault: FaultScenarioId;
+  faultTitle: string | null;
+  updatedAt: string;
+}
+
+export interface AlertEvent {
+  id: string;
+  severity: 'info' | 'warning' | 'critical';
+  source: string;
+  title: string;
+  detail: string;
+  timestamp: string;
+  acknowledged: boolean;
+}
+
+export interface StressHeatmapCell {
+  warpFactor: number;
+  shieldThicknessCm: number;
+  simConfidencePct: number;
+  hawkingTempK: number;
+  bowShockKwM2: number;
+  launchCampaignCostUsdM: number;
+  realWorldFeasibilityPct: number;
+}
+
+export interface RouteLegSummary {
+  legIndex: number;
+  fromName: string;
+  toStarId: string;
+  toName: string;
+  legDistanceLy: number;
+  legDistanceKm: number;
+  legDistanceMiles: number;
+  transitDuration: string;
+  transitYears: number;
+  exoticFuelMassKg: number;
+  fusionFuelBurnKg: number;
+  opticalRelayLatencyYears: number;
+  heavyLiftLaunches: number;
+  legCostUsdM: number;
+}
+
+export interface MultiLegRoutePlan {
+  warpFactor: number;
+  legs: RouteLegSummary[];
+  totalDistanceLy: number;
+  totalDistanceKm: number;
+  totalDistanceMiles: number;
+  totalTransitYears: number;
+  totalTransitLabel: string;
+  totalExoticFuelKg: number;
+  totalFusionBurnKg: number;
+  totalLaunches: number;
+  totalCostUsdM: number;
+  totalCostNzdM: number;
+  maxOpticalRelayHopYears: number;
+  updatedAt: string;
+}
+
+

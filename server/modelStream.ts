@@ -1,0 +1,380 @@
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { HybridModelId } from '../src/shared/warpTypes';
+import {
+  getModelCostRate,
+  HybridCallResult,
+  HybridRouterError,
+  invokeSingleModel,
+} from './hybridRouter';
+import {
+  isModelConfiguredInEnv,
+  isSafeProviderUrl,
+  MODEL_PROVIDER_CONFIG,
+  readValidEnvSecret,
+} from './providerConfig';
+import { providerResilience } from './resilience';
+
+const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
+  'openai-gpt-4o-mini',
+  'openai-gpt-4.1-mini',
+  'openai-gpt-4o',
+  'openai-o3-mini',
+  'xai-grok-3-mini',
+  'openrouter-auto',
+  'groq-llama-3.3-70b',
+  'groq-deepseek-r1',
+  'cohere-command-r-plus',
+  'together-mixtral-8x22b',
+  'deepseek-chat',
+  'deepseek-reasoner',
+  'anthropic-claude-haiku',
+  'anthropic-claude-sonnet',
+  'mistral-large',
+  'ollama-local',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen-low',
+];
+
+async function* iterateSseLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) yield trimmed;
+      }
+    }
+    if (buffer.trim()) yield buffer.trim();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamSingleModel(
+  modelId: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  onToken: (delta: string) => void,
+): Promise<HybridCallResult> {
+  const started = Date.now();
+  const costRate = getModelCostRate(modelId);
+  const cfg = MODEL_PROVIDER_CONFIG[modelId];
+  if (!cfg) {
+    throw new HybridRouterError(`Unsupported hybrid model: ${modelId}`, 400);
+  }
+
+  // Diagnostic channels stream word-by-word deterministically at $0 cost
+  if (modelId === 'local-echo' || modelId === 'mock-reasoner') {
+    const res = await invokeSingleModel(modelId, prompt, systemInstruction);
+    const tokens = res.text.split(/(\s+)/);
+    for (const part of tokens) {
+      if (!part) continue;
+      onToken(part);
+      await new Promise((r) => setTimeout(r, 12));
+    }
+    return { ...res, latencyMs: Date.now() - started };
+  }
+
+  // OpenAI-compatible SSE streaming (OpenAI, xAI, Cohere, Together AI, OpenRouter, Groq, DeepSeek, Mistral)
+  if (
+    cfg.baseUrl &&
+    cfg.targetModel &&
+    cfg.provider !== 'Anthropic' &&
+    cfg.provider !== 'Google Gemini' &&
+    cfg.provider !== 'Local Ollama'
+  ) {
+    const apiKey = readValidEnvSecret(cfg.envKey);
+    if (!apiKey) {
+      throw new HybridRouterError(`${cfg.envKey} is unset.`, 400);
+    }
+    if (!providerResilience.canExecute(cfg.provider)) {
+      throw new HybridRouterError(`Circuit breaker OPEN for ${cfg.provider}.`, 503);
+    }
+
+    try {
+      const res = await fetch(cfg.baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          ...(cfg.provider === 'OpenRouter' ? { 'X-Title': 'AETHER-WARP Hybrid R&D' } : {}),
+        },
+        signal: AbortSignal.timeout(45_000),
+        body: JSON.stringify({
+          model: cfg.targetModel,
+          stream: true,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok || !res.body) {
+        const msg = await res.text().catch(() => '');
+        throw new HybridRouterError(
+          `${cfg.provider} stream error (${res.status}): ${msg.slice(0, 160)}`,
+          res.status || 502,
+        );
+      }
+
+      let fullText = '';
+      for await (const line of iterateSseLines(res.body)) {
+        if (!line.startsWith('data:')) continue;
+        const raw = line.slice(5).trim();
+        if (!raw || raw === '[DONE]') break;
+        try {
+          const parsed = JSON.parse(raw) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          const delta = parsed.choices?.[0]?.delta?.content ?? '';
+          if (delta) {
+            fullText += delta;
+            onToken(delta);
+          }
+        } catch {
+          // Skip malformed partial frame
+        }
+      }
+
+      const finalText = fullText.trim();
+      if (!finalText) {
+        throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
+      }
+      providerResilience.recordSuccess(cfg.provider);
+      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      return {
+        text: finalText,
+        modelId,
+        provider: cfg.provider,
+        tokens,
+        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      providerResilience.recordFailure(
+        cfg.provider,
+        err instanceof Error ? err.message : 'Stream failure',
+      );
+      throw err;
+    }
+  }
+
+  // Anthropic SSE streaming
+  if (modelId === 'anthropic-claude-haiku' || modelId === 'anthropic-claude-sonnet') {
+    const apiKey = readValidEnvSecret('ANTHROPIC_API_KEY');
+    if (!apiKey) throw new HybridRouterError('ANTHROPIC_API_KEY is unset.', 400);
+    if (!providerResilience.canExecute('Anthropic')) {
+      throw new HybridRouterError('Circuit breaker OPEN for Anthropic.', 503);
+    }
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        signal: AbortSignal.timeout(45_000),
+        body: JSON.stringify({
+          model: cfg.targetModel,
+          max_tokens: 1024,
+          stream: true,
+          system: systemInstruction,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      });
+      if (!res.ok || !res.body) {
+        const msg = await res.text().catch(() => '');
+        throw new HybridRouterError(`Anthropic stream error (${res.status}): ${msg.slice(0, 160)}`, res.status);
+      }
+
+      let fullText = '';
+      for await (const line of iterateSseLines(res.body)) {
+        if (!line.startsWith('data:')) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as {
+            type?: string;
+            delta?: { type?: string; text?: string };
+          };
+          if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+            fullText += parsed.delta.text;
+            onToken(parsed.delta.text);
+          }
+        } catch {
+          // Skip non-JSON SSE events
+        }
+      }
+
+      const finalText = fullText.trim();
+      if (!finalText) throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
+      providerResilience.recordSuccess('Anthropic');
+      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      return {
+        text: finalText,
+        modelId,
+        provider: 'Anthropic',
+        tokens,
+        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      providerResilience.recordFailure('Anthropic', err instanceof Error ? err.message : 'Stream failure');
+      throw err;
+    }
+  }
+
+  // Google Gemini streaming
+  if (modelId.startsWith('gemini-')) {
+    const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+    if (!apiKey) throw new HybridRouterError('GEMINI_API_KEY is unset.', 400);
+    if (!providerResilience.canExecute('Google Gemini')) {
+      throw new HybridRouterError('Circuit breaker OPEN for Google Gemini.', 503);
+    }
+
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const actualModel = cfg.targetModel ?? 'gemini-4-hydrogen';
+      const thinkingLevel =
+        modelId === 'gemini-3.1-flash-lite'
+          ? ThinkingLevel.MINIMAL
+          : modelId === 'gemini-4-hydrogen-low'
+            ? ThinkingLevel.LOW
+            : modelId === 'gemini-4-hydrogen-medium'
+              ? ThinkingLevel.MEDIUM
+              : modelId === 'gemini-4-hydrogen-xhigh'
+                ? ThinkingLevel.XHIGH
+                : ThinkingLevel.HIGH;
+
+      const streamResp = await ai.models.generateContentStream({
+        model: actualModel,
+        contents: prompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel },
+        },
+      });
+
+      let fullText = '';
+      for await (const chunk of streamResp) {
+        const delta = chunk.text ?? '';
+        if (delta) {
+          fullText += delta;
+          onToken(delta);
+        }
+      }
+      const finalText = fullText.trim();
+      if (!finalText) throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
+      providerResilience.recordSuccess('Google Gemini');
+      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      return {
+        text: finalText,
+        modelId,
+        provider: 'Google Gemini',
+        tokens,
+        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      providerResilience.recordFailure('Google Gemini', err instanceof Error ? err.message : 'Stream failure');
+      throw err;
+    }
+  }
+
+  // Local Ollama streaming
+  if (modelId === 'ollama-local') {
+    const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
+    if (!ollamaUrl || !isSafeProviderUrl(ollamaUrl)) {
+      throw new HybridRouterError('OLLAMA_URL is unset or invalid.', 400);
+    }
+    const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        model: 'llama3',
+        prompt: `${systemInstruction}\n\n${prompt}`,
+        stream: true,
+      }),
+    });
+    if (!res.ok || !res.body) {
+      throw new HybridRouterError(`Ollama returned ${res.status}`, res.status || 502);
+    }
+    let fullText = '';
+    for await (const line of iterateSseLines(res.body)) {
+      try {
+        const parsed = JSON.parse(line) as { response?: string };
+        if (parsed.response) {
+          fullText += parsed.response;
+          onToken(parsed.response);
+        }
+      } catch {
+        // Ignore partial chunk
+      }
+    }
+    const finalText = fullText.trim();
+    if (!finalText) throw new HybridRouterError('Ollama produced empty stream.', 502);
+    const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+    return {
+      text: finalText,
+      modelId: 'ollama-local',
+      provider: 'Local Ollama',
+      tokens,
+      costUsd: 0,
+      latencyMs: Date.now() - started,
+    };
+  }
+
+  throw new HybridRouterError(`Streaming unsupported for model: ${modelId}`, 400);
+}
+
+export async function streamHybridModelWithFallback(
+  preferredModel: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  onToken: (delta: string) => void,
+  options: { allowOfflineFallback?: boolean } = {},
+): Promise<HybridCallResult> {
+  if (preferredModel === 'local-echo' || preferredModel === 'mock-reasoner') {
+    return streamSingleModel(preferredModel, prompt, systemInstruction, onToken);
+  }
+
+  const ordered: HybridModelId[] = [preferredModel];
+  for (const id of STREAM_FAILOVER_ORDER) {
+    if (!ordered.includes(id)) ordered.push(id);
+  }
+  if (options.allowOfflineFallback) {
+    ordered.push('mock-reasoner', 'local-echo');
+  }
+
+  const candidates = ordered.filter(isModelConfiguredInEnv);
+  if (candidates.length === 0) {
+    throw new HybridRouterError(
+      'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY (or enable offline diagnostics) to stream responses.',
+      400,
+    );
+  }
+
+  let firstErr: Error | null = null;
+  for (const candidate of candidates) {
+    try {
+      return await streamSingleModel(candidate, prompt, systemInstruction, onToken);
+    } catch (err) {
+      if (!firstErr) firstErr = err instanceof Error ? err : new Error('Stream failed');
+    }
+  }
+
+  throw new HybridRouterError(
+    firstErr?.message || 'All configured streaming models failed.',
+    502,
+  );
+}

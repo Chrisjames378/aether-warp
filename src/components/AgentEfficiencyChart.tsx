@@ -16,13 +16,19 @@ interface AgentEfficiencyChartProps {
 }
 
 const SHORT_ROLE_NAMES: Record<AgentRole, string> = {
+  'Mission Planner': 'Planner',
   Director: 'Director',
   'Propulsion Physicist': 'Physicist',
   'Red-Team Critic': 'Critic',
-  'Naval CAD': 'Naval CAD',
+  'Naval CAD': 'CAD',
   'Exo-Suit BioMed': 'BioMed',
-  'Astrophysics Nav': 'AstroNav',
+  'Astrophysics Nav': 'Nav',
   'Colony Robotics': 'Robotics',
+  'Quantum Metrologist': 'Metrology',
+  'Materials Scientist': 'Materials',
+  'Flight Ops Surgeon': 'Surgeon',
+  'Interstellar Diplomat': 'Diplomat',
+  'Fleet Safety Officer': 'Safety',
 };
 
 interface AgentMetricPoint {

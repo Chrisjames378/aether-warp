@@ -7,21 +7,33 @@ import express, { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
+  AGENT_ROLE_METADATA,
   AGENT_ROLES,
+  AgentDispatchResult,
   AgentLogEntry,
+  AgentMemoryItem,
   AgentRole,
+  AlertEvent,
   ArxivPaperItem,
   AutoRouteResult,
+  CouncilRunResult,
+  FaultScenarioId,
   HybridConsensusResult,
   HybridModelId,
   HybridStrategy,
   IntegrationStatusItem,
+  LiveFlightState,
   MissionDossier,
   MissionSnapshot,
+  MultiLegRoutePlan,
   NasaExoplanetSearchItem,
   OutreachDispatchRecord,
   ReadinessCheckItem,
+  ScheduledCycleSlot,
   ScienceGroundingRecord,
+  SpacecraftEngineeringConfig,
+  SpaceWeatherSnapshot,
+  STAR_SYSTEMS,
   StarSystem,
   SubscriptionRecord,
   SystemReadinessReport,
@@ -30,15 +42,42 @@ import {
 } from './src/shared/warpTypes';
 import { calculateMissionTelemetry } from './server/physics';
 import {
+  computeMultiLegRoutePlan,
+  computeOptimalWarpEnvelope,
+  FAULT_SCENARIO_CATALOG,
+  formatAstronomicalDistance,
+  formatWarpVelocityUnit,
+  kmToLightYears,
+  LIGHT_YEAR_KM,
+  LIGHT_YEAR_MILES,
+  milesToLightYears,
+} from './src/utils/warpPhysics';
+import {
+  BASE_MODEL_CATALOG,
+  buildFleetDeployReport,
   callHybridModelWithFallback,
   classifyAndSelectModel,
   formatUpstreamApiError,
   getAvailableHybridModels,
   getModelCostRate,
   HybridRouterError,
+  resetProviderCircuits,
+  runAgentEnsemble,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
 } from './server/hybridRouter';
+import {
+  agentMemory,
+  AGENT_SYSTEM_TEMPLATES,
+  AGENT_TOOL_ALLOWLISTS,
+  buildAgentToolContext,
+} from './server/agentMemory';
+import { streamHybridModelWithFallback } from './server/modelStream';
+import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
+import {
+  dispatchMultiChannelWebhooks,
+  isAllowedPublicWebhookUrl,
+} from './server/webhookSecurity';
 
 dotenv.config();
 
@@ -64,6 +103,9 @@ interface PersistedState {
   autopilot24x7: boolean;
   cycleIntervalSeconds: number;
   totalCyclesCompleted: number;
+  skippedCyclesCount: number;
+  skippedCycleNumbers: number[];
+  spacecraftConfig: SpacecraftEngineeringConfig;
   triggeredMilestones: number[];
   dossier: MissionDossier;
   scienceGrounding: ScienceGroundingRecord | null;
@@ -73,6 +115,11 @@ interface PersistedState {
   activeSubscriptions: Record<string, SubscriptionRecord>;
   outreachDispatches: OutreachDispatchRecord[];
   customStars: StarSystem[];
+  agentMemorySnapshot?: Partial<Record<AgentRole, AgentMemoryItem[]>>;
+  spaceWeather: SpaceWeatherSnapshot | null;
+  flightState: LiveFlightState;
+  alerts: AlertEvent[];
+  routePlan: MultiLegRoutePlan | null;
 }
 
 function utcDateKey(): string {
@@ -81,6 +128,35 @@ function utcDateKey(): string {
 
 function utcTimeStr(): string {
   return new Date().toISOString().slice(11, 19);
+}
+
+function createInitialFlightState(targetDistanceLy: number): LiveFlightState {
+  const kmTotal = targetDistanceLy * LIGHT_YEAR_KM;
+  const milesTotal = targetDistanceLy * LIGHT_YEAR_MILES;
+  return {
+    active: false,
+    timeScale: 3600,
+    elapsedFlightSeconds: 0,
+    distanceCoveredLy: 0,
+    distanceCoveredKm: 0,
+    distanceCoveredMiles: 0,
+    distanceRemainingKm: kmTotal,
+    distanceRemainingMiles: milesTotal,
+    progressPct: 0,
+    currentPhaseCode: 'DEP-01',
+    currentPhaseLabel: 'LEO Departure & Bubble Arming',
+    activeFault: 'NONE',
+    faultTitle: null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function resolveFlightPhase(progressPct: number): { code: string; label: string } {
+  if (progressPct >= 99.5) return { code: 'ORB-05', label: 'Exoplanet Orbital Capture' };
+  if (progressPct >= 88) return { code: 'DEC-04', label: 'Terminal Collapse Gamma Offset' };
+  if (progressPct >= 15) return { code: 'CRZ-03', label: 'Deep ISM Superluminal Cruise' };
+  if (progressPct >= 3) return { code: 'RMP-02', label: 'Heliosphere Soliton Ramp-Up' };
+  return { code: 'DEP-01', label: 'LEO Departure & Bubble Arming' };
 }
 
 function loadInitialState(): PersistedState {
@@ -102,6 +178,13 @@ function loadInitialState(): PersistedState {
       Math.min(3600, Number(process.env.CYCLE_INTERVAL_SECONDS || '120') || 120),
     ),
     totalCyclesCompleted: 0,
+    skippedCyclesCount: 0,
+    skippedCycleNumbers: [],
+    spacecraftConfig: {
+      crewCount: 6,
+      seedShipMassKg: 42800,
+      shieldThicknessCm: 12,
+    },
     triggeredMilestones: [],
     dossier: {
       propulsion:
@@ -120,6 +203,10 @@ function loadInitialState(): PersistedState {
     activeSubscriptions: {},
     outreachDispatches: [],
     customStars: [],
+    spaceWeather: null,
+    flightState: createInitialFlightState(4.24),
+    alerts: [],
+    routePlan: null,
   };
 
   try {
@@ -129,6 +216,8 @@ function loadInitialState(): PersistedState {
       const loadedHistory = Array.isArray(raw.telemetryHistory)
         ? raw.telemetryHistory.filter((pt) => Date.parse(pt.timestamp) >= cutoff).slice(-120)
         : [];
+      const distLy = Number(raw.targetDistanceLy ?? defaults.targetDistanceLy) || 4.24;
+      const defaultFlight = createInitialFlightState(distLy);
       return {
         ...defaults,
         ...raw,
@@ -138,6 +227,14 @@ function loadInitialState(): PersistedState {
             ? raw.scienceGrounding
             : null,
         agentModelMap: { ...defaults.agentModelMap, ...(raw.agentModelMap ?? {}) },
+        spacecraftConfig: {
+          ...defaults.spacecraftConfig,
+          ...(raw.spacecraftConfig ?? {}),
+        },
+        skippedCyclesCount: Number(raw.skippedCyclesCount ?? 0),
+        skippedCycleNumbers: Array.isArray(raw.skippedCycleNumbers)
+          ? raw.skippedCycleNumbers.filter((n) => Number.isInteger(n) && n > 0).slice(0, 20)
+          : [],
         logs: Array.isArray(raw.logs) ? raw.logs.slice(-100) : [],
         routingHistory: Array.isArray(raw.routingHistory) ? raw.routingHistory.slice(-20) : [],
         telemetryHistory: loadedHistory,
@@ -145,6 +242,14 @@ function loadInitialState(): PersistedState {
           ? raw.outreachDispatches.slice(-25)
           : [],
         customStars: Array.isArray(raw.customStars) ? raw.customStars.slice(-20) : [],
+        spaceWeather:
+          raw.spaceWeather && typeof raw.spaceWeather === 'object' ? raw.spaceWeather : null,
+        flightState: {
+          ...defaultFlight,
+          ...(raw.flightState && typeof raw.flightState === 'object' ? raw.flightState : {}),
+        },
+        alerts: Array.isArray(raw.alerts) ? raw.alerts.slice(-40) : [],
+        routePlan: raw.routePlan && typeof raw.routePlan === 'object' ? raw.routePlan : null,
       };
     }
   } catch {
@@ -154,7 +259,11 @@ function loadInitialState(): PersistedState {
 }
 
 const missionState: PersistedState = loadInitialState();
+if (missionState.agentMemorySnapshot) {
+  agentMemory.importSnapshot(missionState.agentMemorySnapshot);
+}
 let cycleInProgress = false;
+let activeCycleStage: AgentRole | null = null;
 let nextCycleTimestampMs: number | null = missionState.autopilot24x7
   ? Date.now() + missionState.cycleIntervalSeconds * 1000
   : null;
@@ -169,6 +278,7 @@ function recordTelemetrySample(force = false): void {
   const telemetry = calculateMissionTelemetry(
     missionState.warpFactor,
     missionState.targetDistanceLy,
+    missionState.spacecraftConfig.shieldThicknessCm,
   );
   const nowIso = new Date(now).toISOString();
   const point: TelemetryHistoryPoint = {
@@ -198,6 +308,7 @@ if (missionState.telemetryHistory.length === 0) {
 
 function persistState(): void {
   try {
+    missionState.agentMemorySnapshot = agentMemory.exportSnapshot();
     const tmpFile = `${DATA_FILE}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify(missionState, null, 2), 'utf-8');
     fs.renameSync(tmpFile, DATA_FILE);
@@ -208,10 +319,15 @@ function persistState(): void {
 
 function writeNotebookLmDossier(): void {
   const dailySpendNzd = Number((missionState.dailySpendUsd * USD_TO_NZD).toFixed(2));
+  const tel = calculateMissionTelemetry(
+    missionState.warpFactor,
+    missionState.targetDistanceLy,
+    missionState.spacecraftConfig.shieldThicknessCm,
+  );
   const content = `# AETHER-WARP Interstellar Master R&D Dossier
 - **Updated (UTC):** ${new Date().toISOString()}
-- **Target System:** ${missionState.targetSystem} (${missionState.targetDistanceLy} ly)
-- **Warp Factor:** ${missionState.warpFactor.toFixed(1)}c
+- **Target System:** ${missionState.targetSystem} (${missionState.targetDistanceLy} ly · ${formatAstronomicalDistance(tel.distanceKm, 'km')} · ${formatAstronomicalDistance(tel.distanceMiles, 'mi')})
+- **Warp Factor:** ${missionState.warpFactor.toFixed(1)}c (${formatWarpVelocityUnit(tel.apparentSpeedKph, 'kph')} · ${formatWarpVelocityUnit(tel.apparentSpeedMph, 'mph')})
 - **Autonomous Progress:** ${missionState.progress.toFixed(1)}% (${missionState.phase})
 - **Hybrid AI Strategy:** ${missionState.routingStrategy}
 - **Daily Spend:** $${missionState.dailySpendUsd.toFixed(2)} USD / $${dailySpendNzd.toFixed(2)} NZD
@@ -235,10 +351,52 @@ ${missionState.dossier.communications}
   }
 }
 
+function buildUpcomingCyclesSnapshot(): ScheduledCycleSlot[] {
+  const now = Date.now();
+  const baseNumber =
+    missionState.totalCyclesCompleted + missionState.skippedCyclesCount + 1;
+  const intervalMs = missionState.cycleIntervalSeconds * 1000;
+  const anchorMs =
+    nextCycleTimestampMs && nextCycleTimestampMs > now
+      ? nextCycleTimestampMs
+      : now + intervalMs;
+
+  const slots: ScheduledCycleSlot[] = [];
+  for (let i = 0; i < 6; i++) {
+    const cycleNumber = baseNumber + i;
+    const paused = missionState.skippedCycleNumbers.includes(cycleNumber);
+    if (!missionState.autopilot24x7) {
+      slots.push({
+        cycleNumber,
+        scheduledAt: null,
+        etaSeconds: null,
+        paused,
+        status: paused ? 'paused' : 'autopilot-off',
+      });
+    } else {
+      const slotMs = anchorMs + i * intervalMs;
+      slots.push({
+        cycleNumber,
+        scheduledAt: new Date(slotMs).toISOString(),
+        etaSeconds: Math.max(0, Math.round((slotMs - now) / 1000)),
+        paused,
+        status:
+          i === 0 && cycleInProgress
+            ? 'running'
+            : paused
+              ? 'paused'
+              : 'armed',
+      });
+    }
+  }
+  return slots;
+}
+
 function getStatusSnapshot(): MissionSnapshot {
   const telemetry = calculateMissionTelemetry(
     missionState.warpFactor,
     missionState.targetDistanceLy,
+    missionState.spacecraftConfig.shieldThicknessCm,
   );
   return {
     progress: missionState.progress,
@@ -260,8 +418,12 @@ function getStatusSnapshot(): MissionSnapshot {
         ? new Date(nextCycleTimestampMs).toISOString()
         : null,
     totalCyclesCompleted: missionState.totalCyclesCompleted,
+    skippedCycleNumbers: missionState.skippedCycleNumbers,
+    upcomingCycles: buildUpcomingCyclesSnapshot(),
+    spacecraftConfig: missionState.spacecraftConfig,
     serverTimeUtc: new Date().toISOString(),
     cycleActive: cycleInProgress,
+    activeCycleStage,
     dossier: missionState.dossier,
     scienceGrounding: missionState.scienceGrounding,
     telemetry,
@@ -269,6 +431,10 @@ function getStatusSnapshot(): MissionSnapshot {
     activeSubscriptions: missionState.activeSubscriptions,
     outreachDispatches: missionState.outreachDispatches.slice(-15),
     customStars: missionState.customStars,
+    spaceWeather: missionState.spaceWeather,
+    flightState: missionState.flightState,
+    alerts: missionState.alerts.slice(-40),
+    routePlan: missionState.routePlan,
   };
 }
 
@@ -469,46 +635,28 @@ async function pushTermuxWebhook(
   message: string,
   milestonePct?: number,
 ): Promise<{ delivered: boolean; reason?: string }> {
-  const url = process.env.TERMUX_WEBHOOK_URL?.trim();
-  if (!url) {
-    return { delivered: false, reason: 'TERMUX_WEBHOOK_URL not configured in server secrets.' };
-  }
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return { delivered: false, reason: 'Invalid webhook URL scheme.' };
-    }
-    const secret = process.env.TERMUX_WEBHOOK_SECRET?.trim() || '';
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(secret
-          ? { Authorization: `Bearer ${secret}`, 'X-Warp-Secret': secret }
-          : {}),
-      },
-      body: JSON.stringify({
-        source: 'AETHER-WARP',
-        title,
-        message,
-        progress: missionState.progress,
-        milestone: milestonePct ?? null,
-        spend_usd: missionState.dailySpendUsd,
-        spend_nzd: Number((missionState.dailySpendUsd * USD_TO_NZD).toFixed(2)),
-        timestamp: new Date().toISOString(),
-      }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    return { delivered: res.ok };
-  } catch (err) {
+  const results = await dispatchMultiChannelWebhooks({
+    title,
+    message,
+    severity: 'info',
+    targetSystem: missionState.targetSystem,
+    warpFactor: missionState.warpFactor,
+    progress: missionState.progress,
+    dailySpendUsd: missionState.dailySpendUsd,
+    dailySpendNzd: Number((missionState.dailySpendUsd * USD_TO_NZD).toFixed(2)),
+    milestonePct,
+  });
+  const termux = results.find((r) => r.channel === 'termux');
+  if (!termux || !termux.configured) {
+    const anyDelivered = results.some((r) => r.delivered);
     return {
-      delivered: false,
-      reason: err instanceof Error ? err.message : 'Webhook request failed',
+      delivered: anyDelivered,
+      reason: anyDelivered
+        ? undefined
+        : 'TERMUX_WEBHOOK_URL (or Discord/Slack webhook) not configured in server secrets.',
     };
   }
+  return { delivered: termux.delivered || results.some((r) => r.delivered), reason: termux.reason };
 }
 
 async function syncDossierToNotion(): Promise<{
@@ -659,7 +807,7 @@ async function startServer() {
     tokens: number,
     costUsd: number,
     meta?: { modelId?: string; provider?: string; latencyMs?: number; error?: boolean },
-  ): Promise<void> {
+  ): Promise<AgentLogEntry> {
     addSpend(costUsd);
     const entry: AgentLogEntry = {
       id: `log-${Date.now()}-${agent.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
@@ -684,6 +832,85 @@ async function startServer() {
       log: entry,
       state: getStatusSnapshot(),
     });
+    return entry;
+  }
+
+  function buildFullToolContext(role: AgentRole): string {
+    return buildAgentToolContext({
+      role,
+      warpFactor: missionState.warpFactor,
+      distanceLy: missionState.targetDistanceLy,
+      spacecraftConfig: missionState.spacecraftConfig,
+      dossier: missionState.dossier,
+      scienceGrounding: missionState.scienceGrounding,
+      spaceWeather: missionState.spaceWeather,
+      dailySpendUsd: missionState.dailySpendUsd,
+      budgetUsd: missionState.budgetUsd,
+      autopilot24x7: missionState.autopilot24x7,
+      totalCyclesCompleted: missionState.totalCyclesCompleted,
+      skippedCycleNumbers: missionState.skippedCycleNumbers,
+      telemetryHistory: missionState.telemetryHistory,
+    });
+  }
+
+  function pushAlert(
+    severity: AlertEvent['severity'],
+    source: string,
+    title: string,
+    detail: string,
+    notifyWebhooks = false,
+  ): AlertEvent {
+    const alert: AlertEvent = {
+      id: `alt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      severity,
+      source,
+      title,
+      detail,
+      timestamp: new Date().toISOString(),
+      acknowledged: false,
+    };
+    missionState.alerts.push(alert);
+    if (missionState.alerts.length > 40) {
+      missionState.alerts = missionState.alerts.slice(-40);
+    }
+    persistState();
+    broadcastWs({ type: 'ALERT_EVENT', alert, state: getStatusSnapshot() });
+    if (notifyWebhooks && severity !== 'info') {
+      void dispatchMultiChannelWebhooks({
+        title,
+        message: detail,
+        severity,
+        targetSystem: missionState.targetSystem,
+        warpFactor: missionState.warpFactor,
+        progress: missionState.progress,
+        dailySpendUsd: missionState.dailySpendUsd,
+        dailySpendNzd: Number((missionState.dailySpendUsd * USD_TO_NZD).toFixed(2)),
+      });
+    }
+    return alert;
+  }
+
+  async function refreshAndStoreSpaceWeather(): Promise<SpaceWeatherSnapshot> {
+    const sw = await fetchLiveNoaaSpaceWeather();
+    const prevKp = missionState.spaceWeather?.kpIndex ?? 0;
+    const prevProton = missionState.spaceWeather?.protonFluxPfu ?? 0;
+    missionState.spaceWeather = sw;
+    if (
+      sw.sourceStatus === 'LIVE' &&
+      (((sw.kpIndex ?? 0) >= 5 && prevKp < 5) ||
+        ((sw.protonFluxPfu ?? 0) >= 10 && prevProton < 10))
+    ) {
+      pushAlert(
+        'warning',
+        'NOAA SWPC Live',
+        `Solar Storm Alert (${sw.geomagneticScale})`,
+        `Solar wind ${sw.solarWindKmS ?? 'n/a'} km/s · Kp ${sw.kpIndex ?? 'n/a'} · Proton flux ${sw.protonFluxPfu ?? 'n/a'} pfu. ${sw.shieldAdvisory}`,
+        true,
+      );
+    }
+    persistState();
+    broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+    return sw;
   }
 
   async function executeAutonomousCycle(): Promise<void> {
@@ -698,6 +925,7 @@ async function startServer() {
     }
 
     cycleInProgress = true;
+    activeCycleStage = 'Mission Planner';
     broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
 
     try {
@@ -709,12 +937,20 @@ async function startServer() {
           0,
           { error: true },
         );
+        pushAlert(
+          'warning',
+          'Budget Guard',
+          'Daily Spend Circuit Breaker Tripped',
+          `Spent $${missionState.dailySpendUsd.toFixed(2)} USD of $${missionState.budgetUsd.toFixed(2)} USD daily budget cap.`,
+          true,
+        );
         return;
       }
 
       const telemetry = calculateMissionTelemetry(
         missionState.warpFactor,
         missionState.targetDistanceLy,
+        missionState.spacecraftConfig.shieldThicknessCm,
       );
       let grounding: ScienceGroundingRecord | null = missionState.scienceGrounding;
       try {
@@ -730,96 +966,142 @@ async function startServer() {
         : missionState.targetSystem;
 
       const modelMap = missionState.agentModelMap;
+      const runStage = async (role: AgentRole, stagePrompt: string) => {
+        activeCycleStage = role;
+        broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+        const toolCtx = buildFullToolContext(role);
+        const memoryCtx = agentMemory.recallFormatted(role, 2);
+        const res = await callHybridModelWithFallback(
+          modelMap[role],
+          `${stagePrompt}\n${memoryCtx}\n${toolCtx}`,
+          AGENT_SYSTEM_TEMPLATES[role],
+        );
+        agentMemory.record(role, res.text, res.modelId);
+        return res;
+      };
 
-      // 1. Director
-      const dirRes = await callHybridModelWithFallback(
-        modelMap.Director,
-        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding reference: "${paperTitle}". State the R&D cycle objective in 1 crisp technical sentence.`,
-        'You are the AETHER-WARP Mission Director. Respond in 1 concise, authoritative engineering sentence without markdown.',
+      // 1. Mission Planner
+      const plannerRes = await runStage(
+        'Mission Planner',
+        `Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. Grounding: "${paperTitle}". Decompose this autonomous R&D cycle into a prioritized execution sequence.`,
+      );
+      await appendAgentLog('Mission Planner', plannerRes.text, plannerRes.tokens, plannerRes.costUsd, plannerRes);
+
+      // 2. Director
+      const dirRes = await runStage(
+        'Director',
+        `Planner sequence: "${plannerRes.text}". Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. State the cycle directive.`,
       );
       await appendAgentLog('Director', dirRes.text, dirRes.tokens, dirRes.costUsd, dirRes);
 
-      // 2. Propulsion Physicist
-      const physRes = await callHybridModelWithFallback(
-        modelMap['Propulsion Physicist'],
-        `Telemetry: fuel_mass=${telemetry.exoticFuelMassKg} kg, hawking_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Validate Lentz positive-energy soliton stability in 1 crisp technical sentence.`,
-        'You are the Propulsion Physicist. Respond in 1 concise, quantitative sentence without markdown.',
+      // 3. Propulsion Physicist
+      const physRes = await runStage(
+        'Propulsion Physicist',
+        `Directive: "${dirRes.text}". Telemetry: fuel_mass=${telemetry.exoticFuelMassKg} kg, hawking_temp=${telemetry.hawkingBubbleTempK} K, wall_gradient=${telemetry.wallGradientPeak}, gamma_offset=${telemetry.gammaBurstOffsetAu} AU. Validate Lentz positive-energy soliton stability.`,
       );
       missionState.dossier.propulsion = physRes.text;
-      await appendAgentLog(
-        'Propulsion Physicist',
-        physRes.text,
-        physRes.tokens,
-        physRes.costUsd,
-        physRes,
-      );
+      await appendAgentLog('Propulsion Physicist', physRes.text, physRes.tokens, physRes.costUsd, physRes);
 
-      // 3. Red-Team Critic
-      const criticRes = await callHybridModelWithFallback(
-        modelMap['Red-Team Critic'],
-        `Audit this propulsion finding: "${physRes.text}". Target exoplanet: ${exoplanetLabel}. Identify and resolve one relativistic or thermal edge case in 1 sentence.`,
-        'You are the Red-Team Critic. Respond in 1 concise, adversarial engineering sentence without markdown.',
-      );
-      await appendAgentLog(
+      // 4. Red-Team Critic
+      const criticRes = await runStage(
         'Red-Team Critic',
-        criticRes.text,
-        criticRes.tokens,
-        criticRes.costUsd,
-        criticRes,
+        `Audit this propulsion finding: "${physRes.text}". Target exoplanet: ${exoplanetLabel}. Identify and resolve one relativistic or thermal edge case.`,
       );
+      await appendAgentLog('Red-Team Critic', criticRes.text, criticRes.tokens, criticRes.costUsd, criticRes);
 
-      // 4. Naval CAD
-      const cadRes = await callHybridModelWithFallback(
-        modelMap['Naval CAD'],
-        `Given bow-shock Hawking Temp=${telemetry.hawkingBubbleTempK} K and Critic note "${criticRes.text}", refine the 142m HfC deflector & radiator hull design in 1 sentence.`,
-        'You are the Naval CAD structural architect. Respond in 1 crisp spacecraft engineering sentence without markdown.',
+      // 5. Naval CAD
+      const cadRes = await runStage(
+        'Naval CAD',
+        `Given bow-shock Hawking Temp=${telemetry.hawkingBubbleTempK} K and Critic note "${criticRes.text}", refine the 142m HfC deflector & radiator hull design.`,
       );
       await appendAgentLog('Naval CAD', cadRes.text, cadRes.tokens, cadRes.costUsd, cadRes);
 
-      // 5. Exo-Suit BioMed
-      const bioRes = await callHybridModelWithFallback(
-        modelMap['Exo-Suit BioMed'],
-        `Target exoplanet: ${exoplanetLabel}. Specify mechanical counter-pressure (MCP) suit compression and BNNT radiation protection updates in 1 concise sentence.`,
-        'You are the Exo-Suit BioMed lead. Respond in 1 crisp biomedical engineering sentence without markdown.',
+      // 6. Exo-Suit BioMed
+      const bioRes = await runStage(
+        'Exo-Suit BioMed',
+        `Target exoplanet: ${exoplanetLabel}. Specify mechanical counter-pressure (MCP) suit compression and BNNT radiation protection updates.`,
       );
       missionState.dossier.spacesuit = bioRes.text;
-      await appendAgentLog(
-        'Exo-Suit BioMed',
-        bioRes.text,
-        bioRes.tokens,
-        bioRes.costUsd,
-        bioRes,
-      );
+      await appendAgentLog('Exo-Suit BioMed', bioRes.text, bioRes.tokens, bioRes.costUsd, bioRes);
 
-      // 6. Astrophysics Nav
-      const navRes = await callHybridModelWithFallback(
-        modelMap['Astrophysics Nav'],
-        `Confirm terminal deceleration offset (+${telemetry.gammaBurstOffsetAu} AU) and 1550nm optical laser downlink calibration for ${missionState.targetSystem} at ${missionState.warpFactor}c in 1 technical sentence.`,
-        'You are the Astrophysics Nav lead. Respond in 1 concise sentence without markdown.',
+      // 7. Astrophysics Nav
+      const navRes = await runStage(
+        'Astrophysics Nav',
+        `Confirm terminal deceleration offset (+${telemetry.gammaBurstOffsetAu} AU) and 1550nm optical laser downlink calibration for ${missionState.targetSystem} at ${missionState.warpFactor}c.`,
       );
       missionState.dossier.communications = navRes.text;
-      await appendAgentLog(
-        'Astrophysics Nav',
-        navRes.text,
-        navRes.tokens,
-        navRes.costUsd,
-        navRes,
-      );
+      await appendAgentLog('Astrophysics Nav', navRes.text, navRes.tokens, navRes.costUsd, navRes);
 
-      // 7. Colony Robotics
-      const roboticsRes = await callHybridModelWithFallback(
-        modelMap['Colony Robotics'],
-        `For ${exoplanetLabel} after transit (${telemetry.transitYears} yr), verify the 42,800 kg Von Neumann ISRU seed-fabricator deployment protocol in 1 sentence.`,
-        'You are the Colony Robotics lead. Respond in 1 crisp robotics & ISRU engineering sentence without markdown.',
+      // 8. Colony Robotics
+      const roboticsRes = await runStage(
+        'Colony Robotics',
+        `For ${exoplanetLabel} after transit (${telemetry.transitYears} yr), verify the ${missionState.spacecraftConfig.seedShipMassKg} kg Von Neumann ISRU seed-fabricator deployment protocol.`,
       );
       missionState.dossier.colony_payload = roboticsRes.text;
-      await appendAgentLog(
-        'Colony Robotics',
-        roboticsRes.text,
-        roboticsRes.tokens,
-        roboticsRes.costUsd,
-        roboticsRes,
+      await appendAgentLog('Colony Robotics', roboticsRes.text, roboticsRes.tokens, roboticsRes.costUsd, roboticsRes);
+
+      // 9. Quantum Metrologist
+      const metroRes = await runStage(
+        'Quantum Metrologist',
+        `Wall gradient peak=${telemetry.wallGradientPeak}. Specify optical lattice atomic clock & interferometer calibration tolerances for the soliton shell.`,
       );
+      await appendAgentLog('Quantum Metrologist', metroRes.text, metroRes.tokens, metroRes.costUsd, metroRes);
+
+      // 10. Materials Scientist
+      const matRes = await runStage(
+        'Materials Scientist',
+        `Shield thickness=${missionState.spacecraftConfig.shieldThicknessCm} cm, Hawking Temp=${telemetry.hawkingBubbleTempK} K. Recommend HfC/BNNT/REBCO material thermal margins.`,
+      );
+      await appendAgentLog('Materials Scientist', matRes.text, matRes.tokens, matRes.costUsd, matRes);
+
+      // 11. Flight Ops Surgeon
+      const surgeonRes = await runStage(
+        'Flight Ops Surgeon',
+        `Crew complement=${missionState.spacecraftConfig.crewCount}, transit=${telemetry.transitYears} yr. Prescribe GCR dosimetry & centrifuge countermeasures.`,
+      );
+      await appendAgentLog('Flight Ops Surgeon', surgeonRes.text, surgeonRes.tokens, surgeonRes.costUsd, surgeonRes);
+
+      // 12. Interstellar Diplomat
+      const diplomatRes = await runStage(
+        'Interstellar Diplomat',
+        `Target system=${exoplanetLabel}. Define passive optical beacon pre-contact framing and COSPAR planetary protection protocol.`,
+      );
+      await appendAgentLog('Interstellar Diplomat', diplomatRes.text, diplomatRes.tokens, diplomatRes.costUsd, diplomatRes);
+
+      // 13. Fleet Safety Officer (JSON approval verdict gate)
+      const safetyRes = await runStage(
+        'Fleet Safety Officer',
+        `Evaluate full 12-stage cycle: Propulsion="${physRes.text}", Critic="${criticRes.text}", Materials="${matRes.text}", SimIntegrity=${telemetry.viability.simConfidencePct}%. Return JSON verdict.`,
+      );
+      let safetyApproved = true;
+      let safetyDisplay = safetyRes.text;
+      const verdictMatch = safetyRes.text.match(/\{[\s\S]*\}/);
+      if (verdictMatch) {
+        try {
+          const verdict = JSON.parse(verdictMatch[0]) as {
+            approved?: boolean;
+            risk_level?: string;
+            note?: string;
+          };
+          safetyApproved = verdict.approved !== false;
+          safetyDisplay = `[${safetyApproved ? 'APPROVED' : 'HOLD'} · Risk ${String(verdict.risk_level || 'MODERATE').toUpperCase()}] ${verdict.note || safetyRes.text}`;
+        } catch {
+          // Keep raw response if non-JSON
+        }
+      }
+      await appendAgentLog('Fleet Safety Officer', safetyDisplay, safetyRes.tokens, safetyRes.costUsd, {
+        ...safetyRes,
+        error: !safetyApproved,
+      });
+      if (!safetyApproved) {
+        pushAlert(
+          'critical',
+          'Fleet Safety Officer',
+          'Safety Gate Hold Raised During Cycle',
+          safetyDisplay,
+          true,
+        );
+      }
 
       missionState.totalCyclesCompleted += 1;
       missionState.progress = Math.min(
@@ -846,6 +1128,13 @@ async function startServer() {
           !missionState.triggeredMilestones.includes(milestone)
         ) {
           missionState.triggeredMilestones.push(milestone);
+          pushAlert(
+            'info',
+            'Autonomous Scheduler',
+            `Milestone ${milestone}% Reached`,
+            `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
+            true,
+          );
           await pushTermuxWebhook(
             `Milestone ${milestone}% Reached`,
             `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
@@ -875,15 +1164,23 @@ async function startServer() {
       }
     } finally {
       cycleInProgress = false;
+      activeCycleStage = null;
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
     }
   }
 
   // Health
-  app.get('/health', (_req, res) => {
+  app.get('/health', async (_req, res) => {
+    const models = await getAvailableHybridModels();
+    const readyCloudProviders = Array.from(
+      new Set(models.filter((m) => m.available && !m.offline).map((m) => m.provider)),
+    );
     res.json({
       status: 'ONLINE',
       service: 'AETHER-WARP',
+      modelsRegistered: BASE_MODEL_CATALOG.length,
+      agentsRegistered: AGENT_ROLES.length,
+      readyCloudProviders,
       timestamp: new Date().toISOString(),
     });
   });
@@ -953,7 +1250,7 @@ async function startServer() {
     // 5. 24/7 Hybrid AI Fleet Readiness (OpenAI Primary + Optional Multi-Provider Failover)
     const availableModels = await getAvailableHybridModels();
     const readyProviders = Array.from(
-      new Set(availableModels.filter((m) => m.available).map((m) => m.provider)),
+      new Set(availableModels.filter((m) => m.available && !m.offline).map((m) => m.provider)),
     );
 
     if (!runAiProbe) {
@@ -964,7 +1261,7 @@ async function startServer() {
         detail:
           readyProviders.length > 0
             ? `${readyProviders.join(', ')} ready (click Verify Live to test inference)`
-            : 'OPENAI_API_KEY not configured in Settings -> Secrets',
+            : 'OPENAI_API_KEY not configured in Settings -> Secrets (key-free diagnostic channels active)',
       });
     } else {
       try {
@@ -1067,12 +1364,101 @@ async function startServer() {
     missionState.targetSystem = targetSystem;
     missionState.targetDistanceLy = targetDistanceLy;
     missionState.isRunning = isRunning;
+
+    const totalKm = targetDistanceLy * LIGHT_YEAR_KM;
+    const totalMiles = targetDistanceLy * LIGHT_YEAR_MILES;
+    missionState.flightState.distanceCoveredLy = Math.min(
+      targetDistanceLy,
+      missionState.flightState.distanceCoveredLy,
+    );
+    missionState.flightState.distanceCoveredKm =
+      missionState.flightState.distanceCoveredLy * LIGHT_YEAR_KM;
+    missionState.flightState.distanceCoveredMiles =
+      missionState.flightState.distanceCoveredLy * LIGHT_YEAR_MILES;
+    missionState.flightState.distanceRemainingKm = Math.max(
+      0,
+      totalKm - missionState.flightState.distanceCoveredKm,
+    );
+    missionState.flightState.distanceRemainingMiles = Math.max(
+      0,
+      totalMiles - missionState.flightState.distanceCoveredMiles,
+    );
+    missionState.flightState.progressPct = Math.min(
+      100,
+      Number(((missionState.flightState.distanceCoveredLy / Math.max(0.0001, targetDistanceLy)) * 100).toFixed(4)),
+    );
+
+    const sc = req.body?.spacecraftConfig as Partial<SpacecraftEngineeringConfig> | undefined;
+    if (sc && typeof sc === 'object') {
+      const nextCrew = Number(sc.crewCount);
+      const nextSeed = Number(sc.seedShipMassKg);
+      const nextShield = Number(sc.shieldThicknessCm);
+      if (Number.isFinite(nextCrew)) {
+        missionState.spacecraftConfig.crewCount = Math.max(0, Math.min(24, Math.round(nextCrew)));
+      }
+      if (Number.isFinite(nextSeed)) {
+        missionState.spacecraftConfig.seedShipMassKg = Math.max(5000, Math.min(120000, Math.round(nextSeed)));
+      }
+      if (Number.isFinite(nextShield)) {
+        missionState.spacecraftConfig.shieldThicknessCm = Math.max(2, Math.min(40, Math.round(nextShield)));
+      }
+    }
+
     recordTelemetrySample(false);
     persistState();
 
     const snapshot = getStatusSnapshot();
     broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
     res.json({ status: 'updated', state: snapshot });
+  });
+
+  // Pause/Resume specific upcoming scheduled autonomous cycle without stopping 24/7 autopilot
+  app.post('/api/mission/cycle-schedule', (req, res) => {
+    const cycleNumber = Number(req.body?.cycleNumber);
+    const paused = Boolean(req.body?.paused);
+    if (!Number.isInteger(cycleNumber) || cycleNumber < 1) {
+      res.status(400).json({ error: 'Valid positive integer cycleNumber is required.' });
+      return;
+    }
+
+    const exists = missionState.skippedCycleNumbers.includes(cycleNumber);
+    if (paused && !exists) {
+      missionState.skippedCycleNumbers.push(cycleNumber);
+      missionState.skippedCycleNumbers.sort((a, b) => a - b);
+      missionState.skippedCycleNumbers = missionState.skippedCycleNumbers.slice(0, 20);
+    } else if (!paused && exists) {
+      missionState.skippedCycleNumbers = missionState.skippedCycleNumbers.filter(
+        (n) => n !== cycleNumber,
+      );
+    }
+
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'updated', cycleNumber, paused, state: snapshot });
+  });
+
+  // Real-time deterministic solver for 100% Simulation Integrity envelope
+  app.post('/api/mission/optimize', async (_req, res) => {
+    const opt = computeOptimalWarpEnvelope(
+      missionState.targetDistanceLy,
+      missionState.spacecraftConfig,
+    );
+    missionState.warpFactor = opt.optimalWarpFactor;
+    missionState.spacecraftConfig = {
+      ...missionState.spacecraftConfig,
+      shieldThicknessCm: opt.optimalShieldThicknessCm,
+    };
+    recordTelemetrySample(true);
+    await appendAgentLog(
+      'Propulsion Physicist',
+      `Auto-optimized envelope for ${missionState.targetSystem}: cruise ${opt.optimalWarpFactor.toFixed(1)}c + ${opt.optimalShieldThicknessCm} cm HfC/BNNT shield -> ${opt.projectedSimConfidencePct}% Sim Integrity (Real TRL ${opt.projectedRealWorldFeasibilityPct.toFixed(1)}%).`,
+      0,
+      0,
+    );
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'optimized', optimization: opt, state: snapshot });
   });
 
   // Live arXiv & NASA Grounding Refresh
@@ -1219,6 +1605,68 @@ async function startServer() {
     res.json({ status: 'added', star: newStar, state: snapshot });
   });
 
+  // Register a custom destination waypoint by distance in ly, km, or miles
+  app.post('/api/mission/add-custom-star', (req, res) => {
+    const rawName = String(req.body?.name ?? '').trim().slice(0, 80);
+    const rawDist = Number(req.body?.distanceValue);
+    const unit = String(req.body?.unit || 'ly').toLowerCase();
+    const spectralClass = String(req.body?.spectralClass || 'Custom Waypoint').trim().slice(0, 60);
+
+    if (!rawName) {
+      res.status(400).json({ error: 'Target star or waypoint name is required.' });
+      return;
+    }
+    if (!Number.isFinite(rawDist) || rawDist <= 0) {
+      res.status(400).json({ error: 'Positive numerical distance is required.' });
+      return;
+    }
+    if (!['ly', 'km', 'mi', 'miles'].includes(unit)) {
+      res.status(400).json({ error: 'Unit must be ly, km, or mi.' });
+      return;
+    }
+
+    const rawLy =
+      unit === 'km'
+        ? kmToLightYears(rawDist)
+        : unit === 'mi' || unit === 'miles'
+          ? milesToLightYears(rawDist)
+          : rawDist;
+    const distanceLy = Number(Math.max(0.0001, Math.min(5_000_000, rawLy)).toFixed(4));
+    const id = `custom-${rawName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const newStar: StarSystem = {
+      id,
+      name: `${rawName} (${distanceLy < 1 ? distanceLy.toFixed(4) : distanceLy.toLocaleString()} ly)`,
+      shortName: rawName,
+      distanceLy,
+      spectralClass,
+      habitabilityIndex:
+        unit === 'km'
+          ? `${formatAstronomicalDistance(rawDist, 'km')} origin input`
+          : unit === 'mi' || unit === 'miles'
+            ? `${formatAstronomicalDistance(rawDist, 'mi')} origin input`
+            : 'Custom Interstellar Target',
+      exoplanetQueryName: rawName,
+    };
+
+    const existingIdx = missionState.customStars.findIndex((s) => s.id === id);
+    if (existingIdx >= 0) {
+      missionState.customStars[existingIdx] = newStar;
+    } else {
+      missionState.customStars.push(newStar);
+      if (missionState.customStars.length > 20) {
+        missionState.customStars = missionState.customStars.slice(-20);
+      }
+    }
+
+    missionState.targetSystem = newStar.shortName;
+    missionState.targetDistanceLy = newStar.distanceLy;
+    recordTelemetrySample(true);
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'added', star: newStar, state: snapshot });
+  });
+
   // Dossier Manual Update
   app.post('/api/dossier/update', (req, res) => {
     const key = String(req.body?.key || '') as keyof MissionDossier;
@@ -1264,21 +1712,31 @@ async function startServer() {
     const telemetry = calculateMissionTelemetry(
       missionState.warpFactor,
       missionState.targetDistanceLy,
+      missionState.spacecraftConfig.shieldThicknessCm,
     );
+    const toolCtx = buildFullToolContext(role);
+    const memoryCtx = agentMemory.recallFormatted(role, 2);
 
     try {
       const auditRes = await callHybridModelWithFallback(
         modelId,
-        `Active Mission: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c. FuelEq=${telemetry.exoticFuelMassKg}kg, HawkingTemp=${telemetry.hawkingBubbleTempK}K, GammaOffset=+${telemetry.gammaBurstOffsetAu}AU.\nCurrent ${key} specification:\n"${missionState.dossier[key]}"\n\nUpgrade and tighten this engineering specification with specific quantitative margins in 1-2 crisp sentences without markdown.`,
-        `You are the AETHER-WARP ${role}. Deliver a concise, high-rigor engineering specification update.`,
+        `Active Mission: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c (shield ${missionState.spacecraftConfig.shieldThicknessCm}cm). FuelEq=${telemetry.exoticFuelMassKg}kg, HawkingTemp=${telemetry.hawkingBubbleTempK}K, GammaOffset=+${telemetry.gammaBurstOffsetAu}AU, SimIntegrity=${telemetry.viability.simConfidencePct}%.\n${memoryCtx}\n${toolCtx}\nCurrent ${key} specification:\n"${missionState.dossier[key]}"\n\nUpgrade and tighten this engineering specification with specific quantitative margins in 1-2 crisp sentences without markdown.`,
+        AGENT_SYSTEM_TEMPLATES[role],
       );
       missionState.dossier[key] = auditRes.text;
-      await appendAgentLog(role, `[Dossier Audit · ${key}] ${auditRes.text}`, auditRes.tokens, auditRes.costUsd, auditRes);
+      agentMemory.record(role, auditRes.text, auditRes.modelId);
+      const logEntry = await appendAgentLog(
+        role,
+        `[Dossier Audit · ${key}] ${auditRes.text}`,
+        auditRes.tokens,
+        auditRes.costUsd,
+        auditRes,
+      );
       writeNotebookLmDossier();
       persistState();
       const snapshot = getStatusSnapshot();
       broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
-      res.json({ status: 'audited', role, result: auditRes, state: snapshot });
+      res.json({ status: 'audited', role, result: auditRes, log: logEntry, state: snapshot });
     } catch (err) {
       const formatted =
         err instanceof HybridRouterError
@@ -1294,9 +1752,14 @@ async function startServer() {
     missionState.phase = 'Standby: Ready for Autonomous R&D Dispatch';
     missionState.dailySpendUsd = 0;
     missionState.totalCyclesCompleted = 0;
+    missionState.skippedCyclesCount = 0;
+    missionState.skippedCycleNumbers = [];
     missionState.triggeredMilestones = [];
     missionState.logs = [];
     missionState.routingHistory = [];
+    missionState.alerts = [];
+    missionState.flightState = createInitialFlightState(missionState.targetDistanceLy);
+    agentMemory.clear();
     recordTelemetrySample(true);
     writeNotebookLmDossier();
     persistState();
@@ -1694,13 +2157,318 @@ async function startServer() {
     }
   });
 
-  // Trigger autonomous 7-agent cycle
+  // Trigger autonomous 13-agent cycle
   app.post('/api/mission/trigger-cycle', (_req, res) => {
     void executeAutonomousCycle();
     res.json({
       status: 'dispatched',
-      message: 'Autonomous hybrid agent cycle queued.',
+      message: 'Autonomous 13-agent hybrid cycle queued.',
     });
+  });
+
+  // Live Fleet Deploy & Circuit Breaker Report (26 models, 13 agents)
+  app.get('/api/fleet/deploy', async (_req, res) => {
+    try {
+      const report = await buildFleetDeployReport(missionState.agentModelMap);
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to build fleet deploy report.',
+      });
+    }
+  });
+
+  // Full 13-Agent Roster with Tool Grants, Metadata, and Recalled Memories
+  app.get('/api/agents/roster', async (_req, res) => {
+    try {
+      const report = await buildFleetDeployReport(missionState.agentModelMap);
+      const roster = report.agents.map((a) => ({
+        ...a,
+        code: AGENT_ROLE_METADATA[a.role].code,
+        specialty: AGENT_ROLE_METADATA[a.role].specialty,
+        defaultPrompt: AGENT_ROLE_METADATA[a.role].defaultPrompt,
+      }));
+      res.json({
+        agentsRegistered: roster.length,
+        activeCycleStage,
+        cycleActive: cycleInProgress,
+        roster,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to load 13-agent roster.',
+      });
+    }
+  });
+
+  // Direct Specialist Agent Dispatch (run any 1 of 13 roles with tools + working memory)
+  app.post('/api/agents/dispatch', async (req, res) => {
+    const roleRaw = String(req.body?.role ?? '').trim();
+    if (!AGENT_ROLES.includes(roleRaw as AgentRole)) {
+      res.status(400).json({ error: 'Valid specialist agent role is required.' });
+      return;
+    }
+    const role = roleRaw as AgentRole;
+    const prompt = String(
+      req.body?.prompt ?? AGENT_ROLE_METADATA[role].defaultPrompt,
+    ).trim();
+    if (!prompt || prompt.length > 3000) {
+      res.status(400).json({ error: 'Prompt must be between 1 and 3000 characters.' });
+      return;
+    }
+    if (!checkBudget()) {
+      res.status(429).json({
+        error: `Daily spend circuit breaker reached ($${missionState.dailySpendUsd.toFixed(2)} USD cap).`,
+      });
+      return;
+    }
+
+    const overrideModel = VALID_HYBRID_MODEL_IDS.includes(req.body?.modelId)
+      ? (req.body.modelId as HybridModelId)
+      : missionState.agentModelMap[role];
+    const allowOfflineFallback = Boolean(req.body?.allowOfflineFallback ?? true);
+    const toolCtx = buildFullToolContext(role);
+    const memoryCtx = agentMemory.recallFormatted(role, 3);
+    const fullPrompt = `Active Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c.\nDirective: ${prompt}\n${memoryCtx}\n${toolCtx}`;
+
+    try {
+      const execRes = await callHybridModelWithFallback(
+        overrideModel,
+        fullPrompt,
+        AGENT_SYSTEM_TEMPLATES[role],
+        { allowOfflineFallback },
+      );
+      agentMemory.record(role, execRes.text, execRes.modelId);
+      const logEntry = await appendAgentLog(
+        role,
+        `[Direct Dispatch] ${execRes.text}`,
+        execRes.tokens,
+        execRes.costUsd,
+        execRes,
+      );
+      const payload: AgentDispatchResult = {
+        role,
+        modelId: execRes.modelId,
+        provider: execRes.provider,
+        output: execRes.text,
+        tokens: execRes.tokens,
+        latencyMs: execRes.latencyMs,
+        costUsd: execRes.costUsd,
+        costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
+        toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+        memoryDepth: agentMemory.depth(role),
+        log: logEntry,
+        timestamp: new Date().toISOString(),
+      };
+      res.json(payload);
+    } catch (err) {
+      const formatted =
+        err instanceof HybridRouterError
+          ? { statusCode: err.statusCode, message: err.message }
+          : formatUpstreamApiError(err);
+      res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  // Rapid 4-Specialist Engineering Council Audit (Propulsion, Materials, Nav, Safety Officer)
+  app.post('/api/agents/council', async (req, res) => {
+    const objective = String(
+      req.body?.objective ??
+        `Verify transit survivability, thermal shielding, and navigation tolerances for ${missionState.targetSystem} at ${missionState.warpFactor.toFixed(1)}c.`,
+    ).trim();
+    if (!objective || objective.length > 2000) {
+      res.status(400).json({ error: 'Council objective must be 1 to 2000 characters.' });
+      return;
+    }
+    if (!checkBudget()) {
+      res.status(429).json({
+        error: `Daily spend circuit breaker reached ($${missionState.dailySpendUsd.toFixed(2)} USD cap).`,
+      });
+      return;
+    }
+
+    const defaultCouncilRoles: AgentRole[] = [
+      'Propulsion Physicist',
+      'Materials Scientist',
+      'Astrophysics Nav',
+      'Fleet Safety Officer',
+    ];
+    const requestedRoles: AgentRole[] = Array.isArray(req.body?.roles)
+      ? (req.body.roles.filter((r: unknown) =>
+          AGENT_ROLES.includes(r as AgentRole),
+        ) as AgentRole[]).slice(0, 6)
+      : defaultCouncilRoles;
+    const councilRoles = requestedRoles.length > 0 ? requestedRoles : defaultCouncilRoles;
+    const allowOfflineFallback = Boolean(req.body?.allowOfflineFallback ?? true);
+    const modelOverride = VALID_HYBRID_MODEL_IDS.includes(req.body?.modelId)
+      ? (req.body.modelId as HybridModelId)
+      : undefined;
+
+    const tel = calculateMissionTelemetry(
+      missionState.warpFactor,
+      missionState.targetDistanceLy,
+      missionState.spacecraftConfig.shieldThicknessCm,
+    );
+
+    try {
+      const briefings: AgentDispatchResult[] = [];
+      let totalTokens = 0;
+      let totalCostUsd = 0;
+      let safetyApproved = true;
+
+      for (const role of councilRoles) {
+        const modelId = modelOverride ?? missionState.agentModelMap[role];
+        const toolCtx = buildFullToolContext(role);
+        const memoryCtx = agentMemory.recallFormatted(role, 2);
+        const prompt = `Council Objective: ${objective}\nTarget: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly | ${formatAstronomicalDistance(tel.distanceKm, 'km')} | ${formatAstronomicalDistance(tel.distanceMiles, 'mi')}) @ ${missionState.warpFactor.toFixed(1)}c (${formatWarpVelocityUnit(tel.apparentSpeedKph, 'kph')} | ${formatWarpVelocityUnit(tel.apparentSpeedMph, 'mph')}).\n${memoryCtx}\n${toolCtx}`;
+
+        const execRes = await callHybridModelWithFallback(
+          modelId,
+          prompt,
+          AGENT_SYSTEM_TEMPLATES[role],
+          { allowOfflineFallback },
+        );
+        agentMemory.record(role, execRes.text, execRes.modelId);
+        totalTokens += execRes.tokens;
+        totalCostUsd += execRes.costUsd;
+
+        if (role === 'Fleet Safety Officer') {
+          const match = execRes.text.match(/\{[\s\S]*\}/);
+          if (match) {
+            try {
+              const parsed = JSON.parse(match[0]) as { approved?: boolean };
+              if (parsed.approved === false) safetyApproved = false;
+            } catch {
+              // ignore non-JSON
+            }
+          }
+        }
+
+        const logEntry = await appendAgentLog(
+          role,
+          `[Council Brief] ${execRes.text}`,
+          execRes.tokens,
+          execRes.costUsd,
+          execRes,
+        );
+
+        briefings.push({
+          role,
+          modelId: execRes.modelId,
+          provider: execRes.provider,
+          output: execRes.text,
+          tokens: execRes.tokens,
+          latencyMs: execRes.latencyMs,
+          costUsd: execRes.costUsd,
+          costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
+          toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+          memoryDepth: agentMemory.depth(role),
+          log: logEntry,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      const consensusSummary = briefings
+        .map((b) => `${b.role} (${b.modelId}): ${b.output}`)
+        .join(' | ');
+
+      const payload: CouncilRunResult = {
+        objective,
+        targetSystem: missionState.targetSystem,
+        warpFactor: missionState.warpFactor,
+        distanceKm: tel.distanceKm,
+        distanceMiles: tel.distanceMiles,
+        speedKph: tel.apparentSpeedKph,
+        speedMph: tel.apparentSpeedMph,
+        briefings,
+        consensusSummary,
+        approved: safetyApproved,
+        totalTokens,
+        totalCostUsd: Number(totalCostUsd.toFixed(4)),
+        totalCostNzd: Number((totalCostUsd * USD_TO_NZD).toFixed(4)),
+        timestamp: new Date().toISOString(),
+      };
+      persistState();
+      broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+      res.json(payload);
+    } catch (err) {
+      const formatted =
+        err instanceof HybridRouterError
+          ? { statusCode: err.statusCode, message: err.message }
+          : formatUpstreamApiError(err);
+      res.status(formatted.statusCode).json({ error: formatted.message });
+    }
+  });
+
+  // Reset provider circuit breakers on demand and return fresh fleet deploy report
+  app.post('/api/fleet/reset-circuits', async (req, res) => {
+    const provider =
+      typeof req.body?.provider === 'string' && req.body.provider.trim()
+        ? req.body.provider.trim()
+        : undefined;
+    resetProviderCircuits(provider);
+    const report = await buildFleetDeployReport(missionState.agentModelMap);
+    res.json({ status: 'reset', provider: provider ?? 'ALL', report });
+  });
+
+  // Dual-Model Ensemble Consensus Endpoint
+  app.post('/api/fleet/ensemble', async (req, res) => {
+    const prompt = String(req.body?.prompt ?? '').trim();
+    const role = (AGENT_ROLES.includes(req.body?.role)
+      ? req.body.role
+      : 'Propulsion Physicist') as AgentRole;
+    const primaryModel = (VALID_HYBRID_MODEL_IDS.includes(req.body?.primaryModel)
+      ? req.body.primaryModel
+      : missionState.agentModelMap[role]) as HybridModelId;
+    const verifierModel = (VALID_HYBRID_MODEL_IDS.includes(req.body?.verifierModel)
+      ? req.body.verifierModel
+      : 'openai-o3-mini') as HybridModelId;
+    const divergenceTolerance =
+      req.body?.divergenceTolerance !== undefined
+        ? Number(req.body.divergenceTolerance)
+        : 0.35;
+    const allowOfflineFallback = Boolean(req.body?.allowOfflineFallback ?? true);
+
+    if (!prompt || prompt.length > 3000) {
+      res.status(400).json({ error: 'Prompt must be between 1 and 3000 characters.' });
+      return;
+    }
+    if (!checkBudget()) {
+      res.status(429).json({
+        error: `Daily spend circuit breaker reached ($${missionState.dailySpendUsd.toFixed(2)} USD cap).`,
+      });
+      return;
+    }
+
+    try {
+      const result = await runAgentEnsemble({
+        role,
+        prompt,
+        primaryModel,
+        verifierModel,
+        divergenceTolerance,
+        allowOfflineFallback,
+      });
+      addSpend(result.totalCostUsd);
+      await appendAgentLog(
+        role,
+        `[Ensemble · ${result.diverged ? 'Verifier Won' : 'Consensus'}] ${result.finalOutput.slice(0, 180)}`,
+        result.primary.tokens + result.verifier.tokens,
+        0,
+        {
+          modelId: result.winner === 'verifier' ? result.verifier.modelId : result.primary.modelId,
+          provider: result.winner === 'verifier' ? result.verifier.provider : result.primary.provider,
+        },
+      );
+      broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+      res.json(result);
+    } catch (err) {
+      const formatted =
+        err instanceof HybridRouterError
+          ? { statusCode: err.statusCode, message: err.message }
+          : formatUpstreamApiError(err);
+      res.status(formatted.statusCode).json({ error: formatted.message });
+    }
   });
 
   // Notion & NotebookLM sync
@@ -1764,26 +2532,32 @@ async function startServer() {
     try {
       const availableModels = await getAvailableHybridModels();
       const readyProviders = Array.from(
-        new Set(availableModels.filter((m) => m.available).map((m) => m.provider)),
+        new Set(availableModels.filter((m) => m.available && !m.offline).map((m) => m.provider)),
       );
       const hasNotion = Boolean(
         process.env.NOTION_TOKEN?.trim() && process.env.NOTION_DATABASE_ID?.trim(),
       );
-      const hasTermux = Boolean(process.env.TERMUX_WEBHOOK_URL?.trim());
+      const termuxUrl = process.env.TERMUX_WEBHOOK_URL?.trim() || '';
+      const discordUrl = process.env.DISCORD_WEBHOOK_URL?.trim() || '';
+      const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim() || '';
+      const hasTermux = isAllowedPublicWebhookUrl(termuxUrl);
+      const hasDiscord = isAllowedPublicWebhookUrl(discordUrl);
+      const hasSlack = isAllowedPublicWebhookUrl(slackUrl);
       const hasPaypalSig = Boolean(process.env.PAYPAL_WEBHOOK_SECRET?.trim());
       const grounding = missionState.scienceGrounding;
+      const sw = missionState.spaceWeather;
 
       const items: IntegrationStatusItem[] = [
         {
           id: 'ai_fleet',
-          name: '24/7 OpenAI & Hybrid AI Fleet',
+          name: '24/7 OpenAI & Hybrid AI Fleet (26 Models)',
           category: 'AI Fleet',
           configured: readyProviders.length > 0,
-          mode: `${readyProviders.length}/8 Providers`,
+          mode: `${readyProviders.length}/11 Cloud Providers`,
           detail:
             readyProviders.length > 0
-              ? `Ready: ${readyProviders.join(', ')}`
-              : 'Add OPENAI_API_KEY (or backup provider keys) in Settings -> Secrets',
+              ? `Ready: ${readyProviders.join(', ')} (+ key-free diagnostic channels)`
+              : 'Add OPENAI_API_KEY (or xAI/Cohere/Together/Groq/Anthropic/DeepSeek/Gemini keys) in Settings -> Secrets',
         },
         {
           id: 'science_feeds',
@@ -1794,6 +2568,17 @@ async function startServer() {
           detail: grounding
             ? `Last synced: ${grounding.exoplanetName} (${grounding.fetchedAt.slice(0, 19)} UTC)`
             : 'Click Fetch Latest arXiv & NASA TAP to pull live external telemetry.',
+        },
+        {
+          id: 'noaa_space_weather',
+          name: 'NOAA SWPC Live Solar & Magnetosphere Feed',
+          category: 'Science Feed',
+          configured: sw?.sourceStatus === 'LIVE',
+          mode: sw?.sourceStatus === 'LIVE' ? sw.geomagneticScale : 'Awaiting Live NOAA',
+          detail:
+            sw?.sourceStatus === 'LIVE'
+              ? `Solar wind ${sw.solarWindKmS ?? 'n/a'} km/s · Kp ${sw.kpIndex ?? 'n/a'} · Protons ${sw.protonFluxPfu ?? 'n/a'} pfu`
+              : sw?.shieldAdvisory || 'Real-time L1 plasma & GOES >10 MeV proton telemetry.',
         },
         {
           id: 'notion_sync',
@@ -1807,13 +2592,21 @@ async function startServer() {
         },
         {
           id: 'termux_webhook',
-          name: 'Termux & Custom Mobile Webhook',
+          name: 'Multi-Channel Webhooks (Termux · Discord · Slack)',
           category: 'Webhook',
-          configured: hasTermux,
-          mode: hasTermux ? 'HTTP POST Armed' : 'Secret Unset',
-          detail: hasTermux
-            ? 'Fires real milestone & outreach payloads with Bearer HMAC support.'
-            : 'Add TERMUX_WEBHOOK_URL in Settings -> Secrets to deliver live mobile alerts.',
+          configured: hasTermux || hasDiscord || hasSlack,
+          mode:
+            [
+              hasTermux ? 'Termux' : null,
+              hasDiscord ? 'Discord' : null,
+              hasSlack ? 'Slack' : null,
+            ]
+              .filter(Boolean)
+              .join(' + ') || 'Secrets Unset',
+          detail:
+            hasTermux || hasDiscord || hasSlack
+              ? 'Public-host verified HTTPS alert & milestone delivery armed across configured channels.'
+              : 'Add TERMUX_WEBHOOK_URL, DISCORD_WEBHOOK_URL, or SLACK_WEBHOOK_URL in Settings -> Secrets.',
         },
         {
           id: 'paypal_hmac',
@@ -1976,6 +2769,388 @@ async function startServer() {
     res.json({ received: true, eventType, subscriptionId: subId });
   });
 
+  // Live SSE Token Streaming for Auto-Route or Specialist Agent Dispatch
+  app.post('/api/hybrid-models/stream', async (req, res) => {
+    const prompt = String(req.body?.prompt ?? '').trim();
+    if (!prompt || prompt.length > 4000) {
+      res.status(400).json({ error: 'Prompt must be between 1 and 4000 characters.' });
+      return;
+    }
+    if (!checkBudget()) {
+      res.status(429).json({
+        error: `Daily spend circuit breaker reached ($${missionState.dailySpendUsd.toFixed(2)} USD cap).`,
+      });
+      return;
+    }
+
+    const roleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : '';
+    const role = AGENT_ROLES.includes(roleRaw as AgentRole)
+      ? (roleRaw as AgentRole)
+      : null;
+    const allowOfflineFallback = Boolean(req.body?.allowOfflineFallback ?? true);
+    const strategyOverride = req.body?.strategy as HybridStrategy | undefined;
+    const effectiveStrategy: HybridStrategy =
+      strategyOverride && ['eco', 'balanced', 'rigor', 'custom'].includes(strategyOverride)
+        ? strategyOverride
+        : missionState.routingStrategy;
+
+    let selectedModel: HybridModelId;
+    let routingDecision: AutoRouteResult['routing'] | null = null;
+    let systemInstruction: string;
+    let enrichedPrompt: string;
+
+    if (role) {
+      selectedModel = VALID_HYBRID_MODEL_IDS.includes(req.body?.modelId)
+        ? (req.body.modelId as HybridModelId)
+        : missionState.agentModelMap[role];
+      systemInstruction = AGENT_SYSTEM_TEMPLATES[role];
+      const toolCtx = buildFullToolContext(role);
+      const memoryCtx = agentMemory.recallFormatted(role, 2);
+      enrichedPrompt = `Active Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c.\nDirective: ${prompt}\n${memoryCtx}\n${toolCtx}`;
+    } else {
+      routingDecision = await classifyAndSelectModel(prompt, effectiveStrategy);
+      selectedModel = VALID_HYBRID_MODEL_IDS.includes(req.body?.modelId)
+        ? (req.body.modelId as HybridModelId)
+        : routingDecision.selectedModel;
+      const telemetry = calculateMissionTelemetry(
+        missionState.warpFactor,
+        missionState.targetDistanceLy,
+        missionState.spacecraftConfig.shieldThicknessCm,
+      );
+      const contextHeader = `Active Mission Context: Target=${missionState.targetSystem} (${missionState.targetDistanceLy} ly), Warp=${missionState.warpFactor}c, FuelEq=${telemetry.exoticFuelMassKg}kg, HawkingTemp=${telemetry.hawkingBubbleTempK}K, GammaOffset=+${telemetry.gammaBurstOffsetAu}AU.`;
+      systemInstruction =
+        routingDecision.complexityTier === 'complex_coding' ||
+        routingDecision.requiresCodingOrMath
+          ? 'You are a senior aerospace & scientific software engineer. Provide clean, production-grade code or exact mathematical derivations tailored to the user request.'
+          : routingDecision.complexityTier === 'deep_reasoning'
+            ? 'You are a principal relativistic physics & systems architect. Provide rigorous first-principles analysis, trade-offs, and edge-case proofs.'
+            : 'You are the AETHER-WARP fast mission assistant. Answer concisely and accurately using the provided mission telemetry.';
+      enrichedPrompt = `${contextHeader}\n\nRequest: ${prompt}`;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      if (routingDecision) {
+        writeEvent('routing', { routing: routingDecision });
+      } else {
+        writeEvent('routing', { role, selectedModel });
+      }
+
+      const execRes = await streamHybridModelWithFallback(
+        selectedModel,
+        enrichedPrompt,
+        systemInstruction,
+        (delta) => writeEvent('chunk', { text: delta }),
+        { allowOfflineFallback },
+      );
+
+      addSpend(execRes.costUsd);
+
+      const frontierRate = getModelCostRate('openai-gpt-4o');
+      const actualRate = getModelCostRate(execRes.modelId);
+      const estimatedSavingsPct =
+        frontierRate > 0
+          ? Math.max(0, Math.round(((frontierRate - actualRate) / frontierRate) * 100))
+          : 0;
+
+      if (role) {
+        agentMemory.record(role, execRes.text, execRes.modelId);
+        const logEntry = await appendAgentLog(
+          role,
+          `[Stream Dispatch] ${execRes.text}`,
+          execRes.tokens,
+          0,
+          execRes,
+        );
+        const dispatchPayload: AgentDispatchResult = {
+          role,
+          modelId: execRes.modelId,
+          provider: execRes.provider,
+          output: execRes.text,
+          tokens: execRes.tokens,
+          latencyMs: execRes.latencyMs,
+          costUsd: execRes.costUsd,
+          costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
+          toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+          memoryDepth: agentMemory.depth(role),
+          log: logEntry,
+          timestamp: new Date().toISOString(),
+        };
+        writeEvent('done', { kind: 'agent', dispatch: dispatchPayload });
+      } else if (routingDecision) {
+        const autoResult: AutoRouteResult = {
+          id: `route-stream-${Date.now()}`,
+          prompt,
+          routing: routingDecision,
+          execution: {
+            modelId: execRes.modelId,
+            provider: execRes.provider,
+            output: execRes.text,
+            tokens: execRes.tokens,
+            latencyMs: execRes.latencyMs,
+            costUsd: execRes.costUsd,
+            costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
+          },
+          estimatedSavingsPct,
+          timestamp: new Date().toISOString(),
+        };
+        missionState.routingHistory.push(autoResult);
+        if (missionState.routingHistory.length > 20) {
+          missionState.routingHistory = missionState.routingHistory.slice(-20);
+        }
+        await appendAgentLog(
+          'Director',
+          `Live Stream [${routingDecision.complexityTier}] -> ${execRes.modelId} (${execRes.latencyMs}ms).`,
+          execRes.tokens,
+          0,
+          { modelId: execRes.modelId, provider: execRes.provider, latencyMs: execRes.latencyMs },
+        );
+        writeEvent('done', { kind: 'autoroute', result: autoResult });
+      }
+
+      persistState();
+      broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+      res.end();
+    } catch (err) {
+      const formatted =
+        err instanceof HybridRouterError
+          ? { statusCode: err.statusCode, message: err.message }
+          : formatUpstreamApiError(err);
+      writeEvent('error', { error: formatted.message, statusCode: formatted.statusCode });
+      res.end();
+    }
+  });
+
+  // Live NOAA SWPC Space Weather Endpoints
+  app.get('/api/space-weather', async (_req, res) => {
+    try {
+      const sw = missionState.spaceWeather ?? (await refreshAndStoreSpaceWeather());
+      res.json({ spaceWeather: sw, state: getStatusSnapshot() });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Space weather unavailable.',
+      });
+    }
+  });
+
+  app.post('/api/space-weather/refresh', async (_req, res) => {
+    try {
+      const sw = await refreshAndStoreSpaceWeather();
+      res.json({ spaceWeather: sw, state: getStatusSnapshot() });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Space weather refresh failed.',
+      });
+    }
+  });
+
+  // Server-Authoritative Live Flight Clock Control
+  app.post('/api/flight/control', (req, res) => {
+    const action = String(req.body?.action || '').toLowerCase();
+    const scaleRaw = Number(req.body?.timeScale);
+    if (Number.isFinite(scaleRaw) && scaleRaw >= 1 && scaleRaw <= 31_536_000) {
+      missionState.flightState.timeScale = scaleRaw;
+    }
+
+    if (action === 'start') {
+      missionState.flightState.active = true;
+    } else if (action === 'pause') {
+      missionState.flightState.active = false;
+    } else if (action === 'reset') {
+      const keepScale = missionState.flightState.timeScale;
+      missionState.flightState = createInitialFlightState(missionState.targetDistanceLy);
+      missionState.flightState.timeScale = keepScale;
+    } else if (!Number.isFinite(scaleRaw)) {
+      res.status(400).json({ error: 'Specify action (start|pause|reset) or valid timeScale.' });
+      return;
+    }
+
+    missionState.flightState.updatedAt = new Date().toISOString();
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'FLIGHT_TICK', flightState: missionState.flightState, state: snapshot });
+    res.json({ status: 'ok', flightState: missionState.flightState, state: snapshot });
+  });
+
+  // Fault Injection & Live Specialist Triage Drill
+  app.post('/api/flight/fault', async (req, res) => {
+    const faultId = String(req.body?.faultId || 'NONE') as FaultScenarioId;
+    if (
+      faultId !== 'NONE' &&
+      !Object.prototype.hasOwnProperty.call(FAULT_SCENARIO_CATALOG, faultId)
+    ) {
+      res.status(400).json({ error: 'Invalid fault scenario ID.' });
+      return;
+    }
+
+    if (faultId === 'NONE') {
+      missionState.flightState.activeFault = 'NONE';
+      missionState.flightState.faultTitle = null;
+      missionState.flightState.updatedAt = new Date().toISOString();
+      await appendAgentLog(
+        'Fleet Safety Officer',
+        '[Fault Cleared] All nominal REBCO, HfC deflector, and soliton metric wall parameters restored.',
+        0,
+        0,
+      );
+      persistState();
+      const snapshot = getStatusSnapshot();
+      broadcastWs({ type: 'FLIGHT_TICK', flightState: missionState.flightState, state: snapshot });
+      res.json({ status: 'cleared', flightState: missionState.flightState, state: snapshot });
+      return;
+    }
+
+    const scenario = FAULT_SCENARIO_CATALOG[faultId];
+    missionState.flightState.activeFault = faultId;
+    missionState.flightState.faultTitle = scenario.title;
+    missionState.flightState.updatedAt = new Date().toISOString();
+
+    const alert = pushAlert(
+      scenario.severity,
+      'Fault Drill Simulator',
+      scenario.title,
+      scenario.summary,
+      true,
+    );
+
+    const criticModel = missionState.agentModelMap['Red-Team Critic'] ?? 'openai-o3-mini';
+    const safetyModel = missionState.agentModelMap['Fleet Safety Officer'] ?? 'openai-o3-mini';
+
+    try {
+      const criticRes = await callHybridModelWithFallback(
+        criticModel,
+        `INJECTED FAULT: ${scenario.title} — ${scenario.summary}\n${buildFullToolContext('Red-Team Critic')}\nGive 1 immediate containment adjustment without markdown.`,
+        AGENT_SYSTEM_TEMPLATES['Red-Team Critic'],
+        { allowOfflineFallback: true },
+      );
+      agentMemory.record('Red-Team Critic', criticRes.text, criticRes.modelId);
+      await appendAgentLog(
+        'Red-Team Critic',
+        `[Fault Triage · ${scenario.title}] ${criticRes.text}`,
+        criticRes.tokens,
+        criticRes.costUsd,
+        { ...criticRes, error: scenario.severity === 'critical' },
+      );
+
+      const safetyRes = await callHybridModelWithFallback(
+        safetyModel,
+        `Fault=${scenario.title}, Critic="${criticRes.text}". Assess go/no-go recovery status in compact JSON.`,
+        AGENT_SYSTEM_TEMPLATES['Fleet Safety Officer'],
+        { allowOfflineFallback: true },
+      );
+      agentMemory.record('Fleet Safety Officer', safetyRes.text, safetyRes.modelId);
+      await appendAgentLog(
+        'Fleet Safety Officer',
+        `[Fault Recovery Check] ${safetyRes.text}`,
+        safetyRes.tokens,
+        safetyRes.costUsd,
+        safetyRes,
+      );
+    } catch {
+      // Keep alert & state change active even if triage model failed
+    }
+
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'FLIGHT_TICK', flightState: missionState.flightState, state: snapshot });
+    res.json({
+      status: 'injected',
+      fault: scenario,
+      alert,
+      flightState: missionState.flightState,
+      state: snapshot,
+    });
+  });
+
+  // Alert Center Acknowledgement & Clearing
+  app.post('/api/alerts/ack', (req, res) => {
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    if (id) {
+      missionState.alerts = missionState.alerts.map((a) =>
+        a.id === id ? { ...a, acknowledged: true } : a,
+      );
+    } else {
+      missionState.alerts = missionState.alerts.map((a) => ({ ...a, acknowledged: true }));
+    }
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'acknowledged', alerts: snapshot.alerts, state: snapshot });
+  });
+
+  app.post('/api/alerts/clear', (_req, res) => {
+    missionState.alerts = [];
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'cleared', state: snapshot });
+  });
+
+  // Multi-Channel Outbound Webhook Broadcast (Termux / Discord / Slack)
+  app.post('/api/webhook/outbound', async (req, res) => {
+    const title = String(req.body?.title || 'AETHER-WARP Live Telemetry Dispatch').trim().slice(0, 120);
+    const message = String(
+      req.body?.message ||
+        `Target ${missionState.targetSystem} @ ${missionState.warpFactor.toFixed(1)}c (${missionState.progress.toFixed(1)}% R&D complete).`,
+    )
+      .trim()
+      .slice(0, 1000);
+    const severityRaw = String(req.body?.severity || 'info');
+    const severity: AlertEvent['severity'] =
+      severityRaw === 'critical' || severityRaw === 'warning' ? severityRaw : 'info';
+
+    const results = await dispatchMultiChannelWebhooks({
+      title,
+      message,
+      severity,
+      targetSystem: missionState.targetSystem,
+      warpFactor: missionState.warpFactor,
+      progress: missionState.progress,
+      dailySpendUsd: missionState.dailySpendUsd,
+      dailySpendNzd: Number((missionState.dailySpendUsd * USD_TO_NZD).toFixed(2)),
+    });
+    res.json({ results, isAllowedPublicWebhookUrlCheck: true });
+  });
+
+  // Multi-Leg Star-Hopping & 1550 nm Optical Relay Route Planner
+  app.post('/api/mission/route-plan', (req, res) => {
+    const starIdsRaw = req.body?.starIds;
+    if (!Array.isArray(starIdsRaw) || starIdsRaw.length === 0 || starIdsRaw.length > 10) {
+      res.status(400).json({ error: 'Provide between 1 and 10 target star IDs.' });
+      return;
+    }
+
+    const catalogPool = [...STAR_SYSTEMS, ...missionState.customStars];
+    const waypoints: StarSystem[] = [];
+    for (const rawId of starIdsRaw) {
+      const match = catalogPool.find((s) => s.id === String(rawId));
+      if (match) waypoints.push(match);
+    }
+    if (waypoints.length === 0) {
+      res.status(400).json({ error: 'No matching star system IDs found.' });
+      return;
+    }
+
+    const plan = computeMultiLegRoutePlan(
+      waypoints,
+      missionState.warpFactor,
+      missionState.spacecraftConfig,
+    );
+    missionState.routePlan = plan;
+    persistState();
+    const snapshot = getStatusSnapshot();
+    broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
+    res.json({ status: 'planned', routePlan: plan, state: snapshot });
+  });
+
   // Vite middleware (dev) or static dist (prod)
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -2011,8 +3186,26 @@ async function startServer() {
       nextCycleTimestampMs !== null &&
       now >= nextCycleTimestampMs
     ) {
-      nextCycleTimestampMs = now + missionState.cycleIntervalSeconds * 1000;
-      void executeAutonomousCycle();
+      const nextCycleNumber =
+        missionState.totalCyclesCompleted + missionState.skippedCyclesCount + 1;
+      if (missionState.skippedCycleNumbers.includes(nextCycleNumber)) {
+        missionState.skippedCycleNumbers = missionState.skippedCycleNumbers.filter(
+          (n) => n !== nextCycleNumber,
+        );
+        missionState.skippedCyclesCount += 1;
+        nextCycleTimestampMs = now + missionState.cycleIntervalSeconds * 1000;
+        void appendAgentLog(
+          'Mission Planner',
+          `Scheduled autonomous cycle #${nextCycleNumber} skipped per operator timeline (24/7 autopilot remains armed).`,
+          0,
+          0,
+        );
+        persistState();
+        broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
+      } else {
+        nextCycleTimestampMs = now + missionState.cycleIntervalSeconds * 1000;
+        void executeAutonomousCycle();
+      }
     }
 
     broadcastWs({
@@ -2026,9 +3219,60 @@ async function startServer() {
           : null,
       cycleActive: cycleInProgress,
       totalCyclesCompleted: missionState.totalCyclesCompleted,
+      upcomingCycles: buildUpcomingCyclesSnapshot(),
     });
   }, 5000);
   autopilotInterval.unref();
+
+  // 1 Hz Server-Authoritative Live Flight Clock Loop
+  const flightTickInterval = setInterval(() => {
+    const fsState = missionState.flightState;
+    if (!fsState.active) return;
+
+    const totalLy = Math.max(0.0001, missionState.targetDistanceLy);
+    const totalKm = totalLy * LIGHT_YEAR_KM;
+    const totalMiles = totalLy * LIGHT_YEAR_MILES;
+    const dtSimSeconds = fsState.timeScale;
+    const lyPerYear = Math.max(0.1, missionState.warpFactor);
+    const secondsPerYear = 365.25 * 24 * 3600;
+    const deltaLy = (lyPerYear * dtSimSeconds) / secondsPerYear;
+
+    const nextCoveredLy = Math.min(totalLy, fsState.distanceCoveredLy + deltaLy);
+    const nextProgressPct = Math.min(100, Number(((nextCoveredLy / totalLy) * 100).toFixed(4)));
+    const phaseInfo = resolveFlightPhase(nextProgressPct);
+
+    fsState.elapsedFlightSeconds += dtSimSeconds;
+    fsState.distanceCoveredLy = nextCoveredLy;
+    fsState.distanceCoveredKm = nextCoveredLy * LIGHT_YEAR_KM;
+    fsState.distanceCoveredMiles = nextCoveredLy * LIGHT_YEAR_MILES;
+    fsState.distanceRemainingKm = Math.max(0, totalKm - fsState.distanceCoveredKm);
+    fsState.distanceRemainingMiles = Math.max(0, totalMiles - fsState.distanceCoveredMiles);
+    fsState.progressPct = nextProgressPct;
+    fsState.currentPhaseCode = phaseInfo.code;
+    fsState.currentPhaseLabel = phaseInfo.label;
+    fsState.updatedAt = new Date().toISOString();
+
+    if (nextProgressPct >= 100 && fsState.active) {
+      fsState.active = false;
+      pushAlert(
+        'info',
+        'Flight Clock',
+        `Arrival Orbit Reached: ${missionState.targetSystem}`,
+        `Completed ${totalLy.toLocaleString()} ly (${formatAstronomicalDistance(totalKm, 'km')} · ${formatAstronomicalDistance(totalMiles, 'mi')}) at ${missionState.warpFactor.toFixed(1)}c.`,
+        true,
+      );
+    }
+
+    persistState();
+    broadcastWs({ type: 'FLIGHT_TICK', flightState: fsState });
+  }, 1000);
+  flightTickInterval.unref();
+
+  // Refresh live NOAA SWPC space weather every 15 minutes
+  const spaceWeatherInterval = setInterval(() => {
+    void refreshAndStoreSpaceWeather().catch(() => {});
+  }, 15 * 60_000);
+  spaceWeatherInterval.unref();
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`AETHER-WARP server listening on http://0.0.0.0:${PORT}`);
@@ -2040,6 +3284,9 @@ async function startServer() {
       .catch(() => {
         // Keep null grounding if upstream scientific feeds are temporarily offline
       });
+    void refreshAndStoreSpaceWeather().catch(() => {
+      // Honest UNAVAILABLE status when upstream NOAA feed unreachable
+    });
   });
 }
 

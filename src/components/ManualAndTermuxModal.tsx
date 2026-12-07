@@ -70,17 +70,21 @@ async function poll() {
     const res = await fetch(\`\${BASE}/api/mission/status\`);
     const data = await res.json();
     const s = data?.state;
+    const tel = s?.telemetry ?? data?.telemetry;
     if (!s) return;
+    const speedInfo = tel
+      ? \`\${s.warpFactor}c (\${(tel.apparentSpeedKph / 1e9).toFixed(2)}B km/h · \${(tel.apparentSpeedMph / 1e9).toFixed(2)}B mph)\`
+      : \`\${s.warpFactor}c\`;
     if (lastCycles >= 0 && s.totalCyclesCompleted > lastCycles) {
       notifyAndroid(
         \`AETHER-WARP Cycle #\${s.totalCyclesCompleted}\`,
-        \`\${s.targetSystem} @ \${s.warpFactor}c · Progress \${s.progress.toFixed(1)}% · Spend $\${s.dailySpendUsd.toFixed(2)}\`
+        \`\${s.targetSystem} @ \${speedInfo} · Progress \${s.progress.toFixed(1)}% · Spend $\${s.dailySpendUsd.toFixed(2)}\`
       );
     }
     const ms = [25, 50, 75, 100].find((m) => s.progress >= m && m > lastMilestone);
     if (ms) {
       lastMilestone = ms;
-      notifyAndroid(\`Milestone \${ms}% Reached\`, s.phase);
+      notifyAndroid(\`Milestone \${ms}% Reached\`, \`\${s.phase} · \${speedInfo}\`);
     }
     lastCycles = s.totalCyclesCompleted;
   } catch (err) {
@@ -137,20 +141,21 @@ node ~/aether-hook.mjs`;
     const md = `# AETHER-WARP Operations & Engineering Manual
 
 ## 1. Quickstart Workflow
-1. **Configure API Key (Settings -> Secrets):** Set \`OPENAI_API_KEY\` in your environment secrets to unlock real-time 7-agent cycles, intelligent prompt routing, Live Stack Probe, and Dossier AI Audits. Optional multi-provider keys (\`OPENROUTER_API_KEY\`, \`GROQ_API_KEY\`, \`ANTHROPIC_API_KEY\`, \`DEEPSEEK_API_KEY\`, \`MISTRAL_API_KEY\`, \`GEMINI_API_KEY\`, \`OLLAMA_URL\`) enable 24/7 failover.
+1. **Configure API Key (Settings -> Secrets):** Set \`OPENAI_API_KEY\` in your environment secrets to unlock real-time 13-agent cycles, intelligent prompt routing, Live Stack Probe, and Dossier AI Audits. Optional multi-provider keys (\`XAI_API_KEY\`, \`COHERE_API_KEY\`, \`TOGETHER_API_KEY\`, \`OPENROUTER_API_KEY\`, \`GROQ_API_KEY\`, \`ANTHROPIC_API_KEY\`, \`DEEPSEEK_API_KEY\`, \`MISTRAL_API_KEY\`, \`GEMINI_API_KEY\`, \`OLLAMA_URL\`) enable 24/7 failover alongside key-free diagnostic channels.
 2. **Select Target Star or Query NASA TAP:** Use the Target Star selector or click **Query NASA TAP** to search live confirmed exoplanets at Caltech IPAC and lock custom targets directly into the solver.
-3. **Tune Warp Velocity & Spacecraft Sizing:** Adjust \`1.0c – 50.0c\` warp velocity and open **Spacecraft Power & Mass Lab** to configure crew complement, ISRU seed-ship payload mass, and BNNT/HfC forward shielding thickness.
-4. **Run Autonomous 7-Agent Cycles:** Click **Run Cycle** or keep **24/7 Autopilot** armed. Every cycle runs all 7 specialist AI roles (Director, Propulsion Physicist, Red-Team Critic, Naval CAD, Exo-Suit BioMed, Astrophysics Nav, Colony Robotics) and updates all 4 subsystem dossiers.
+3. **Tune Warp Velocity & Optimize for 100% Sim Integrity:** Adjust \`1.0c – 50.0c\` warp velocity or click **Auto-Optimize for 100% Sim Integrity** to balance cruise speed and BNNT/HfC forward shielding thickness, then inspect **Spacecraft Power & Mass Lab**.
+4. **Run Autonomous 13-Agent Cycles & Manage Upcoming Timeline:** Click **Run Cycle** or keep **24/7 Autopilot** armed. Use the **Upcoming Autonomous Cycle Timeline** inside **Hybrid Models** to pause/resume specific future cycle slots without disabling 24/7 automation.
 5. **Audit, Export & Advertise:** Export logs as CSV, export/import full JSON blueprints, print executive PDF outcome reports, or open **NASA & SpaceX Link** (\`/?view=showcase\`) for public briefings.
 
 ## 2. Physics & Spacecraft Engineering Equations
+- **IAU Distance & Speed Conversions:** \`1 ly = 9.4607e12 km = 5.8786e12 miles\` · \`1c = 1.0793e9 km/h = 6.7062e8 mph\`.
 - **Apparent Superluminal Transit:** \`T_years = distance_ly / warp_factor\`.
 - **Exotic / Soliton Fuel Mass Equivalent:** Quadratic scaling with bubble wall velocity (\`v^2\`) and distance factor.
 - **Internal Bubble Hawking Temp:** Unruh/horizon thermal load scaling nonlinearly above \`20c\`, driving waste-heat rejection limits.
-- **Deceleration Gamma-Burst Safety Offset:** Target-system arrival standoff distance (\`+AU\`) to prevent bow-shock blueshifted gamma/particle irradiation on planetary targets.
+- **Deceleration Gamma-Burst Safety Offset:** Target-system arrival standoff distance (\`+AU / km / miles\`) to prevent bow-shock blueshifted gamma/particle irradiation on planetary targets.
 - **Stefan-Boltzmann Two-Sided Radiator Sizing:** \`A = Q_waste / (2 * epsilon * sigma * T^4)\` evaluated at \`T = 1150 K\`, emissivity \`epsilon = 0.90\`.
 - **Orbital Heavy-Lift Assembly Budget:** Computes dry + fuel launch tonnage divided into \`150 t\` orbital heavy-lift flights.
-- **Sim Integrity vs Real-World TRL Feasibility:** Separates simulation numerical margin (\`0-100%\`) from honest real-world TRL feasibility (\`4.2% - 18.4%\`).
+- **Sim Integrity vs Real-World TRL Feasibility:** Separates simulation numerical margin (\`0-100%\`) from honest real-world TRL feasibility (\`0.4% - 14.5%\`).
 
 ## 3. Do We Need Termux? (Android CLI & Notification Setup)
 **Short answer: No — AETHER-WARP runs 100% autonomously on the cloud server 24/7 without Termux.**
@@ -205,7 +210,7 @@ ${termuxTriggerCmd}
                 AETHER-WARP Engineering Manual &amp; Termux Guide
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Complete system documentation, physics formulas, 7-agent architecture, and optional Android Termux companion setup
+                Complete system documentation, physics formulas, 13-agent architecture, and optional Android Termux companion setup
               </p>
             </div>
           </div>
@@ -235,7 +240,7 @@ ${termuxTriggerCmd}
           {[
             { id: 'quickstart', label: 'Quickstart & Workflow', icon: Rocket },
             { id: 'physics', label: 'Physics & Power Equations', icon: Gauge },
-            { id: 'agents', label: '7-Agent Hybrid AI & Secrets', icon: Cpu },
+            { id: 'agents', label: '13-Agent Hybrid AI & Secrets', icon: Cpu },
             { id: 'termux', label: 'Termux Android Setup', icon: Smartphone },
           ].map((item) => {
             const Icon = item.icon;
@@ -267,19 +272,19 @@ ${termuxTriggerCmd}
                 {[
                   {
                     step: '01 · Connect OpenAI Key',
-                    desc: 'Open AI Studio Settings -> Secrets and add OPENAI_API_KEY. Optional backup keys (OpenRouter, Groq, Anthropic, DeepSeek, Mistral, Gemini, Ollama) keep 24/7 cycles running via automatic failover.',
+                    desc: 'Open AI Studio Settings -> Secrets and add OPENAI_API_KEY. Optional backup keys (xAI, Cohere, Together AI, OpenRouter, Groq, Anthropic, DeepSeek, Mistral, Gemini, Ollama) keep 24/7 cycles running via automatic failover.',
                   },
                   {
                     step: '02 · Lock Real Exoplanet Targets',
                     desc: 'Pick a catalog star or click Query NASA TAP to search live confirmed exoplanets at Caltech IPAC and lock any custom target directly into the metric solver.',
                   },
                   {
-                    step: '03 · Size Spacecraft Power & Mass',
-                    desc: 'Click Spacecraft Power & Mass Lab to adjust crew count (0-24), ISRU payload tonnage, and BNNT/HfC forward shield thickness, or open the Multi-Star Trade Matrix tab.',
+                    step: '03 · Size & Optimize Envelope',
+                    desc: 'Use Auto-Optimize for 100% Sim Integrity or open Spacecraft Power & Mass Lab to adjust crew count (0-24), ISRU payload tonnage, and BNNT/HfC shielding thickness.',
                   },
                   {
-                    step: '04 · Run 24/7 Autonomous Cycles',
-                    desc: 'Click Run Cycle or leave 24/7 ON armed. All 7 specialist agents execute per cycle, refine every engineering dossier, log exact token spend, and check daily budget limits.',
+                    step: '04 · Run 13-Agent Cycles & Pause Slots',
+                    desc: 'Click Run Cycle or leave 24/7 ON armed. All 13 specialist agents execute sequentially with Fleet Safety approval, and you can pause specific upcoming cycle slots inside Hybrid Models.',
                   },
                   {
                     step: '05 · Audit, Export & Backup',
@@ -349,6 +354,17 @@ ${termuxTriggerCmd}
                       Accounts for dual 28T REBCO toroids, BNNT/HfC forward shield mass, crew centrifuge ECLSS, ISRU payload, and inverse-square 1550 nm PPM bandwidth.
                     </p>
                   </div>
+                  <div className="p-3 rounded-lg bg-[#060913] border border-slate-800 space-y-1 md:col-span-2">
+                    <div className="text-cyan-300 font-semibold">
+                      IAU Metric &amp; Imperial Conversions (km, miles, km/h, mph)
+                    </div>
+                    <div className="text-slate-200">
+                      1 ly = 9.4607×10¹² km = 5.8786×10¹² mi · 1c = 1.0793×10⁹ km/h = 6.7062×10⁸ mph
+                    </div>
+                    <p className="font-sans text-slate-400">
+                      Custom star waypoints accept light-years, kilometers, or miles and compute exact deceleration gamma-burst standoff and 5-phase flight profiles in both metric and US customary units.
+                    </p>
+                  </div>
                 </div>
               </div>
               <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-1.5">
@@ -367,20 +383,26 @@ ${termuxTriggerCmd}
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2.5">
                 <h3 className="text-sm font-display font-semibold text-slate-100">
-                  7-Agent Hybrid AI Fleet &amp; Smart Routing
+                  13-Agent Hybrid AI Fleet (26 Models &amp; Circuit Resilience)
                 </h3>
                 <p>
-                  Every autonomous cycle executes all 7 roles using real API requests metered against your USD/NZD daily spend circuit breaker:
+                  Every autonomous cycle executes all 13 specialist roles sequentially with per-agent working memory, tool context, circuit-breaker failover, and Fleet Safety JSON gating:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                   {[
-                    ['Director', 'gpt-4o-mini', 'Orchestrates campaign phases & verifies milestone coherence'],
+                    ['Mission Planner', 'gpt-4.1-mini', 'Opens each cycle & decomposes R&D task sequence'],
+                    ['Director', 'gpt-4o-mini', 'Orchestrates campaign phases & milestone coherence'],
                     ['Propulsion Physicist', 'gpt-4o', 'Audits Lentz soliton geometry & 28T REBCO coil margins'],
                     ['Red-Team Critic', 'o3-mini', 'Stress-tests deceleration gamma bursts & failure modes'],
                     ['Naval CAD', 'gpt-4.1-mini', 'Refines 142m titanium-carbon spine & shield mass budget'],
                     ['Exo-Suit BioMed', 'gpt-4o-mini', 'Verifies 29.6 kPa MCP elastomer & BNNT radiation liner'],
                     ['Astrophysics Nav', 'gpt-4o', 'Grounds navigation & 1550 nm comms on NASA TAP targets'],
                     ['Colony Robotics', 'gpt-4o-mini', 'Validates Von Neumann seed-ship ISRU fabrication specs'],
+                    ['Quantum Metrologist', 'gpt-4.1-mini', 'Calibrates optical atomic clocks & metric interferometry'],
+                    ['Materials Scientist', 'gpt-4.1-mini', 'Tunes HfC / BNNT / REBCO thermal protection margins'],
+                    ['Flight Ops Surgeon', 'gpt-4o-mini', 'Prescribes GCR radiation & centrifuge countermeasures'],
+                    ['Interstellar Diplomat', 'gpt-4o-mini', 'Designs passive beacon & COSPAR planetary protection'],
+                    ['Fleet Safety Officer', 'o3-mini', 'Final evaluator returning approved/risk JSON verdict'],
                   ].map(([role, model, purpose]) => (
                     <div
                       key={role}
@@ -401,11 +423,11 @@ ${termuxTriggerCmd}
                   Server-Side Secrets Checklist (Settings &rarr; Secrets)
                 </h4>
                 <p className="font-mono text-[11px] text-slate-400">
-                  Required for AI Agents: <span className="text-slate-100">OPENAI_API_KEY</span>
+                  Required for Cloud AI: <span className="text-slate-100">OPENAI_API_KEY</span>
                   <br />
-                  Optional Failover Models: <span className="text-slate-100">OPENROUTER_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, MISTRAL_API_KEY, GEMINI_API_KEY, OLLAMA_URL</span>
+                  Optional Failover Models: <span className="text-slate-100">XAI_API_KEY, COHERE_API_KEY, TOGETHER_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, MISTRAL_API_KEY, GEMINI_API_KEY, OLLAMA_URL</span>
                   <br />
-                  Optional External Webhooks / Sync: <span className="text-slate-100">TERMUX_WEBHOOK_URL, NOTION_TOKEN, NOTION_DATABASE_ID, OUTREACH_WEBHOOK_URL</span>
+                  Optional External Webhooks / Sync: <span className="text-slate-100">TERMUX_WEBHOOK_URL, NOTION_TOKEN, NOTION_DATABASE_ID, PAYPAL_WEBHOOK_SECRET</span>
                 </p>
               </div>
             </div>

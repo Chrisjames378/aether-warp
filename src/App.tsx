@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  Bell,
   BookOpen,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   Clock,
+  CloudSun,
   Cpu,
   Download,
   ExternalLink,
@@ -13,6 +17,7 @@ import {
   Gauge,
   Globe,
   Layers,
+  Pause,
   Pencil,
   Play,
   Plug,
@@ -28,6 +33,9 @@ import {
   Sliders,
   Sparkles,
   Terminal,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -35,14 +43,20 @@ import {
   AGENT_ROLES,
   AgentLogEntry,
   AgentRole,
+  AlertEvent,
   AutoRouteResult,
+  FaultScenarioId,
   HybridModelDescriptor,
   HybridModelId,
   HybridStrategy,
+  LiveFlightState,
   MissionDossier,
+  MultiLegRoutePlan,
   OutreachDispatchRecord,
+  ScheduledCycleSlot,
   ScienceGroundingRecord,
   SpacecraftEngineeringConfig,
+  SpaceWeatherSnapshot,
   STAR_SYSTEMS,
   StarSystem,
   SubscriptionRecord,
@@ -53,7 +67,11 @@ import {
 import {
   computeClientTelemetry,
   computeSpacecraftEngineering,
+  computeTrajectoryProfile,
+  FAULT_SCENARIO_CATALOG,
+  formatAstronomicalDistance,
   formatTransitDuration,
+  formatWarpVelocityUnit,
 } from './utils/warpPhysics';
 import { CameraPreset, StarshipViewport } from './components/StarshipViewport';
 import { HybridModelsPanel } from './components/HybridModelsPanel';
@@ -69,6 +87,7 @@ import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
 
 const AGENT_COLORS: Record<string, string> = {
+  'Mission Planner': 'text-teal-300',
   Director: 'text-cyan-400',
   'Propulsion Physicist': 'text-sky-400',
   'Red-Team Critic': 'text-rose-400',
@@ -76,9 +95,15 @@ const AGENT_COLORS: Record<string, string> = {
   'Exo-Suit BioMed': 'text-emerald-400',
   'Astrophysics Nav': 'text-cyan-300',
   'Colony Robotics': 'text-orange-400',
+  'Quantum Metrologist': 'text-indigo-300',
+  'Materials Scientist': 'text-yellow-300',
+  'Flight Ops Surgeon': 'text-lime-300',
+  'Interstellar Diplomat': 'text-pink-300',
+  'Fleet Safety Officer': 'text-emerald-300',
 };
 
 const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
+  'Mission Planner': 'openai-gpt-4.1-mini',
   Director: 'openai-gpt-4o-mini',
   'Propulsion Physicist': 'openai-gpt-4o',
   'Red-Team Critic': 'openai-o3-mini',
@@ -86,6 +111,11 @@ const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
   'Exo-Suit BioMed': 'openai-gpt-4o-mini',
   'Astrophysics Nav': 'openai-gpt-4o',
   'Colony Robotics': 'openai-gpt-4o-mini',
+  'Quantum Metrologist': 'openai-gpt-4.1-mini',
+  'Materials Scientist': 'openai-gpt-4.1-mini',
+  'Flight Ops Surgeon': 'openai-gpt-4o-mini',
+  'Interstellar Diplomat': 'openai-gpt-4o-mini',
+  'Fleet Safety Officer': 'openai-o3-mini',
 };
 
 export default function App() {
@@ -98,6 +128,7 @@ export default function App() {
   const [spentUsd, setSpentUsd] = useState(0);
   const [budgetUsd, setBudgetUsd] = useState(5.0);
   const [cycleActive, setCycleActive] = useState(false);
+  const [activeCycleStage, setActiveCycleStage] = useState<AgentRole | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('full');
   const [routingStrategy, setRoutingStrategy] =
     useState<HybridStrategy>('balanced');
@@ -132,10 +163,37 @@ export default function App() {
   const [cycleIntervalSeconds, setCycleIntervalSeconds] = useState(120);
   const [nextCycleAt, setNextCycleAt] = useState<string | null>(null);
   const [totalCyclesCompleted, setTotalCyclesCompleted] = useState(0);
+  const [upcomingCycles, setUpcomingCycles] = useState<ScheduledCycleSlot[]>([]);
+  const [optimizingEnvelope, setOptimizingEnvelope] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [scienceGrounding, setScienceGrounding] =
     useState<ScienceGroundingRecord | null>(null);
   const [refreshingScience, setRefreshingScience] = useState(false);
+  const [spaceWeather, setSpaceWeather] = useState<SpaceWeatherSnapshot | null>(null);
+  const [refreshingWeather, setRefreshingWeather] = useState(false);
+  const [flightState, setFlightState] = useState<LiveFlightState>({
+    active: false,
+    timeScale: 1,
+    elapsedFlightSeconds: 0,
+    distanceCoveredLy: 0,
+    distanceCoveredKm: 0,
+    distanceCoveredMiles: 0,
+    distanceRemainingKm: 40_113_497_203_742,
+    distanceRemainingMiles: 24_925_371_582_300,
+    progressPct: 0,
+    currentPhaseCode: 'DEP-01',
+    currentPhaseLabel: 'LEO Departure & Bubble Arming',
+    activeFault: 'NONE',
+    faultTitle: null,
+    updatedAt: new Date().toISOString(),
+  });
+  const [flightBusy, setFlightBusy] = useState(false);
+  const [faultBusy, setFaultBusy] = useState(false);
+  const [alerts, setAlerts] = useState<AlertEvent[]>([]);
+  const [routePlan, setRoutePlan] = useState<MultiLegRoutePlan | null>(null);
+  const [isAlertsOpen, setIsAlertsOpen] = useState(false);
+  const [audioChimesEnabled, setAudioChimesEnabled] = useState(false);
+  const [browserPushEnabled, setBrowserPushEnabled] = useState(false);
   const [outreachDispatches, setOutreachDispatches] = useState<
     OutreachDispatchRecord[]
   >([]);
@@ -170,6 +228,13 @@ export default function App() {
   >('quickstart');
   const [feedSearch, setFeedSearch] = useState('');
   const [feedRoleFilter, setFeedRoleFilter] = useState<'ALL' | AgentRole>('ALL');
+  const [autoScrollLogs, setAutoScrollLogs] = useState(true);
+  const [unitDisplay, setUnitDisplay] = useState<'both' | 'km' | 'mi'>('both');
+  const [showCustomStarForm, setShowCustomStarForm] = useState(false);
+  const [customStarName, setCustomStarName] = useState('');
+  const [customStarDist, setCustomStarDist] = useState('');
+  const [customStarUnit, setCustomStarUnit] = useState<'ly' | 'km' | 'mi'>('mi');
+  const [savingCustomStar, setSavingCustomStar] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resettingMission, setResettingMission] = useState(false);
   const [editingDossierKey, setEditingDossierKey] = useState<keyof MissionDossier | null>(null);
@@ -189,6 +254,44 @@ export default function App() {
   } | null>(null);
 
   const logScrollRef = useRef<HTMLDivElement>(null);
+  const audioChimesRef = useRef(audioChimesEnabled);
+  const browserPushRef = useRef(browserPushEnabled);
+
+  useEffect(() => {
+    audioChimesRef.current = audioChimesEnabled;
+  }, [audioChimesEnabled]);
+
+  useEffect(() => {
+    browserPushRef.current = browserPushEnabled;
+  }, [browserPushEnabled]);
+
+  const playTelemetryChime = (tone: 'info' | 'alert' = 'info') => {
+    if (!audioChimesRef.current || typeof window === 'undefined') return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tone === 'alert' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(tone === 'alert' ? 587 : 880, ctx.currentTime);
+      if (tone === 'alert') {
+        osc.frequency.setValueAtTime(440, ctx.currentTime + 0.12);
+      }
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.29);
+      osc.onended = () => void ctx.close();
+    } catch {
+      // Non-blocking if audio autoplay blocked
+    }
+  };
 
   const showToast = (
     title: string,
@@ -222,6 +325,9 @@ export default function App() {
     if (typeof s.dailySpendUsd === 'number') setSpentUsd(s.dailySpendUsd);
     if (typeof s.budgetUsd === 'number') setBudgetUsd(s.budgetUsd);
     if (typeof s.cycleActive === 'boolean') setCycleActive(s.cycleActive);
+    if ('activeCycleStage' in s) {
+      setActiveCycleStage((s.activeCycleStage as AgentRole | null) ?? null);
+    }
     if (typeof s.autopilot24x7 === 'boolean') setAutopilot24x7(s.autopilot24x7);
     if (typeof s.cycleIntervalSeconds === 'number') {
       setCycleIntervalSeconds(s.cycleIntervalSeconds);
@@ -231,6 +337,15 @@ export default function App() {
     }
     if (typeof s.totalCyclesCompleted === 'number') {
       setTotalCyclesCompleted(s.totalCyclesCompleted);
+    }
+    if (Array.isArray(s.upcomingCycles)) {
+      setUpcomingCycles(s.upcomingCycles as ScheduledCycleSlot[]);
+    }
+    if (s.spacecraftConfig && typeof s.spacecraftConfig === 'object') {
+      setSpacecraftConfig((prev) => ({
+        ...prev,
+        ...(s.spacecraftConfig as Partial<SpacecraftEngineeringConfig>),
+      }));
     }
     if (typeof s.routingStrategy === 'string') {
       setRoutingStrategy(s.routingStrategy as HybridStrategy);
@@ -243,6 +358,18 @@ export default function App() {
     }
     if ('scienceGrounding' in s) {
       setScienceGrounding((s.scienceGrounding as ScienceGroundingRecord) ?? null);
+    }
+    if ('spaceWeather' in s) {
+      setSpaceWeather((s.spaceWeather as SpaceWeatherSnapshot) ?? null);
+    }
+    if (s.flightState && typeof s.flightState === 'object') {
+      setFlightState(s.flightState as LiveFlightState);
+    }
+    if (Array.isArray(s.alerts)) {
+      setAlerts(s.alerts as AlertEvent[]);
+    }
+    if ('routePlan' in s) {
+      setRoutePlan((s.routePlan as MultiLegRoutePlan) ?? null);
     }
     if (s.activeSubscriptions && typeof s.activeSubscriptions === 'object') {
       setActiveSubscriptions(
@@ -326,6 +453,9 @@ export default function App() {
             if (typeof payload.totalCyclesCompleted === 'number') {
               setTotalCyclesCompleted(payload.totalCyclesCompleted);
             }
+            if (Array.isArray(payload.upcomingCycles)) {
+              setUpcomingCycles(payload.upcomingCycles as ScheduledCycleSlot[]);
+            }
           } else if (payload.type === 'INIT' && Array.isArray(payload.logs)) {
             setAgentLogs(payload.logs);
           } else if (payload.type === 'AGENT_LOG' && payload.log) {
@@ -333,6 +463,42 @@ export default function App() {
               if (prev.some((item) => item.id === payload.log.id)) return prev;
               return [...prev.slice(-60), payload.log];
             });
+            if (payload.log.agent === 'Fleet Safety Officer') {
+              playTelemetryChime('info');
+            }
+          } else if (payload.type === 'FLIGHT_TICK' && payload.flightState) {
+            setFlightState(payload.flightState as LiveFlightState);
+          } else if (payload.type === 'ALERT_EVENT' && payload.alert) {
+            const incoming = payload.alert as AlertEvent;
+            setAlerts((prev) => {
+              if (prev.some((a) => a.id === incoming.id)) return prev;
+              return [incoming, ...prev.slice(0, 49)];
+            });
+            playTelemetryChime(
+              incoming.severity === 'critical' || incoming.severity === 'warning'
+                ? 'alert'
+                : 'info',
+            );
+            if (
+              browserPushRef.current &&
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted'
+            ) {
+              try {
+                new Notification(`AETHER-WARP · ${incoming.title}`, {
+                  body: incoming.detail,
+                });
+              } catch {
+                // Ignore Notification constructor errors
+              }
+            }
+            if (incoming.severity === 'critical' || incoming.severity === 'warning') {
+              showToast(
+                incoming.title,
+                incoming.detail,
+                incoming.severity === 'critical' ? 'rose' : 'amber',
+              );
+            }
           }
         } catch {
           // Ignore malformed ws message
@@ -355,10 +521,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (logScrollRef.current && rightTab === 'feed') {
+    if (autoScrollLogs && logScrollRef.current && rightTab === 'feed') {
       logScrollRef.current.scrollTop = logScrollRef.current.scrollHeight;
     }
-  }, [agentLogs, rightTab]);
+  }, [agentLogs, rightTab, autoScrollLogs]);
 
   const allStars = useMemo(() => [...STAR_SYSTEMS, ...customStars], [customStars]);
 
@@ -368,8 +534,13 @@ export default function App() {
   );
 
   const telemetry = useMemo(
-    () => computeClientTelemetry(warpSpeed, currentStar.distanceLy),
-    [warpSpeed, currentStar.distanceLy],
+    () =>
+      computeClientTelemetry(
+        warpSpeed,
+        currentStar.distanceLy,
+        spacecraftConfig.shieldThicknessCm,
+      ),
+    [warpSpeed, currentStar.distanceLy, spacecraftConfig.shieldThicknessCm],
   );
 
   const spacecraftMetrics = useMemo(
@@ -385,6 +556,16 @@ export default function App() {
   const transitLabel = useMemo(
     () => formatTransitDuration(currentStar.distanceLy, warpSpeed),
     [currentStar.distanceLy, warpSpeed],
+  );
+
+  const trajectoryWaypoints = useMemo(
+    () =>
+      computeTrajectoryProfile(
+        warpSpeed,
+        currentStar.distanceLy,
+        spacecraftConfig.shieldThicknessCm,
+      ),
+    [warpSpeed, currentStar.distanceLy, spacecraftConfig.shieldThicknessCm],
   );
 
   const filteredAgentLogs = useMemo(() => {
@@ -406,6 +587,7 @@ export default function App() {
     nextWarp: number,
     nextStarId: string,
     overrideStars?: StarSystem[],
+    overrideConfig?: SpacecraftEngineeringConfig,
   ) => {
     const pool = overrideStars ?? allStars;
     const star = pool.find((s) => s.id === nextStarId) || currentStar;
@@ -418,6 +600,7 @@ export default function App() {
           targetSystem: star.shortName,
           targetDistanceLy: star.distanceLy,
           isRunning: true,
+          spacecraftConfig: overrideConfig ?? spacecraftConfig,
         }),
       });
       if (res.ok) {
@@ -430,6 +613,107 @@ export default function App() {
       }
     } catch {
       // Optimistic local state continues seamlessly
+    }
+  };
+
+  const handleToggleCyclePause = async (cycleNumber: number, paused: boolean) => {
+    try {
+      const res = await fetch('/api/mission/cycle-schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycleNumber, paused }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Schedule update failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      showToast(
+        paused ? `Cycle #${cycleNumber} Paused` : `Cycle #${cycleNumber} Armed`,
+        paused
+          ? 'This future slot will be skipped without turning off 24/7 autopilot.'
+          : 'Cycle slot re-armed on autonomous schedule.',
+        paused ? 'amber' : 'emerald',
+      );
+    } catch (err) {
+      showToast(
+        'Schedule Error',
+        err instanceof Error ? err.message : 'Unable to update cycle timeline.',
+        'rose',
+      );
+    }
+  };
+
+  const handleAddCustomStar = async () => {
+    const name = customStarName.trim();
+    const val = Number(customStarDist);
+    if (!name || !Number.isFinite(val) || val <= 0 || savingCustomStar) return;
+    setSavingCustomStar(true);
+    try {
+      const res = await fetch('/api/mission/add-custom-star', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          distanceValue: val,
+          unit: customStarUnit,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to save waypoint (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      if (data.star?.id) setSelectedStarId(data.star.id);
+      setCustomStarName('');
+      setCustomStarDist('');
+      setShowCustomStarForm(false);
+      showToast(
+        'Custom Waypoint Locked',
+        `${data.star?.name || name} active in 3D telemetry solver.`,
+        'emerald',
+      );
+    } catch (err) {
+      showToast(
+        'Waypoint Error',
+        err instanceof Error ? err.message : 'Unable to lock custom distance.',
+        'rose',
+      );
+    } finally {
+      setSavingCustomStar(false);
+    }
+  };
+
+  const handleOptimizeEnvelope = async () => {
+    if (optimizingEnvelope) return;
+    setOptimizingEnvelope(true);
+    try {
+      const res = await fetch('/api/mission/optimize', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Optimization failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      const opt = data.optimization as
+        | {
+            optimalWarpFactor: number;
+            optimalShieldThicknessCm: number;
+            projectedSimConfidencePct: number;
+          }
+        | undefined;
+      showToast(
+        `Envelope Tuned: ${opt?.projectedSimConfidencePct ?? 100}% Sim Integrity`,
+        `Locked ${opt?.optimalWarpFactor.toFixed(1) ?? warpSpeed.toFixed(1)}c + ${opt?.optimalShieldThicknessCm ?? spacecraftConfig.shieldThicknessCm} cm HfC/BNNT shield.`,
+        'emerald',
+      );
+    } catch (err) {
+      showToast(
+        'Optimizer Error',
+        err instanceof Error ? err.message : 'Unable to optimize warp envelope.',
+        'rose',
+      );
+    } finally {
+      setOptimizingEnvelope(false);
     }
   };
 
@@ -645,6 +929,234 @@ export default function App() {
       );
     } finally {
       setRefreshingScience(false);
+    }
+  };
+
+  const handleRefreshSpaceWeather = async () => {
+    if (refreshingWeather) return;
+    setRefreshingWeather(true);
+    try {
+      const res = await fetch('/api/space-weather/refresh', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Space weather sync failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      const wx = (data.spaceWeather as SpaceWeatherSnapshot | undefined) ?? null;
+      if (wx) setSpaceWeather(wx);
+      showToast(
+        wx?.sourceStatus === 'LIVE'
+          ? 'NOAA SWPC Space Weather Synced'
+          : 'NOAA SWPC Feed Unavailable',
+        wx?.sourceStatus === 'LIVE'
+          ? `Solar Wind ${wx.solarWindKmS ?? '—'} km/s · Kp ${wx.kpIndex ?? '—'} (${wx.geomagneticScale})`
+          : wx?.error || 'Live NOAA feed unreachable right now.',
+        wx?.sourceStatus === 'LIVE' ? 'emerald' : 'amber',
+      );
+    } catch (err) {
+      showToast(
+        'Space Weather Error',
+        err instanceof Error ? err.message : 'Unable to reach NOAA SWPC proxy.',
+        'rose',
+      );
+    } finally {
+      setRefreshingWeather(false);
+    }
+  };
+
+  const handleTestOutboundWebhook = async () => {
+    try {
+      const res = await fetch('/api/webhook/outbound', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `AETHER-WARP Telemetry Ping (${currentStar.shortName})`,
+          message: `Warp ${warpSpeed.toFixed(1)}c · Progress ${missionProgress.toFixed(1)}% · Sim ${telemetry.viability.simConfidencePct}%`,
+          severity: 'info',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Outbound webhook failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      showToast(
+        'Multi-Channel Broadcast Complete',
+        data.message || 'Dispatched to configured webhooks.',
+        data.deliveredCount > 0 ? 'emerald' : 'amber',
+      );
+    } catch (err) {
+      showToast(
+        'Outbound Webhook Error',
+        err instanceof Error ? err.message : 'Configure DISCORD/SLACK/TERMUX webhook URLs.',
+        'amber',
+      );
+    }
+  };
+
+  const handleFlightControl = async (
+    action: 'start' | 'pause' | 'reset',
+    timeScale?: 1 | 60 | 3600 | 86400,
+  ) => {
+    if (flightBusy) return;
+    setFlightBusy(true);
+    try {
+      const res = await fetch('/api/flight/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, timeScale }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Flight control failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      if (data.flightState) setFlightState(data.flightState as LiveFlightState);
+    } catch (err) {
+      showToast(
+        'Flight Clock Error',
+        err instanceof Error ? err.message : 'Unable to update flight clock.',
+        'rose',
+      );
+    } finally {
+      setFlightBusy(false);
+    }
+  };
+
+  const handleInjectFault = async (faultId: FaultScenarioId) => {
+    if (faultBusy) return;
+    setFaultBusy(true);
+    try {
+      const res = await fetch('/api/flight/fault', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ faultId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Fault injection failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      showToast(
+        faultId === 'NONE' ? 'Fault Drill Cleared' : `Fault Drill Triggered: ${faultId}`,
+        faultId === 'NONE'
+          ? 'Bow-shock restored to nominal emerald/amber containment.'
+          : 'Red-Team Critic & Safety Officer triage logged in Agent Feed.',
+        faultId === 'NONE' ? 'emerald' : 'rose',
+      );
+    } catch (err) {
+      showToast(
+        'Fault Drill Error',
+        err instanceof Error ? err.message : 'Unable to run fault injection.',
+        'rose',
+      );
+    } finally {
+      setFaultBusy(false);
+    }
+  };
+
+  const handleAckAlert = async (id?: string) => {
+    try {
+      const res = await fetch('/api/alerts/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data.state) applySnapshot(data.state);
+        else if (Array.isArray(data.alerts)) setAlerts(data.alerts as AlertEvent[]);
+      }
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  const handleClearAlerts = async () => {
+    try {
+      const res = await fetch('/api/alerts/clear', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data.state) applySnapshot(data.state);
+        setAlerts([]);
+      }
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  const handleSaveRoutePlan = async (starIds: string[]) => {
+    try {
+      const res = await fetch('/api/mission/route-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ starIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Route save failed (${res.status})`);
+      }
+      if (data.state) applySnapshot(data.state);
+      if (data.routePlan) setRoutePlan(data.routePlan as MultiLegRoutePlan);
+      showToast(
+        'Multi-Leg Route Locked',
+        `${starIds.length} waypoints committed to mission computer.`,
+        'emerald',
+      );
+    } catch (err) {
+      showToast(
+        'Route Error',
+        err instanceof Error ? err.message : 'Unable to save multi-leg route.',
+        'rose',
+      );
+    }
+  };
+
+  const handleApplyWarpAndShield = (nextWarp: number, nextShieldCm: number) => {
+    const nextConfig: SpacecraftEngineeringConfig = {
+      ...spacecraftConfig,
+      shieldThicknessCm: nextShieldCm,
+    };
+    setWarpSpeed(nextWarp);
+    setSpacecraftConfig(nextConfig);
+    void syncParametersToServer(nextWarp, selectedStarId, undefined, nextConfig);
+    showToast(
+      'Heatmap Cell Applied',
+      `Locked ${nextWarp}c + ${nextShieldCm} cm HfC shield thickness.`,
+      'cyan',
+    );
+  };
+
+  const handleToggleBrowserPush = async () => {
+    if (browserPushEnabled) {
+      setBrowserPushEnabled(false);
+      return;
+    }
+    if (typeof Notification === 'undefined') {
+      showToast(
+        'Browser Notifications Unsupported',
+        'Desktop Notification API is unavailable in this browser.',
+        'amber',
+      );
+      return;
+    }
+    const permission =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+    if (permission === 'granted') {
+      setBrowserPushEnabled(true);
+      showToast(
+        'Desktop Alert Notifications Armed',
+        'Critical fault drills & shield advisories will trigger OS notifications.',
+        'emerald',
+      );
+    } else {
+      showToast(
+        'Permission Denied',
+        'Enable notifications in browser settings to receive live alert banners.',
+        'amber',
+      );
     }
   };
 
@@ -947,6 +1459,11 @@ export default function App() {
       ? `${window.location.origin}/?view=showcase`
       : '/?view=showcase';
 
+  const unackedCount = alerts.filter((a) => !a.acknowledged).length;
+  const hasCriticalUnacked = alerts.some(
+    (a) => !a.acknowledged && a.severity === 'critical',
+  );
+
   if (viewMode === 'showcase') {
     return (
       <>
@@ -1011,6 +1528,9 @@ export default function App() {
           telemetry={telemetry}
           dossier={dossier}
           scienceGrounding={scienceGrounding}
+          spaceWeather={spaceWeather}
+          flightState={flightState}
+          routePlan={routePlan}
           spentUsd={spentUsd}
           budgetUsd={budgetUsd}
           routingStrategy={routingStrategy}
@@ -1177,6 +1697,34 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setIsAlertsOpen(true)}
+              className={`px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                hasCriticalUnacked
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-500/50'
+                  : 'bg-[#0c1220] hover:bg-slate-800 text-slate-100 border-slate-700'
+              }`}
+            >
+              <Bell
+                className={`w-3.5 h-3.5 ${
+                  hasCriticalUnacked ? 'text-rose-400' : 'text-amber-400'
+                }`}
+              />
+              <span>Alerts</span>
+              {unackedCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums ${
+                    hasCriticalUnacked
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-amber-400 text-slate-950'
+                  }`}
+                >
+                  {unackedCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsModalOpen(true)}
               className="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
@@ -1192,16 +1740,35 @@ export default function App() {
         {/* Left Parameter & Physics Column */}
         <section className="lg:col-span-4 xl:col-span-3 flex flex-col gap-4">
           <div className="rounded-xl bg-[#0b1120] border border-slate-800 p-4 flex flex-col gap-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-cyan-400" />
                 <h2 className="text-sm font-display font-semibold text-slate-100">
                   Warp Physics &amp; Target
                 </h2>
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
-                Metric Solver
-              </span>
+              <div className="flex items-center gap-0.5 bg-[#060913] p-0.5 rounded-md border border-slate-800 text-[10px] font-mono">
+                {(
+                  [
+                    { id: 'both', label: 'Both' },
+                    { id: 'km', label: 'km/h' },
+                    { id: 'mi', label: 'mph' },
+                  ] as const
+                ).map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => setUnitDisplay(u.id)}
+                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                      unitDisplay === u.id
+                        ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {u.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -1252,14 +1819,23 @@ export default function App() {
                 <label className="text-xs text-slate-400">
                   Target Star System
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setIsScienceBrowserOpen(true)}
-                  className="text-[11px] font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1"
-                >
-                  <Search className="w-3 h-3" />
-                  <span>Query NASA TAP</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomStarForm((v) => !v)}
+                    className="text-[11px] font-mono text-amber-300 hover:text-amber-200"
+                  >
+                    {showCustomStarForm ? 'Close' : '+ Custom'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsScienceBrowserOpen(true)}
+                    className="text-[11px] font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1"
+                  >
+                    <Search className="w-3 h-3" />
+                    <span>NASA TAP</span>
+                  </button>
+                </div>
               </div>
               <select
                 value={selectedStarId}
@@ -1276,23 +1852,105 @@ export default function App() {
                   </option>
                 ))}
               </select>
+
+              {showCustomStarForm && (
+                <div className="p-2.5 rounded-lg bg-[#060913] border border-slate-700 space-y-2">
+                  <input
+                    type="text"
+                    value={customStarName}
+                    onChange={(e) => setCustomStarName(e.target.value)}
+                    placeholder="Waypoint name (e.g. Barnard's Star b)"
+                    className="w-full rounded bg-[#0b1120] border border-slate-700 px-2.5 py-1.5 text-[11px] font-mono text-slate-100 focus:outline-none focus:border-cyan-400"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="any"
+                      value={customStarDist}
+                      onChange={(e) => setCustomStarDist(e.target.value)}
+                      placeholder="Distance"
+                      className="flex-1 min-w-0 rounded bg-[#0b1120] border border-slate-700 px-2.5 py-1.5 text-[11px] font-mono text-slate-100 focus:outline-none focus:border-cyan-400 tabular-nums"
+                    />
+                    <select
+                      value={customStarUnit}
+                      onChange={(e) =>
+                        setCustomStarUnit(e.target.value as 'ly' | 'km' | 'mi')
+                      }
+                      className="rounded bg-[#0b1120] border border-slate-700 px-2 py-1.5 text-[11px] font-mono text-cyan-300"
+                    >
+                      <option value="mi">miles</option>
+                      <option value="km">km</option>
+                      <option value="ly">ly</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={savingCustomStar}
+                      onClick={() => void handleAddCustomStar()}
+                      className="px-2.5 py-1.5 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-[11px] disabled:opacity-50"
+                    >
+                      Lock
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-0.5">
-                <span>{currentStar.spectralClass}</span>
-                <span className="text-emerald-400">
+                <span className="truncate pr-2">{currentStar.spectralClass}</span>
+                <span className="text-emerald-400 shrink-0">
                   {currentStar.habitabilityIndex}
                 </span>
+              </div>
+              <div className="text-[11px] font-mono text-slate-300 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-slate-400">
+                  {currentStar.distanceLy < 1
+                    ? currentStar.distanceLy.toFixed(4)
+                    : currentStar.distanceLy.toLocaleString()}{' '}
+                  ly
+                </span>
+                {(unitDisplay === 'both' || unitDisplay === 'km') && (
+                  <span
+                    title={`${Math.round(telemetry.distanceKm).toLocaleString()} kilometers`}
+                    className="text-cyan-300"
+                  >
+                    · {formatAstronomicalDistance(telemetry.distanceKm, 'km')}
+                  </span>
+                )}
+                {(unitDisplay === 'both' || unitDisplay === 'mi') && (
+                  <span
+                    title={`${Math.round(telemetry.distanceMiles).toLocaleString()} miles`}
+                    className="text-amber-300"
+                  >
+                    · {formatAstronomicalDistance(telemetry.distanceMiles, 'mi')}
+                  </span>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 pt-1">
-              <div className="p-3 rounded-lg bg-[#060913] border border-slate-800 flex items-center justify-between">
-                <div>
+              <div className="p-3 rounded-lg bg-[#060913] border border-slate-800 flex items-start justify-between gap-2">
+                <div className="min-w-0">
                   <p className="text-[11px] text-slate-400">Apparent Speed</p>
                   <p className="text-sm font-mono font-bold text-cyan-300 mt-0.5 tabular-nums">
                     {warpSpeed.toFixed(1)}c
                   </p>
+                  <div className="text-[10px] font-mono text-slate-300 mt-0.5 tabular-nums space-y-0.5">
+                    {(unitDisplay === 'both' || unitDisplay === 'km') && (
+                      <div title={`${Math.round(telemetry.apparentSpeedKph).toLocaleString()} km/h`}>
+                        {formatWarpVelocityUnit(telemetry.apparentSpeedKph, 'kph')}
+                      </div>
+                    )}
+                    {(unitDisplay === 'both' || unitDisplay === 'mi') && (
+                      <div
+                        title={`${Math.round(telemetry.apparentSpeedMph).toLocaleString()} mph`}
+                        className="text-amber-300"
+                      >
+                        {formatWarpVelocityUnit(telemetry.apparentSpeedMph, 'mph')}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <Zap className="w-4 h-4 text-cyan-400/70" />
+                <Zap className="w-4 h-4 text-cyan-400/70 shrink-0 mt-0.5" />
               </div>
 
               <button
@@ -1329,13 +1987,17 @@ export default function App() {
               <div className="p-3 rounded-lg bg-[#060913] border border-slate-800 flex items-center justify-between">
                 <div>
                   <p className="text-[11px] text-slate-400">
-                    Internal Bubble Hawking Temp
+                    Internal Bubble Hawking &amp; ISM
                   </p>
                   <p className="text-sm font-mono font-bold text-sky-300 mt-0.5 tabular-nums">
                     {telemetry.hawkingBubbleTempK.toFixed(1)} K
                   </p>
+                  <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                    ISM {telemetry.ismProtonEnergyKev.toFixed(1)} keV ·{' '}
+                    {(telemetry.bowShockFluxWm2 / 1000).toFixed(1)} kW/m²
+                  </p>
                 </div>
-                <Activity className="w-4 h-4 text-sky-400/70" />
+                <Activity className="w-4 h-4 text-sky-400/70 shrink-0" />
               </div>
 
               <div className="p-3 rounded-lg bg-[#060913] border border-slate-800 flex items-center justify-between sm:col-span-2 lg:col-span-1">
@@ -1346,8 +2008,12 @@ export default function App() {
                   <p className="text-sm font-mono font-bold text-rose-300 mt-0.5 tabular-nums">
                     +{telemetry.gammaBurstOffsetAu.toFixed(1)} AU
                   </p>
+                  <p className="text-[10px] font-mono text-slate-400 tabular-nums">
+                    {formatAstronomicalDistance(telemetry.gammaBurstOffsetKm, 'km')} ·{' '}
+                    {formatAstronomicalDistance(telemetry.gammaBurstOffsetMiles, 'mi')}
+                  </p>
                 </div>
-                <Radio className="w-4 h-4 text-rose-400/70" />
+                <Radio className="w-4 h-4 text-rose-400/70 shrink-0" />
               </div>
 
               {/* Will It Actually Work? Feasibility Card */}
@@ -1416,9 +2082,62 @@ export default function App() {
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
+                  <span>HfC / BNNT Shield Thickness</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...spacecraftConfig,
+                          shieldThicknessCm: Math.max(4, spacecraftConfig.shieldThicknessCm - 2),
+                        };
+                        setSpacecraftConfig(next);
+                        void syncParametersToServer(warpSpeed, selectedStarId, undefined, next);
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-[#0b1120] border border-slate-700 hover:border-cyan-400 text-slate-300"
+                    >
+                      -
+                    </button>
+                    <span className="text-emerald-300 font-semibold w-12 text-center">
+                      {spacecraftConfig.shieldThicknessCm} cm
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...spacecraftConfig,
+                          shieldThicknessCm: Math.min(40, spacecraftConfig.shieldThicknessCm + 2),
+                        };
+                        setSpacecraftConfig(next);
+                        void syncParametersToServer(warpSpeed, selectedStarId, undefined, next);
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-[#0b1120] border border-slate-700 hover:border-cyan-400 text-slate-300"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
                 <p className="text-[11px] text-slate-400 leading-snug">
                   {telemetry.viability.bottleneckNote}
                 </p>
+
+                <button
+                  type="button"
+                  disabled={optimizingEnvelope}
+                  onClick={() => void handleOptimizeEnvelope()}
+                  className="w-full py-1.5 px-2.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-mono text-emerald-300 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>
+                    {optimizingEnvelope
+                      ? 'Optimizing Envelope...'
+                      : telemetry.viability.simConfidencePct === 100
+                        ? '100% Sim Integrity Locked'
+                        : 'Auto-Optimize for 100% Sim Integrity'}
+                  </span>
+                </button>
               </div>
 
               <button
@@ -1476,13 +2195,13 @@ export default function App() {
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Sync Notion dossiers, fire Termux webhooks, or open the public pitch page for NASA &amp; SpaceX.
+              Sync Notion dossiers, fire Termux/Discord/Slack webhooks, or open the public pitch page for NASA &amp; SpaceX.
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => void handleTestWebhook(50)}
-                className="py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                className="py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Test Hook</span>
@@ -1490,12 +2209,85 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsIntegrationsOpen(true)}
-                className="py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                className="py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >
                 <Plug className="w-3.5 h-3.5 text-cyan-400" />
                 <span>All Links</span>
               </button>
             </div>
+          </div>
+
+          {/* Live NOAA SWPC Space Weather Feed */}
+          <div className="rounded-xl bg-[#0b1120] border border-slate-800 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CloudSun className="w-4 h-4 text-amber-400 shrink-0" />
+                <h3 className="text-sm font-display font-semibold text-slate-100">
+                  Live NOAA Space Weather
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={refreshingWeather}
+                onClick={() => void handleRefreshSpaceWeather()}
+                className="px-2 py-1 rounded bg-[#060913] hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-cyan-300 flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${refreshingWeather ? 'animate-spin' : ''}`}
+                />
+                <span>{refreshingWeather ? 'Syncing' : 'Refresh'}</span>
+              </button>
+            </div>
+
+            {spaceWeather?.sourceStatus === 'LIVE' ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-[#060913] border border-slate-800">
+                    <div className="text-[10px] text-slate-500">Solar Wind</div>
+                    <div className="text-cyan-300 font-semibold">
+                      {spaceWeather.solarWindKmS ?? '—'} km/s
+                    </div>
+                    <div className="text-[9px] text-slate-400">
+                      {spaceWeather.solarWindKph !== null
+                        ? `${Math.round(spaceWeather.solarWindKph).toLocaleString()} km/h`
+                        : '—'}
+                    </div>
+                    <div className="text-[9px] text-amber-300">
+                      {spaceWeather.solarWindMph !== null
+                        ? `${Math.round(spaceWeather.solarWindMph).toLocaleString()} mph`
+                        : '—'}
+                    </div>
+                  </div>
+
+                  <div className="p-2 rounded-lg bg-[#060913] border border-slate-800">
+                    <div className="text-[10px] text-slate-500">Geomagnetic &amp; Proton</div>
+                    <div className="text-emerald-300 font-semibold">
+                      Kp {spaceWeather.kpIndex ?? '—'} ({spaceWeather.geomagneticScale})
+                    </div>
+                    <div className="text-[9px] text-slate-400">
+                      {spaceWeather.plasmaDensityPcm3 ?? '—'} p/cm³ plasma
+                    </div>
+                    <div className="text-[9px] text-sky-300">
+                      GOES {spaceWeather.protonFluxPfu ?? '—'} pfu
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {spaceWeather.shieldAdvisory}
+                </p>
+              </div>
+            ) : (
+              <div className="p-2.5 rounded-lg bg-[#060913] border border-amber-500/35 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-amber-300 font-semibold">NOAA SWPC UNAVAILABLE</span>
+                  <span className="text-slate-500">No synthetic fallback</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {spaceWeather?.error ||
+                    'Awaiting live telemetry from services.swpc.noaa.gov.'}
+                </p>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1518,12 +2310,205 @@ export default function App() {
                 warpSpeed={warpSpeed}
                 cameraPreset={cameraPreset}
                 onSelectPreset={setCameraPreset}
+                shieldThicknessCm={spacecraftConfig.shieldThicknessCm}
+                simConfidencePct={telemetry.viability.simConfidencePct}
+                hawkingBubbleTempK={telemetry.hawkingBubbleTempK}
+                distanceKm={telemetry.distanceKm}
+                distanceMiles={telemetry.distanceMiles}
+                speedKph={telemetry.apparentSpeedKph}
+                speedMph={telemetry.apparentSpeedMph}
+                bowShockFluxWm2={telemetry.bowShockFluxWm2}
+                activeFault={flightState.activeFault}
+                faultTitle={flightState.faultTitle}
+                flightState={flightState}
               />
             </div>
             <MetricProfileChart
               profile={telemetry.radialProfile}
               warpSpeed={warpSpeed}
             />
+            {/* 5-Phase Interstellar Flight Profile Computer + Live 1 Hz Flight Clock & Fault Deck */}
+            <div
+              className={`p-3 rounded-lg bg-[#060913] border space-y-2.5 ${
+                flightState.activeFault !== 'NONE'
+                  ? 'border-rose-500/50'
+                  : 'border-slate-800'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-200">
+                  Flight Profile &amp; 1 Hz Telemetry Clock ({currentStar.shortName})
+                </span>
+                <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  {formatAstronomicalDistance(telemetry.distanceKm, 'km')} ·{' '}
+                  {formatAstronomicalDistance(telemetry.distanceMiles, 'mi')} ·{' '}
+                  {spacecraftMetrics.magneticStandoffTesla}T Standoff
+                </span>
+              </div>
+
+              {/* Live 1 Hz Flight Controls */}
+              <div className="p-2.5 rounded-lg bg-[#0b1120] border border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={flightBusy}
+                      onClick={() =>
+                        void handleFlightControl(flightState.active ? 'pause' : 'start')
+                      }
+                      className={`px-2.5 py-1 rounded text-[11px] font-mono font-semibold border flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                        flightState.active
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                      }`}
+                    >
+                      {flightState.active ? (
+                        <>
+                          <Pause className="w-3 h-3" />
+                          <span>Pause Flight</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3" />
+                          <span>Start Flight</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={flightBusy}
+                      onClick={() => void handleFlightControl('reset')}
+                      className="px-2 py-1 rounded bg-[#060913] hover:bg-slate-800 border border-slate-700 text-[11px] font-mono text-slate-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset</span>
+                    </button>
+
+                    <div className="flex items-center gap-0.5 bg-[#060913] p-0.5 rounded border border-slate-800 text-[10px] font-mono">
+                      {(
+                        [
+                          { scale: 1, label: '1x' },
+                          { scale: 60, label: '1m/s' },
+                          { scale: 3600, label: '1h/s' },
+                          { scale: 86400, label: '1d/s' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.scale}
+                          type="button"
+                          disabled={flightBusy}
+                          onClick={() =>
+                            void handleFlightControl(
+                              flightState.active ? 'start' : 'pause',
+                              opt.scale,
+                            )
+                          }
+                          className={`px-1.5 py-0.5 rounded whitespace-nowrap transition-colors ${
+                            flightState.timeScale === opt.scale
+                              ? 'bg-cyan-500/20 text-cyan-300 font-semibold'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <span className="text-[10px] font-mono text-cyan-300 tabular-nums">
+                    Phase {flightState.currentPhaseCode} · Sim {flightState.elapsedFlightSeconds.toLocaleString()}s
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] font-mono tabular-nums">
+                  <div className="px-2 py-1 rounded bg-[#060913] border border-slate-800/80 text-emerald-300">
+                    Covered: {formatAstronomicalDistance(flightState.distanceCoveredKm, 'km')} ·{' '}
+                    {formatAstronomicalDistance(flightState.distanceCoveredMiles, 'mi')}
+                  </div>
+                  <div className="px-2 py-1 rounded bg-[#060913] border border-slate-800/80 text-slate-300">
+                    Remaining: {formatAstronomicalDistance(flightState.distanceRemainingKm, 'km')} ·{' '}
+                    {formatAstronomicalDistance(flightState.distanceRemainingMiles, 'mi')}
+                  </div>
+                </div>
+
+                {/* Fault Injection Emergency Drill Strip */}
+                <div className="pt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 text-amber-400" />
+                    <span>Fault Drill:</span>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {Object.values(FAULT_SCENARIO_CATALOG).map((fault) => {
+                      const active = flightState.activeFault === fault.id;
+                      const shortLabel =
+                        fault.id === 'REBCO_QUENCH'
+                          ? 'REBCO Quench'
+                          : fault.id === 'ISM_DUST_SPIKE'
+                            ? 'ISM Dust'
+                            : fault.id === 'PB11_THERMAL_SURGE'
+                              ? 'p-B11 Surge'
+                              : 'Bow Collapse';
+                      return (
+                        <button
+                          key={fault.id}
+                          type="button"
+                          disabled={faultBusy}
+                          title={fault.summary}
+                          onClick={() =>
+                            void handleInjectFault(active ? 'NONE' : fault.id)
+                          }
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono border whitespace-nowrap shrink-0 transition-colors ${
+                            active
+                              ? 'bg-rose-500/25 text-rose-200 border-rose-500/50 font-semibold'
+                              : 'bg-[#060913] hover:bg-slate-800 text-slate-400 hover:text-amber-300 border-slate-800'
+                          }`}
+                        >
+                          {shortLabel}
+                        </button>
+                      );
+                    })}
+                    {flightState.activeFault !== 'NONE' && (
+                      <button
+                        type="button"
+                        disabled={faultBusy}
+                        onClick={() => void handleInjectFault('NONE')}
+                        className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 whitespace-nowrap shrink-0"
+                      >
+                        Clear Fault
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                {trajectoryWaypoints.map((wp) => (
+                  <div
+                    key={wp.phaseCode}
+                    className={`p-2 rounded bg-[#0b1120] border text-[10px] font-mono tabular-nums space-y-0.5 ${
+                      flightState.currentPhaseCode === wp.phaseCode
+                        ? 'border-cyan-400/60'
+                        : 'border-slate-800/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-cyan-400 font-semibold">{wp.phaseCode}</span>
+                      <span className="text-slate-400">{wp.progressPct}%</span>
+                    </div>
+                    <div className="text-slate-200 truncate" title={wp.label}>
+                      {wp.velocityC}c
+                    </div>
+                    <div className="text-slate-400 truncate">
+                      {formatWarpVelocityUnit(wp.velocityKph, 'kph')}
+                    </div>
+                    <div className="text-amber-300 truncate">
+                      {formatWarpVelocityUnit(wp.velocityMph, 'mph')}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1592,13 +2577,26 @@ export default function App() {
                     }
                     className="px-2 py-1.5 rounded-lg bg-[#060913] border border-slate-800 text-[11px] font-mono text-slate-300 focus:outline-none focus:border-cyan-400"
                   >
-                    <option value="ALL">All 7 Agents</option>
+                    <option value="ALL">All 13 Agents</option>
                     {AGENT_ROLES.map((role) => (
                       <option key={role} value={role}>
                         {role}
                       </option>
                     ))}
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoScrollLogs((prev) => !prev)}
+                    title="Toggle feed auto-scroll"
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-mono transition-colors ${
+                      autoScrollLogs
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#060913] text-slate-400 border-slate-800 hover:text-slate-200'
+                    }`}
+                  >
+                    {autoScrollLogs ? 'Live Scroll' : 'Pinned'}
+                  </button>
 
                   <button
                     type="button"
@@ -1651,7 +2649,7 @@ export default function App() {
                         No real-time AI cycle entries recorded yet.
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Click <span className="text-cyan-300">Run Cycle</span> above or await the 24/7 autonomous scheduler to stream live OpenAI agent verification logs.
+                        Click <span className="text-cyan-300">Run Cycle</span> above or task an individual specialist in <span className="text-emerald-300">Hybrid Models &rarr; 13 Agents</span>.
                       </p>
                     </div>
                   ) : filteredAgentLogs.length === 0 ? (
@@ -1679,8 +2677,19 @@ export default function App() {
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                          <span
-                            className={`font-semibold ${
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (AGENT_ROLES.includes(log.agent as AgentRole)) {
+                                setFeedRoleFilter(
+                                  feedRoleFilter === log.agent
+                                    ? 'ALL'
+                                    : (log.agent as AgentRole),
+                                );
+                              }
+                            }}
+                            title="Filter feed to this specialist role"
+                            className={`font-semibold hover:underline text-left ${
                               AGENT_COLORS[log.agent] || 'text-cyan-400'
                             }`}
                           >
@@ -1691,8 +2700,9 @@ export default function App() {
                                 · {log.modelId}
                               </span>
                             ) : null}
-                          </span>
+                          </button>
                           <span className="text-slate-500 tabular-nums">
+                            {log.latencyMs ? `${log.latencyMs}ms · ` : ''}
                             {log.tokens} tok · ${Number(log.costUsd || 0).toFixed(4)} ·{' '}
                             {log.timestamp}
                           </span>
@@ -1716,8 +2726,22 @@ export default function App() {
                 initialRoutingHistory={routingHistory}
                 readinessReport={readinessReport}
                 probingStack={probingStack}
+                autopilot24x7={autopilot24x7}
+                cycleActive={cycleActive}
+                activeCycleStage={activeCycleStage}
+                upcomingCycles={upcomingCycles}
+                nowMs={nowMs}
+                onToggleCyclePause={handleToggleCyclePause}
                 onRunLiveProbe={handleRunLiveProbe}
                 onUpdateRouting={handleUpdateRouting}
+                onAgentDispatched={(res) => {
+                  if (res.log) {
+                    setAgentLogs((prev) => {
+                      if (prev.some((item) => item.id === res.log!.id)) return prev;
+                      return [...prev.slice(-60), res.log!];
+                    });
+                  }
+                }}
                 onToast={showToast}
               />
             )}
@@ -1953,6 +2977,8 @@ export default function App() {
           outreachDispatches={outreachDispatches}
           onSyncNotion={handleSyncNotion}
           onTestWebhook={handleTestWebhook}
+          onTestOutboundWebhook={handleTestOutboundWebhook}
+          onRefreshSpaceWeather={handleRefreshSpaceWeather}
           onRefreshScience={handleRefreshScience}
           onRunLiveProbe={handleRunLiveProbe}
           onOpenShowcase={() => switchViewMode('showcase')}
@@ -1971,7 +2997,12 @@ export default function App() {
           currentStar={currentStar}
           allStars={allStars}
           config={spacecraftConfig}
-          onChangeConfig={setSpacecraftConfig}
+          spaceWeather={spaceWeather}
+          routePlan={routePlan}
+          onChangeConfig={(next) => {
+            setSpacecraftConfig(next);
+            void syncParametersToServer(warpSpeed, selectedStarId, undefined, next);
+          }}
           onSelectStar={(starId) => {
             setSelectedStarId(starId);
             syncParametersToServer(warpSpeed, starId);
@@ -1980,6 +3011,9 @@ export default function App() {
               showToast('Target Star Locked', target.name, 'emerald');
             }
           }}
+          onApplyWarpAndShield={handleApplyWarpAndShield}
+          onSaveRoutePlan={handleSaveRoutePlan}
+          onOptimizeEnvelope={handleOptimizeEnvelope}
         />
         <ScienceBrowserModal
           isOpen={isScienceBrowserOpen}
@@ -2004,6 +3038,145 @@ export default function App() {
           initialTab={manualInitialTab}
           onToast={showToast}
         />
+
+        {/* Real-Time Alert Center Modal */}
+        {isAlertsOpen && (
+          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl rounded-2xl bg-[#0b1120] border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+              <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-[#070b17]">
+                <div className="flex items-center gap-2.5">
+                  <Bell className="w-4 h-4 text-amber-400" />
+                  <h2 className="text-sm font-display font-bold text-slate-100">
+                    Real-Time Telemetry Alert Center
+                  </h2>
+                  <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                    ({unackedCount} unread / {alerts.length} total)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAlertsOpen(false)}
+                  className="text-slate-400 hover:text-slate-200 p-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-5 py-3 border-b border-slate-800 bg-[#060913] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAudioChimesEnabled((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                      audioChimesEnabled
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#0b1120] text-slate-400 border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    {audioChimesEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {audioChimesEnabled ? 'Audio Chimes: ON' : 'Audio Chimes: Muted'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleBrowserPush()}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                      browserPushEnabled
+                        ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+                        : 'bg-[#0b1120] text-slate-400 border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>
+                      {browserPushEnabled ? 'Desktop Push: ON' : 'Desktop Push: OFF'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={unackedCount === 0}
+                    onClick={() => void handleAckAlert()}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0b1120] hover:bg-slate-800 border border-slate-700 text-[11px] font-mono text-emerald-300 flex items-center gap-1 disabled:opacity-40 whitespace-nowrap shrink-0"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Ack All</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={alerts.length === 0}
+                    onClick={() => void handleClearAlerts()}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0b1120] hover:bg-slate-800 border border-slate-700 text-[11px] font-mono text-rose-300 flex items-center gap-1 disabled:opacity-40 whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {alerts.length === 0 ? (
+                  <div className="p-8 text-center rounded-xl bg-[#060913] border border-slate-800 text-xs font-mono text-slate-400">
+                    No active alerts. Trigger a fault drill, run an autonomous safety evaluation, or broadcast telemetry webhooks to see live alert events here.
+                  </div>
+                ) : (
+                  alerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className={`p-3 rounded-xl border space-y-1.5 ${
+                        alert.severity === 'critical'
+                          ? 'bg-rose-950/25 border-rose-500/45'
+                          : alert.severity === 'warning'
+                            ? 'bg-amber-950/20 border-amber-500/40'
+                            : 'bg-[#060913] border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span
+                          className={`font-semibold ${
+                            alert.severity === 'critical'
+                              ? 'text-rose-300'
+                              : alert.severity === 'warning'
+                                ? 'text-amber-300'
+                                : 'text-cyan-300'
+                          }`}
+                        >
+                          {alert.severity.toUpperCase()} · {alert.source} · {alert.title}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-slate-500 tabular-nums">
+                            {new Date(alert.timestamp).toLocaleTimeString()}
+                          </span>
+                          {!alert.acknowledged ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleAckAlert(alert.id)}
+                              className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px]"
+                            >
+                              Ack
+                            </button>
+                          ) : (
+                            <span className="text-emerald-400 text-[10px]">✓ Ack</span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed">
+                        {alert.detail}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <MissionReportPrintModal
@@ -2017,6 +3190,9 @@ export default function App() {
         telemetry={telemetry}
         dossier={dossier}
         scienceGrounding={scienceGrounding}
+        spaceWeather={spaceWeather}
+        flightState={flightState}
+        routePlan={routePlan}
         spentUsd={spentUsd}
         budgetUsd={budgetUsd}
         routingStrategy={routingStrategy}

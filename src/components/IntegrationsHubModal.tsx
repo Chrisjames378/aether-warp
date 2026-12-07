@@ -22,6 +22,8 @@ interface IntegrationsHubModalProps {
   outreachDispatches: OutreachDispatchRecord[];
   onSyncNotion: () => Promise<void>;
   onTestWebhook: (milestone: number) => Promise<void>;
+  onTestOutboundWebhook?: () => Promise<void>;
+  onRefreshSpaceWeather?: () => Promise<void>;
   onRefreshScience: () => Promise<void>;
   onRunLiveProbe: () => Promise<void>;
   onOpenShowcase: () => void;
@@ -42,6 +44,8 @@ export function IntegrationsHubModal({
   outreachDispatches,
   onSyncNotion,
   onTestWebhook,
+  onTestOutboundWebhook,
+  onRefreshSpaceWeather,
   onRefreshScience,
   onRunLiveProbe,
   onOpenShowcase,
@@ -265,6 +269,22 @@ export function IntegrationsHubModal({
                     </button>
                   )}
 
+                  {item.id === 'noaa_space_weather' && onRefreshSpaceWeather && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void runAction('space_weather', onRefreshSpaceWeather)}
+                      className="w-full py-2 px-3 rounded-lg bg-[#060913] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-sky-400 ${
+                          busyAction === 'space_weather' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Sync Live NOAA Solar Wind &amp; Kp</span>
+                    </button>
+                  )}
+
                   {item.id === 'termux_webhook' && (
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
@@ -290,6 +310,17 @@ export function IntegrationsHubModal({
                           <span>Send Milestone Alert</span>
                         </button>
                       </div>
+                      {onTestOutboundWebhook && (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => void runAction('outbound', onTestOutboundWebhook)}
+                          className="w-full py-1.5 px-3 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/35 text-[11px] font-mono text-cyan-300 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Broadcast Discord / Slack / Termux Test</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

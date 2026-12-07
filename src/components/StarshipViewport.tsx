@@ -2,14 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Eye, EyeOff, Layers, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Flame,
+  Grid,
+  Layers,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
+import { FaultScenarioId, LiveFlightState } from '../shared/warpTypes';
+import { formatAstronomicalDistance, formatWarpVelocityUnit } from '../utils/warpPhysics';
 
-export type CameraPreset = 'full' | 'rings' | 'gravity';
+export type CameraPreset = 'full' | 'rings' | 'gravity' | 'bow';
 
 interface StarshipViewportProps {
   warpSpeed: number;
   cameraPreset: CameraPreset;
   onSelectPreset: (preset: CameraPreset) => void;
+  shieldThicknessCm?: number;
+  simConfidencePct?: number;
+  hawkingBubbleTempK?: number;
+  distanceKm?: number;
+  distanceMiles?: number;
+  speedKph?: number;
+  speedMph?: number;
+  bowShockFluxWm2?: number;
+  activeFault?: FaultScenarioId;
+  faultTitle?: string | null;
+  flightState?: LiveFlightState;
 }
 
 const _camTargetPos = new THREE.Vector3(11.5, 5.2, 13.5);
@@ -34,15 +58,32 @@ export function StarshipViewport({
   warpSpeed,
   cameraPreset,
   onSelectPreset,
+  shieldThicknessCm = 12,
+  simConfidencePct = 85,
+  hawkingBubbleTempK = 20.6,
+  distanceKm = 0,
+  distanceMiles = 0,
+  speedKph = 0,
+  speedMph = 0,
+  bowShockFluxWm2 = 0,
+  activeFault = 'NONE',
+  faultTitle = null,
+  flightState,
 }: StarshipViewportProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const warpSpeedRef = useRef(warpSpeed);
+  const shieldThicknessRef = useRef(shieldThicknessCm);
+  const activeFaultRef = useRef<FaultScenarioId>(activeFault);
   const transitionActiveRef = useRef(true);
   const showBubbleRef = useRef(true);
+  const showBowFluxRef = useRef(true);
   const autoRotateRef = useRef(false);
+  const wireframeRef = useRef(false);
   const [hudExpanded, setHudExpanded] = useState(true);
   const [showBubble, setShowBubble] = useState(true);
+  const [showBowFlux, setShowBowFlux] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
+  const [wireframeMode, setWireframeMode] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,12 +91,28 @@ export function StarshipViewport({
   }, [warpSpeed]);
 
   useEffect(() => {
+    shieldThicknessRef.current = shieldThicknessCm;
+  }, [shieldThicknessCm]);
+
+  useEffect(() => {
+    activeFaultRef.current = activeFault;
+  }, [activeFault]);
+
+  useEffect(() => {
     showBubbleRef.current = showBubble;
   }, [showBubble]);
 
   useEffect(() => {
+    showBowFluxRef.current = showBowFlux;
+  }, [showBowFlux]);
+
+  useEffect(() => {
     autoRotateRef.current = autoRotate;
   }, [autoRotate]);
+
+  useEffect(() => {
+    wireframeRef.current = wireframeMode;
+  }, [wireframeMode]);
 
   useEffect(() => {
     transitionActiveRef.current = true;
@@ -65,6 +122,9 @@ export function StarshipViewport({
     } else if (cameraPreset === 'rings') {
       _camTargetPos.set(6.4, 2.5, 7.4);
       _lookTargetPos.set(0, 0, -0.6);
+    } else if (cameraPreset === 'bow') {
+      _camTargetPos.set(4.8, 2.1, 9.6);
+      _lookTargetPos.set(0, 0, 5.4);
     } else {
       _camTargetPos.set(4.5, 1.9, 4.9);
       _lookTargetPos.set(0, 0, 0.4);
@@ -193,6 +253,22 @@ export function StarshipViewport({
     const tipMesh = new THREE.Mesh(tipGeo, tipMat);
     tipMesh.position.z = 7.4;
     shipGroup.add(tipMesh);
+
+    // 2b. Magnetic Plasma Bow-Shock Deflector Corona (ahead of HfC shield cone)
+    const bowShockGeo = trackGeo(new THREE.ConeGeometry(2.15, 3.1, 32, 1, true));
+    bowShockGeo.rotateX(Math.PI / 2);
+    const bowShockMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+      }),
+    );
+    const bowShockMesh = new THREE.Mesh(bowShockGeo, bowShockMat);
+    bowShockMesh.position.z = 7.05;
+    shipGroup.add(bowShockMesh);
 
     // 3. Aft Magnetic Nozzle & Fusion Core Plume
     const bellGeo = trackGeo(
@@ -437,6 +513,28 @@ export function StarshipViewport({
       rimLightCyan.intensity = 2.5 + normalizedWarp * 6.5;
       rimLightAmber.intensity = 2.0 + normalizedWarp * 5.0;
 
+      // Dynamic HfC forward parabolic deflector thickness, plasma bow-shock corona & wireframe toggle
+      const shieldScale = 0.88 + Math.min(40, Math.max(4, shieldThicknessRef.current)) / 95;
+      noseMesh.scale.set(shieldScale, shieldScale, 1 + (shieldScale - 1) * 0.6);
+      bowShockMesh.visible = showBowFluxRef.current;
+      bowShockMesh.scale.set(
+        shieldScale * (0.95 + normalizedWarp * 0.35),
+        shieldScale * (0.95 + normalizedWarp * 0.35),
+        1 + normalizedWarp * 0.3,
+      );
+      bowShockMesh.rotation.z = -elapsed * (0.8 + normalizedWarp * 2.2);
+      const isFaulted = activeFaultRef.current !== 'NONE';
+      bowShockMat.color.setHex(isFaulted ? 0xf43f5e : 0xf59e0b);
+      bowShockMat.opacity = isFaulted
+        ? 0.24 + Math.abs(Math.sin(elapsed * 12)) * 0.28
+        : 0.1 + normalizedWarp * 0.32 + Math.sin(elapsed * 6) * 0.03;
+      const wire = wireframeRef.current;
+      if (hullMaterial.wireframe !== wire) {
+        hullMaterial.wireframe = wire;
+        darkArmorMaterial.wireframe = wire;
+        habRingMat.wireframe = wire;
+      }
+
       bubbleMat.opacity = 0.09 + normalizedWarp * 0.22 + Math.sin(elapsed * 4) * 0.02;
       warpBubble.visible = showBubbleRef.current;
       const squeeze = 1.0 - normalizedWarp * 0.14;
@@ -555,12 +653,62 @@ export function StarshipViewport({
 
       {/* Top-Left Minimal Spec Readout (solid dark backing, no backdrop-blur over WebGL) */}
       <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="px-3 py-1.5 rounded-lg bg-[#060913]/90 border border-slate-800 text-xs font-mono text-slate-300">
-          <span className="text-cyan-400 font-semibold">Soliton CAD</span>
-          <span className="mx-2 text-slate-600">·</span>
-          <span>142m Hull</span>
-          <span className="mx-2 text-slate-600">·</span>
-          <span>1.00g Hab Ring</span>
+        <div className="px-3 py-1.5 rounded-lg bg-[#060913]/90 border border-slate-800 text-xs font-mono text-slate-300 tabular-nums space-y-0.5">
+          <div>
+            <span className="text-cyan-400 font-semibold">Soliton CAD</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span>142m Hull</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span>{shieldThicknessCm} cm HfC</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span className={simConfidencePct === 100 ? 'text-emerald-400 font-semibold' : 'text-amber-300'}>
+              Sim {simConfidencePct}%
+            </span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span>{hawkingBubbleTempK.toFixed(1)} K</span>
+          </div>
+          {(speedKph > 0 || distanceKm > 0) && (
+            <div className="text-[10px] text-slate-400">
+              <span>{formatWarpVelocityUnit(speedKph, 'kph')}</span>
+              <span className="mx-1.5 text-slate-600">/</span>
+              <span>{formatWarpVelocityUnit(speedMph, 'mph')}</span>
+              {distanceKm > 0 && (
+                <>
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  <span>
+                    Target {formatAstronomicalDistance(distanceKm, 'km')} (
+                    {formatAstronomicalDistance(distanceMiles, 'mi')})
+                  </span>
+                </>
+              )}
+              {bowShockFluxWm2 > 0 && (
+                <>
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  <span className="text-amber-300">
+                    ISM {(bowShockFluxWm2 / 1000).toFixed(1)} kW/m²
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+          {flightState && (flightState.active || flightState.distanceCoveredKm > 0) && (
+            <div className="text-[10px] text-emerald-300 flex items-center gap-1.5">
+              <span>Flight {flightState.currentPhaseCode}</span>
+              <span className="text-slate-600">·</span>
+              <span>
+                Covered {formatAstronomicalDistance(flightState.distanceCoveredKm, 'km')} (
+                {formatAstronomicalDistance(flightState.distanceCoveredMiles, 'mi')})
+              </span>
+              <span className="text-slate-600">·</span>
+              <span>{flightState.timeScale}x</span>
+            </div>
+          )}
+          {activeFault !== 'NONE' && (
+            <div className="text-[10px] text-rose-300 font-semibold flex items-center gap-1 pt-0.5">
+              <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
+              <span>FAULT ACTIVE: {faultTitle || activeFault}</span>
+            </div>
+          )}
         </div>
         <div className="px-2.5 py-1 rounded-lg bg-[#060913]/90 border border-slate-800 text-[11px] font-mono text-slate-400">
           Drag to orbit · Scroll to zoom
@@ -568,7 +716,7 @@ export function StarshipViewport({
       </div>
 
       {/* Collapsible Bottom Control Dock (Zero Viewport Occlusion) */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[740px] flex flex-col items-center z-10">
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[820px] flex flex-col items-center z-10">
         <button
           type="button"
           onClick={() => setHudExpanded((v) => !v)}
@@ -595,6 +743,7 @@ export function StarshipViewport({
                   { id: 'full', label: 'Full Vessel' },
                   { id: 'rings', label: 'Warp Rings' },
                   { id: 'gravity', label: 'Gravity Ring' },
+                  { id: 'bow', label: 'Deflector' },
                 ] as const
               ).map((preset) => (
                 <button
@@ -604,7 +753,7 @@ export function StarshipViewport({
                     transitionActiveRef.current = true;
                     onSelectPreset(preset.id);
                   }}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     cameraPreset === preset.id
                       ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
                       : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -627,6 +776,32 @@ export function StarshipViewport({
               >
                 {showBubble ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                 <span>Bubble</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowBowFlux((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono border flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  showBowFlux
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    : 'bg-[#0b1120] text-slate-400 border-slate-800 hover:text-slate-200'
+                }`}
+              >
+                <Flame className="w-3 h-3" />
+                <span>Bow Flux</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWireframeMode((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono border flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  wireframeMode
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-[#0b1120] text-slate-400 border-slate-800 hover:text-slate-200'
+                }`}
+              >
+                <Grid className="w-3 h-3" />
+                <span>Wire</span>
               </button>
 
               <button

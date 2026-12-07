@@ -16,7 +16,11 @@ import {
   SystemReadinessReport,
   WarpTelemetry,
 } from '../shared/warpTypes';
-import { formatTransitDuration } from '../utils/warpPhysics';
+import {
+  formatAstronomicalDistance,
+  formatTransitDuration,
+  formatWarpVelocityUnit,
+} from '../utils/warpPhysics';
 
 interface ShowcaseViewProps {
   shareableUrl: string;
@@ -84,9 +88,9 @@ Hello NASA Space Technology Mission Directorate / NIAC Review Team,
 Sharing AETHER-WARP, an interactive Alcubierre-Lentz positive-energy warp metric simulator and 24/7 autonomous multi-model engineering workbench grounded against live arXiv literature and the NASA Exoplanet Archive TAP API.
 
 Live Snapshot Parameters:
-- Target Exoplanet: ${currentStar.name} (${currentStar.spectralClass}, ${currentStar.habitabilityIndex})
-- Cruise Velocity Model: ${warpSpeed.toFixed(1)}c | Projected Transit: ${transitLabel}
-- Bubble Hawking Temp: ${telemetry.hawkingBubbleTempK.toFixed(1)} K | Deceleration Gamma Offset: +${telemetry.gammaBurstOffsetAu.toFixed(1)} AU
+- Target Exoplanet: ${currentStar.name} (${formatAstronomicalDistance(telemetry.distanceKm, 'km')} · ${formatAstronomicalDistance(telemetry.distanceMiles, 'mi')} · ${currentStar.spectralClass}, ${currentStar.habitabilityIndex})
+- Cruise Velocity Model: ${warpSpeed.toFixed(1)}c (${formatWarpVelocityUnit(telemetry.apparentSpeedKph, 'kph')} · ${formatWarpVelocityUnit(telemetry.apparentSpeedMph, 'mph')}) | Projected Transit: ${transitLabel}
+- Bubble Hawking Temp: ${telemetry.hawkingBubbleTempK.toFixed(1)} K | Deceleration Gamma Offset: +${telemetry.gammaBurstOffsetAu.toFixed(1)} AU (${formatAstronomicalDistance(telemetry.gammaBurstOffsetMiles, 'mi')})
 - Model Sim Integrity: ${telemetry.viability.simConfidencePct}% | Honest Current TRL Feasibility: ${telemetry.viability.realWorldFeasibilityPct.toFixed(1)}%
 - Latest Grounded Paper: ${scienceGrounding ? `${scienceGrounding.arxivTitle} (${scienceGrounding.arxivUrl})` : 'Live arXiv & NASA TAP sync pending'}
 
@@ -102,8 +106,8 @@ Built AETHER-WARP: a real-time 3D Alcubierre-Lentz starship digital twin and 24/
 - 142m modular titanium spine + dual counter-rotating 28T REBCO toroidal coils + 4.8 GW p-B11 fusion drive
 - 42,800 kg autonomous ISRU Von Neumann seed-ship payload (e-beam + regolith sintering robotics)
 - 29.6 kPa mechanical counter-pressure exo-suit with BNNT hydrogenated radiation liner
-- Current Sim Profile (${warpSpeed.toFixed(1)}c to ${currentStar.shortName}): ${transitLabel} transit, ${Math.round(telemetry.exoticFuelMassKg).toLocaleString()} kg mass eq.
-- 24/7 multi-model hybrid AI router across 8 LLM providers with real-time NASA Exoplanet TAP & arXiv grounding
+- Current Sim Profile (${warpSpeed.toFixed(1)}c = ${formatWarpVelocityUnit(telemetry.apparentSpeedKph, 'kph')} / ${formatWarpVelocityUnit(telemetry.apparentSpeedMph, 'mph')} to ${currentStar.shortName} @ ${formatAstronomicalDistance(telemetry.distanceMiles, 'mi')}): ${transitLabel} transit, ${Math.round(telemetry.exoticFuelMassKg).toLocaleString()} kg mass eq.
+- 24/7 13-agent autonomous R&D swarm & 26-model hybrid router across 11 cloud LLM providers + diagnostic channels with real-time NASA Exoplanet TAP & arXiv grounding
 
 Explore the live 3D simulation & exportable PDF dossier here:
 ${preferredShareUrl}`;
@@ -316,8 +320,8 @@ ${preferredShareUrl}`;
               <div className="text-2xl font-mono font-bold text-cyan-300 mt-1 tabular-nums">
                 {transitLabel}
               </div>
-              <div className="text-xs text-slate-400 mt-1">
-                {currentStar.name} · {warpSpeed.toFixed(1)}c
+              <div className="text-[11px] font-mono text-slate-400 mt-1 tabular-nums">
+                {currentStar.shortName} ({formatAstronomicalDistance(telemetry.distanceKm, 'km')} · {formatAstronomicalDistance(telemetry.distanceMiles, 'mi')}) · {warpSpeed.toFixed(1)}c ({formatWarpVelocityUnit(telemetry.apparentSpeedKph, 'kph')} / {formatWarpVelocityUnit(telemetry.apparentSpeedMph, 'mph')})
               </div>
             </div>
 

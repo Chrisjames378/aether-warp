@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Check, Clock, Fuel, Globe, X, Zap } from 'lucide-react';
 import { StarSystem } from '../shared/warpTypes';
-import { computeClientTelemetry, formatTransitDuration } from '../utils/warpPhysics';
+import {
+  computeClientTelemetry,
+  formatAstronomicalDistance,
+  formatScaledMagnitude,
+  formatTransitDuration,
+  formatWarpVelocityUnit,
+} from '../utils/warpPhysics';
 
 interface TransitPredictionDialogProps {
   isOpen: boolean;
@@ -58,7 +64,7 @@ export function TransitPredictionDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 overflow-y-auto">
-      <div className="w-full max-w-4xl rounded-2xl bg-[#070b17] border border-slate-800 shadow-2xl overflow-hidden my-auto">
+      <div className="w-full max-w-5xl rounded-2xl bg-[#070b17] border border-slate-800 shadow-2xl overflow-hidden my-auto">
         <div className="px-6 py-4 border-b border-slate-800 bg-[#0b1120] flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <Clock className="w-5 h-5 text-amber-400 shrink-0" />
@@ -66,9 +72,8 @@ export function TransitPredictionDialog({
               <h2 className="text-base font-bold text-slate-100">
                 Interstellar Transit &amp; Fuel Prediction Breakdown
               </h2>
-              <p className="text-xs font-mono text-slate-400 mt-0.5">
-                {currentStar.name} · {currentStar.spectralClass} · Current Warp{' '}
-                {currentWarpSpeed.toFixed(1)}c
+              <p className="text-xs font-mono text-slate-400 mt-0.5 tabular-nums">
+                {currentStar.shortName} · {currentStar.distanceLy.toLocaleString()} ly ({formatAstronomicalDistance(currentTelemetry.distanceKm, 'km')} · {formatAstronomicalDistance(currentTelemetry.distanceMiles, 'mi')}) · Cruise {currentWarpSpeed.toFixed(1)}c
               </p>
             </div>
           </div>
@@ -91,21 +96,35 @@ export function TransitPredictionDialog({
                 <span className="text-xs font-semibold text-slate-200">
                   Interactive Warp Speed Predictor (1c – 50c)
                 </span>
-                <p className="text-[11px] text-slate-400">
-                  Drag to preview arrival date, exotic fuel penalty, and thermal survivability before committing.
+                <p className="text-[11px] font-mono text-slate-400 tabular-nums mt-0.5">
+                  {formatWarpVelocityUnit(previewTelemetry.apparentSpeedKph, 'kph')} ·{' '}
+                  {formatWarpVelocityUnit(previewTelemetry.apparentSpeedMph, 'mph')}
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-lg font-mono font-bold text-cyan-300 tabular-nums">
-                  {previewWarp.toFixed(1)}c
-                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  step={0.1}
+                  value={previewWarp}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (Number.isFinite(parsed)) {
+                      setPreviewWarp(Math.max(1, Math.min(50, parsed)));
+                    }
+                  }}
+                  aria-label="Exact preview warp factor"
+                  className="w-20 rounded-lg bg-[#060913] border border-slate-700 px-2 py-1 text-right text-sm font-mono font-bold text-cyan-300 tabular-nums focus:outline-none focus:border-cyan-400"
+                />
+                <span className="text-sm font-mono font-bold text-cyan-300">c</span>
                 <button
                   type="button"
                   onClick={() => {
                     onApplyWarpSpeed(previewWarp);
                     onClose();
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Apply {previewWarp.toFixed(1)}c</span>
@@ -117,7 +136,7 @@ export function TransitPredictionDialog({
               type="range"
               min={1}
               max={50}
-              step={0.5}
+              step={0.1}
               value={previewWarp}
               onChange={(e) => setPreviewWarp(parseFloat(e.target.value))}
               className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
@@ -127,10 +146,13 @@ export function TransitPredictionDialog({
               <div className="p-3 rounded-lg bg-[#060913] border border-slate-800">
                 <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
                   <Globe className="w-3 h-3 text-amber-400" />
-                  <span>Transit Duration</span>
+                  <span>Transit &amp; Distance</span>
                 </div>
                 <div className="text-sm font-mono font-bold text-amber-300 mt-1 tabular-nums">
                   {formatTransitDuration(currentStar.distanceLy, previewWarp)}
+                </div>
+                <div className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                  {formatAstronomicalDistance(previewTelemetry.distanceMiles, 'mi')}
                 </div>
               </div>
 
@@ -142,6 +164,9 @@ export function TransitPredictionDialog({
                 <div className="text-sm font-mono font-bold text-cyan-300 mt-1 tabular-nums">
                   {formatProjectedArrivalDate(previewTelemetry.transitYears)}
                 </div>
+                <div className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                  {formatAstronomicalDistance(previewTelemetry.distanceKm, 'km')}
+                </div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#060913] border border-slate-800">
@@ -151,6 +176,9 @@ export function TransitPredictionDialog({
                 </div>
                 <div className="text-sm font-mono font-bold text-slate-100 mt-1 tabular-nums">
                   {Math.round(previewTelemetry.exoticFuelMassKg).toLocaleString()} kg
+                </div>
+                <div className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                  ISM {formatScaledMagnitude(previewTelemetry.bowShockFluxWm2 / 1000)} kW/m²
                 </div>
               </div>
 
@@ -163,6 +191,9 @@ export function TransitPredictionDialog({
                   {previewTelemetry.viability.simConfidencePct}% ·{' '}
                   {previewTelemetry.hawkingBubbleTempK.toFixed(1)} K
                 </div>
+                <div className="text-[10px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                  +{formatAstronomicalDistance(previewTelemetry.gammaBurstOffsetMiles, 'mi')} offset
+                </div>
               </div>
             </div>
           </div>
@@ -173,7 +204,7 @@ export function TransitPredictionDialog({
               <span className="font-semibold text-slate-200">
                 Warp Profile Comparison (1c – 50c)
               </span>
-              <span className="font-mono text-[11px] text-slate-400">
+              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                 Baseline: {currentWarpSpeed.toFixed(1)}c (
                 {Math.round(currentTelemetry.exoticFuelMassKg).toLocaleString()} kg)
               </span>
@@ -182,13 +213,13 @@ export function TransitPredictionDialog({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-[#060913] text-[11px] font-mono text-slate-400">
-                    <th className="py-2.5 px-3">Speed</th>
+                  <tr className="border-b border-slate-800 bg-[#060913] text-[11px] font-mono text-slate-400 whitespace-nowrap">
+                    <th className="py-2.5 px-3">Warp</th>
+                    <th className="py-2.5 px-3">Speed (km/h · mph)</th>
                     <th className="py-2.5 px-3">Transit Time</th>
                     <th className="py-2.5 px-3">Arrival Date</th>
                     <th className="py-2.5 px-3">Fuel Mass Eq.</th>
-                    <th className="py-2.5 px-3">Hawking Temp</th>
-                    <th className="py-2.5 px-3">Viability</th>
+                    <th className="py-2.5 px-3">Bow Temp / Sim</th>
                     <th className="py-2.5 px-3 text-right">Action</th>
                   </tr>
                 </thead>
@@ -209,16 +240,22 @@ export function TransitPredictionDialog({
                             : 'hover:bg-slate-900/50 transition-colors'
                         }
                       >
-                        <td className="py-2.5 px-3 font-bold text-cyan-300">
+                        <td className="py-2.5 px-3 font-bold text-cyan-300 whitespace-nowrap">
                           {speed.toFixed(1)}c
                         </td>
-                        <td className="py-2.5 px-3 text-amber-300">
+                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                          {formatScaledMagnitude(row.apparentSpeedKph)} km/h
+                          <span className="block text-[10px] text-slate-500">
+                            {formatScaledMagnitude(row.apparentSpeedMph)} mph
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-amber-300 whitespace-nowrap">
                           {formatTransitDuration(currentStar.distanceLy, speed)}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-200">
+                        <td className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
                           {formatProjectedArrivalDate(row.transitYears)}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-200">
+                        <td className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
                           {Math.round(row.exoticFuelMassKg).toLocaleString()} kg{' '}
                           <span
                             className={`text-[10px] ${
@@ -234,10 +271,11 @@ export function TransitPredictionDialog({
                               : `(${fuelDelta > 0 ? '+' : ''}${fuelDelta.toLocaleString()})`}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-sky-300">
-                          {row.hawkingBubbleTempK.toFixed(1)} K
-                        </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="text-sky-300">
+                            {row.hawkingBubbleTempK.toFixed(1)} K
+                          </span>
+                          <span className="text-slate-600"> · </span>
                           <span
                             className={
                               row.viability.simConfidencePct >= 75
@@ -250,7 +288,7 @@ export function TransitPredictionDialog({
                             {row.viability.simConfidencePct}%
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <button
                             type="button"
                             disabled={isCurrent}
@@ -258,7 +296,7 @@ export function TransitPredictionDialog({
                               onApplyWarpSpeed(speed);
                               onClose();
                             }}
-                            className="px-2.5 py-1 rounded bg-[#060913] hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-500/40 text-[11px] text-cyan-300 disabled:opacity-40"
+                            className="px-2.5 py-1 rounded bg-[#060913] hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-500/40 text-[11px] text-cyan-300 disabled:opacity-40 whitespace-nowrap"
                           >
                             {isCurrent ? 'Active' : 'Select'}
                           </button>

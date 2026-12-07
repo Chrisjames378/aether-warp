@@ -1,26 +1,39 @@
 import { useEffect, useState } from 'react';
 import {
+  AGENT_ROLE_METADATA,
   AGENT_ROLES,
+  AgentDispatchResult,
   AgentLogEntry,
   AgentRole,
   AutoRouteResult,
+  CouncilRunResult,
+  EnsembleRunResult,
+  FleetDeployReport,
   HybridConsensusResult,
   HybridModelDescriptor,
   HybridModelId,
   HybridStrategy,
+  ScheduledCycleSlot,
   SystemReadinessReport,
   TaskComplexityTier,
   USD_TO_NZD,
 } from '../shared/warpTypes';
 import {
+  Activity,
+  CalendarClock,
   CheckCircle2,
   Cpu,
   GitBranch,
+  Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   Route,
+  Send,
+  ShieldCheck,
   Sparkles,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { AgentEfficiencyChart } from './AgentEfficiencyChart';
 
@@ -32,11 +45,18 @@ interface HybridModelsPanelProps {
   initialRoutingHistory: AutoRouteResult[];
   readinessReport: SystemReadinessReport | null;
   probingStack: boolean;
+  autopilot24x7: boolean;
+  cycleActive?: boolean;
+  activeCycleStage?: AgentRole | null;
+  upcomingCycles: ScheduledCycleSlot[];
+  nowMs: number;
+  onToggleCyclePause: (cycleNumber: number, paused: boolean) => Promise<void>;
   onRunLiveProbe: () => Promise<void>;
   onUpdateRouting: (
     strategy: HybridStrategy,
     customMap?: Record<AgentRole, HybridModelId>,
   ) => Promise<void>;
+  onAgentDispatched?: (result: AgentDispatchResult) => void;
   onToast: (
     title: string,
     subtitle: string,
@@ -88,6 +108,29 @@ const TIER_LABELS: Record<TaskComplexityTier, { label: string; color: string }> 
   deep_reasoning: { label: 'Deep Architecture / Proof', color: 'text-rose-400' },
 };
 
+const DISPLAY_PROVIDERS = [
+  'OpenAI',
+  'xAI',
+  'Cohere',
+  'Together AI',
+  'OpenRouter',
+  'Groq',
+  'Anthropic',
+  'DeepSeek',
+  'Mistral',
+  'Google Gemini',
+  'Local Ollama',
+  'Local Diagnostic',
+] as const;
+
+function formatShortEta(etaSeconds: number | null): string {
+  if (etaSeconds === null) return 'Manual';
+  if (etaSeconds < 60) return `${etaSeconds}s`;
+  const mins = Math.floor(etaSeconds / 60);
+  const secs = etaSeconds % 60;
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
 export function HybridModelsPanel({
   models,
   routingStrategy,
@@ -96,11 +139,18 @@ export function HybridModelsPanel({
   initialRoutingHistory,
   readinessReport,
   probingStack,
+  autopilot24x7,
+  cycleActive = false,
+  activeCycleStage = null,
+  upcomingCycles,
+  nowMs,
+  onToggleCyclePause,
   onRunLiveProbe,
   onUpdateRouting,
+  onAgentDispatched,
   onToast,
 }: HybridModelsPanelProps) {
-  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix'>(
+  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix' | 'fleet'>(
     'autoroute',
   );
 
@@ -112,6 +162,7 @@ export function HybridModelsPanel({
     initialRoutingHistory[initialRoutingHistory.length - 1] ?? null,
   );
   const [history, setHistory] = useState<AutoRouteResult[]>(initialRoutingHistory);
+  const [togglingCycle, setTogglingCycle] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialRoutingHistory.length > 0) {
@@ -122,18 +173,313 @@ export function HybridModelsPanel({
     }
   }, [initialRoutingHistory]);
 
-  // Consensus Lab state
+  // Consensus + Ensemble state
   const [mode, setMode] = useState<'dual-consensus' | 'single'>('dual-consensus');
   const [primaryModel, setPrimaryModel] =
     useState<HybridModelId>('openai-gpt-4o-mini');
   const [verifierModel, setVerifierModel] =
     useState<HybridModelId>('openai-gpt-4o');
+  const [ensembleRole, setEnsembleRole] = useState<AgentRole>('Propulsion Physicist');
   const [consensusPrompt, setConsensusPrompt] = useState(CONSENSUS_PRESETS[0]);
   const [consensusRunning, setConsensusRunning] = useState(false);
   const [consensusError, setConsensusError] = useState<string | null>(null);
   const [consensusResult, setConsensusResult] =
     useState<HybridConsensusResult | null>(null);
+  const [ensembleResult, setEnsembleResult] =
+    useState<EnsembleRunResult | null>(null);
   const [savingMatrix, setSavingMatrix] = useState(false);
+
+  // 13-Agent Workbench Dispatch state
+  const [selectedAgentRole, setSelectedAgentRole] = useState<AgentRole>('Propulsion Physicist');
+  const [agentDirective, setAgentDirective] = useState(
+    AGENT_ROLE_METADATA['Propulsion Physicist'].defaultPrompt,
+  );
+  const [dispatchingAgent, setDispatchingAgent] = useState(false);
+  const [agentDispatchResult, setAgentDispatchResult] =
+    useState<AgentDispatchResult | null>(null);
+  const [agentDispatchError, setAgentDispatchError] = useState<string | null>(null);
+
+  // Live SSE Token Streaming state (Auto-Route & 13-Agent Dispatch)
+  const [streamingAuto, setStreamingAuto] = useState(false);
+  const [streamingAutoText, setStreamingAutoText] = useState('');
+  const [streamingAutoChunks, setStreamingAutoChunks] = useState(0);
+  const [streamingAutoMeta, setStreamingAutoMeta] = useState<{
+    complexityTier: TaskComplexityTier;
+    modelId: HybridModelId;
+    rationale: string;
+  } | null>(null);
+
+  const [streamingAgent, setStreamingAgent] = useState(false);
+  const [streamingAgentText, setStreamingAgentText] = useState('');
+  const [streamingAgentChunks, setStreamingAgentChunks] = useState(0);
+  const [streamingAgentModel, setStreamingAgentModel] = useState<string | null>(null);
+
+  const streamSseRequest = async (
+    body: Record<string, unknown>,
+    handlers: {
+      onRouting?: (payload: Record<string, unknown>) => void;
+      onChunk?: (text: string) => void;
+      onDone?: (payload: Record<string, unknown>) => void;
+    },
+  ) => {
+    const res = await fetch('/api/hybrid-models/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `SSE stream failed (${res.status})`);
+    }
+    if (!res.body) {
+      throw new Error('Streaming response body unavailable in this browser.');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const frame = buffer.slice(0, boundary).trim();
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+        if (!frame) continue;
+
+        let eventName = 'message';
+        const dataLines: string[] = [];
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (dataLines.length === 0) continue;
+        const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+
+        if (eventName === 'error') {
+          throw new Error(
+            typeof parsed.error === 'string' ? parsed.error : 'SSE stream error',
+          );
+        } else if (eventName === 'routing') {
+          handlers.onRouting?.(parsed);
+        } else if (eventName === 'chunk' && typeof parsed.text === 'string') {
+          handlers.onChunk?.(parsed.text);
+        } else if (eventName === 'done') {
+          handlers.onDone?.(parsed);
+        }
+      }
+    }
+  };
+
+  // 4-Specialist Engineering Council state
+  const [runningCouncil, setRunningCouncil] = useState(false);
+  const [councilResult, setCouncilResult] = useState<CouncilRunResult | null>(null);
+  const [councilError, setCouncilError] = useState<string | null>(null);
+
+  // Fleet Deploy diagnostics
+  const [fleetReport, setFleetReport] = useState<FleetDeployReport | null>(null);
+  const [loadingFleet, setLoadingFleet] = useState(false);
+  const [resettingCircuits, setResettingCircuits] = useState(false);
+
+  const loadFleetReport = async () => {
+    setLoadingFleet(true);
+    try {
+      const res = await fetch('/api/fleet/deploy');
+      if (res.ok) {
+        const data = (await res.json()) as FleetDeployReport;
+        setFleetReport(data);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setLoadingFleet(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subView === 'fleet' || subView === 'matrix') {
+      void loadFleetReport();
+    }
+  }, [subView]);
+
+  const handleSelectWorkbenchAgent = (role: AgentRole) => {
+    setSelectedAgentRole(role);
+    setAgentDirective(AGENT_ROLE_METADATA[role].defaultPrompt);
+    setAgentDispatchError(null);
+  };
+
+  const handleDispatchSingleAgent = async () => {
+    if (!agentDirective.trim() || dispatchingAgent) return;
+    setDispatchingAgent(true);
+    setAgentDispatchError(null);
+    try {
+      const res = await fetch('/api/agents/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: selectedAgentRole,
+          prompt: agentDirective.trim(),
+          modelId: agentModelMap[selectedAgentRole],
+          allowOfflineFallback: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Agent dispatch failed (${res.status})`);
+      }
+      const typed = data as AgentDispatchResult;
+      setAgentDispatchResult(typed);
+      onAgentDispatched?.(typed);
+      void loadFleetReport();
+      onToast(
+        `${typed.role} Executed`,
+        `${typed.modelId} · ${typed.latencyMs}ms · mem:${typed.memoryDepth}`,
+        'emerald',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Agent dispatch failed.';
+      setAgentDispatchError(msg);
+      onToast('Specialist Dispatch Error', msg, 'rose');
+    } finally {
+      setDispatchingAgent(false);
+    }
+  };
+
+  const handleStreamSingleAgent = async () => {
+    if (!agentDirective.trim() || dispatchingAgent || streamingAgent) return;
+    setStreamingAgent(true);
+    setAgentDispatchError(null);
+    setStreamingAgentText('');
+    setStreamingAgentChunks(0);
+    setStreamingAgentModel(agentModelMap[selectedAgentRole] ?? null);
+
+    try {
+      await streamSseRequest(
+        {
+          role: selectedAgentRole,
+          prompt: agentDirective.trim(),
+          modelId: agentModelMap[selectedAgentRole],
+          allowOfflineFallback: true,
+        },
+        {
+          onRouting: (payload) => {
+            if (typeof payload.selectedModel === 'string') {
+              setStreamingAgentModel(payload.selectedModel);
+            }
+          },
+          onChunk: (text) => {
+            setStreamingAgentText((prev) => prev + text);
+            setStreamingAgentChunks((prev) => prev + 1);
+          },
+          onDone: (payload) => {
+            const dispatch = payload.dispatch as AgentDispatchResult | undefined;
+            if (dispatch) {
+              setAgentDispatchResult(dispatch);
+              onAgentDispatched?.(dispatch);
+              void loadFleetReport();
+              onToast(
+                `${dispatch.role} Streamed`,
+                `${dispatch.modelId} · ${dispatch.latencyMs}ms · mem:${dispatch.memoryDepth}`,
+                'emerald',
+              );
+            }
+          },
+        },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Specialist SSE stream failed.';
+      setAgentDispatchError(msg);
+      onToast('Specialist Stream Error', msg, 'rose');
+    } finally {
+      setStreamingAgent(false);
+    }
+  };
+
+  const handleRunCouncil = async () => {
+    if (runningCouncil) return;
+    setRunningCouncil(true);
+    setCouncilError(null);
+    try {
+      const res = await fetch('/api/agents/council', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          objective:
+            agentDirective.trim() ||
+            'Joint feasibility review across propulsion, HfC/BNNT shielding, astrogation, and fleet safety.',
+          allowOfflineFallback: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Engineering council failed (${res.status})`);
+      }
+      const typed = data as CouncilRunResult;
+      setCouncilResult(typed);
+      for (const briefing of typed.briefings) {
+        onAgentDispatched?.(briefing);
+      }
+      void loadFleetReport();
+      onToast(
+        typed.approved ? 'Engineering Council Approved' : 'Council Raised Caution',
+        `${typed.briefings.length} specialists · $${typed.totalCostUsd.toFixed(4)} USD`,
+        typed.approved ? 'emerald' : 'amber',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Council run failed.';
+      setCouncilError(msg);
+      onToast('Engineering Council Error', msg, 'rose');
+    } finally {
+      setRunningCouncil(false);
+    }
+  };
+
+  const handleResetCircuits = async () => {
+    if (resettingCircuits) return;
+    setResettingCircuits(true);
+    try {
+      const res = await fetch('/api/fleet/reset-circuits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Reset failed (${res.status})`);
+      }
+      if (data.report) setFleetReport(data.report as FleetDeployReport);
+      onToast(
+        'Circuit Breakers Reset',
+        'All provider failure counters and cooldown gates cleared.',
+        'emerald',
+      );
+    } catch (err) {
+      onToast(
+        'Circuit Reset Error',
+        err instanceof Error ? err.message : 'Unable to reset circuit breakers.',
+        'rose',
+      );
+    } finally {
+      setResettingCircuits(false);
+    }
+  };
+
+  const handleToggleCycle = async (cycleNumber: number, paused: boolean) => {
+    setTogglingCycle(cycleNumber);
+    try {
+      await onToggleCyclePause(cycleNumber, paused);
+    } finally {
+      setTogglingCycle(null);
+    }
+  };
 
   const handleRunAutoRoute = async () => {
     if (!autoPrompt.trim() || autoRunning) return;
@@ -170,6 +516,64 @@ export function HybridModelsPanel({
     }
   };
 
+  const handleStreamAutoRoute = async () => {
+    if (!autoPrompt.trim() || autoRunning || streamingAuto) return;
+    setStreamingAuto(true);
+    setAutoError(null);
+    setStreamingAutoText('');
+    setStreamingAutoChunks(0);
+    setStreamingAutoMeta(null);
+
+    try {
+      await streamSseRequest(
+        {
+          prompt: autoPrompt.trim(),
+          strategy: routingStrategy,
+        },
+        {
+          onRouting: (payload) => {
+            const routing = payload.routing as
+              | {
+                  complexityTier: TaskComplexityTier;
+                  selectedModel: HybridModelId;
+                  rationale: string;
+                }
+              | undefined;
+            if (routing) {
+              setStreamingAutoMeta({
+                complexityTier: routing.complexityTier,
+                modelId: routing.selectedModel,
+                rationale: routing.rationale,
+              });
+            }
+          },
+          onChunk: (text) => {
+            setStreamingAutoText((prev) => prev + text);
+            setStreamingAutoChunks((prev) => prev + 1);
+          },
+          onDone: (payload) => {
+            const result = payload.result as AutoRouteResult | undefined;
+            if (result) {
+              setAutoResult(result);
+              setHistory((prev) => [...prev.slice(-19), result]);
+              onToast(
+                'SSE Token Stream Complete',
+                `${TIER_LABELS[result.routing.complexityTier].label} -> ${result.execution.modelId} (${result.execution.latencyMs}ms)`,
+                'emerald',
+              );
+            }
+          },
+        },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Live SSE stream failed.';
+      setAutoError(msg);
+      onToast('SSE Stream Error', msg, 'rose');
+    } finally {
+      setStreamingAuto(false);
+    }
+  };
+
   const handleRunHybridQuery = async () => {
     if (!consensusPrompt.trim() || consensusRunning) return;
     setConsensusRunning(true);
@@ -191,6 +595,7 @@ export function HybridModelsPanel({
         throw new Error(data.error || `Request failed (${res.status})`);
       }
       setConsensusResult(data as HybridConsensusResult);
+      setEnsembleResult(null);
       onToast(
         'Hybrid AI Analysis Complete',
         `${data.primary.modelId}${data.verifier ? ` + ${data.verifier.modelId}` : ''} · $${Number(data.totalCostUsd).toFixed(4)} USD`,
@@ -205,12 +610,49 @@ export function HybridModelsPanel({
     }
   };
 
+  const handleRunEnsembleCheck = async () => {
+    if (!consensusPrompt.trim() || consensusRunning) return;
+    setConsensusRunning(true);
+    setConsensusError(null);
+    try {
+      const res = await fetch('/api/fleet/ensemble', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: ensembleRole,
+          prompt: consensusPrompt.trim(),
+          primaryModel,
+          verifierModel,
+          divergenceTolerance: 0.35,
+          allowOfflineFallback: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Ensemble check failed (${res.status})`);
+      }
+      const typed = data as EnsembleRunResult;
+      setEnsembleResult(typed);
+      onToast(
+        typed.diverged ? 'Ensemble Diverged -> Verifier Selected' : 'Ensemble Consensus Reached',
+        `${typed.role} · ${typed.winner === 'verifier' ? typed.verifier.modelId : typed.primary.modelId}`,
+        typed.diverged ? 'amber' : 'emerald',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Ensemble check failed.';
+      setConsensusError(msg);
+      onToast('Ensemble Error', msg, 'rose');
+    } finally {
+      setConsensusRunning(false);
+    }
+  };
+
   const handleApplyStrategyPreset = async (strategy: HybridStrategy) => {
     setSavingMatrix(true);
     try {
       await onUpdateRouting(strategy);
     } catch {
-      // Error toast is already surfaced by onUpdateRouting
+      // Handled by parent toast
     } finally {
       setSavingMatrix(false);
     }
@@ -225,7 +667,7 @@ export function HybridModelsPanel({
       const updated = { ...agentModelMap, [role]: modelId };
       await onUpdateRouting('custom', updated);
     } catch {
-      // Error toast is already surfaced by onUpdateRouting
+      // Handled by parent toast
     } finally {
       setSavingMatrix(false);
     }
@@ -240,53 +682,197 @@ export function HybridModelsPanel({
       h.execution.modelId === 'groq-llama-3.3-70b' ||
       h.execution.modelId === 'anthropic-claude-haiku' ||
       h.execution.modelId === 'deepseek-chat' ||
-      h.execution.modelId === 'ollama-local',
+      h.execution.modelId === 'ollama-local' ||
+      h.execution.modelId === 'local-echo',
   ).length;
   const heavyCount = history.length - lightweightCount;
 
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
       {/* Sub-navigation */}
-      <div className="flex items-center justify-between gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
+      <div className="grid grid-cols-4 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
         <button
           type="button"
           onClick={() => setSubView('autoroute')}
-          className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+          className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'autoroute'
               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
-          <Route className="w-3.5 h-3.5" />
+          <Route className="w-3 h-3 shrink-0" />
           <span>Auto-Route</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('consensus')}
-          className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+          className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'consensus'
               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Consensus</span>
+          <Sparkles className="w-3 h-3 shrink-0" />
+          <span>Ensemble</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('matrix')}
-          className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+          className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'matrix'
               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
               : 'text-slate-400 hover:text-slate-200 border border-transparent'
           }`}
         >
-          <GitBranch className="w-3.5 h-3.5" />
-          <span>Agent Map</span>
+          <GitBranch className="w-3 h-3 shrink-0" />
+          <span>13 Agents</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubView('fleet')}
+          className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+            subView === 'fleet'
+              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          }`}
+        >
+          <ShieldCheck className="w-3 h-3 shrink-0" />
+          <span>Fleet Health</span>
         </button>
       </div>
+
+      {/* Live 13-Stage Autonomous Cycle Pipeline Strip when executing */}
+      {cycleActive && (
+        <div className="px-3 py-2 rounded-xl bg-cyan-950/25 border border-cyan-500/40 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono">
+            <span className="text-cyan-300 font-semibold">
+              13-Stage Pipeline Active
+            </span>
+            <span className="text-slate-300">
+              {activeCycleStage ?? 'Initializing'}
+            </span>
+          </div>
+          <div className="grid grid-cols-[repeat(13,minmax(0,1fr))] gap-1">
+            {AGENT_ROLES.map((role, idx) => {
+              const activeIdx = activeCycleStage ? AGENT_ROLES.indexOf(activeCycleStage) : 0;
+              const done = idx < activeIdx;
+              const current = idx === activeIdx;
+              return (
+                <div
+                  key={role}
+                  title={`${AGENT_ROLE_METADATA[role].code} · ${role}`}
+                  className={`h-1.5 rounded-full transition-colors ${
+                    current
+                      ? 'bg-cyan-400 animate-pulse'
+                      : done
+                        ? 'bg-emerald-400'
+                        : 'bg-slate-800'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Upcoming Autonomous Cycles Visual Timeline (selective per-slot pause/resume) */}
+      {upcomingCycles.length > 0 && (
+        <div className="px-3 py-2.5 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+              <CalendarClock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>Upcoming Autonomous Cycle Timeline</span>
+            </div>
+            <span
+              className={`text-[10px] font-mono ${
+                autopilot24x7 ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            >
+              {autopilot24x7 ? '24/7 ARMED' : '24/7 PAUSED'}
+            </span>
+          </div>
+
+          <div className="relative pt-1">
+            <div className="hidden sm:block absolute top-[22px] left-5 right-5 h-px bg-slate-800 pointer-events-none" />
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 relative">
+              {upcomingCycles.map((slot) => {
+                const liveEta =
+                  autopilot24x7 && slot.scheduledAt
+                    ? Math.max(0, Math.round((Date.parse(slot.scheduledAt) - nowMs) / 1000))
+                    : slot.etaSeconds;
+                const isBusy = togglingCycle === slot.cycleNumber;
+                const isRunning = slot.status === 'running';
+                return (
+                  <div
+                    key={slot.cycleNumber}
+                    className={`rounded-lg border p-1.5 flex flex-col items-center gap-1 text-center transition-colors ${
+                      slot.paused
+                        ? 'bg-amber-950/20 border-amber-500/40'
+                        : isRunning
+                          ? 'bg-cyan-950/30 border-cyan-400/50'
+                          : 'bg-[#0c1220] border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1 text-[10px] font-mono font-semibold tabular-nums">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          slot.paused
+                            ? 'bg-amber-400'
+                            : isRunning
+                              ? 'bg-cyan-400 animate-pulse'
+                              : autopilot24x7
+                                ? 'bg-emerald-400'
+                                : 'bg-slate-600'
+                        }`}
+                      />
+                      <span className={slot.paused ? 'text-amber-300' : 'text-slate-200'}>
+                        #{slot.cycleNumber}
+                      </span>
+                    </div>
+                    <span className="text-[9px] font-mono text-slate-400 tabular-nums">
+                      {slot.paused
+                        ? 'Paused'
+                        : isRunning
+                          ? 'Running'
+                          : formatShortEta(liveEta)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isBusy || isRunning}
+                      onClick={() => void handleToggleCycle(slot.cycleNumber, !slot.paused)}
+                      title={
+                        slot.paused
+                          ? `Resume cycle #${slot.cycleNumber}`
+                          : `Pause cycle #${slot.cycleNumber} only`
+                      }
+                      className={`w-full py-0.5 px-1 rounded text-[9px] font-mono flex items-center justify-center gap-0.5 border disabled:opacity-50 transition-colors ${
+                        slot.paused
+                          ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+                          : 'bg-[#060913] hover:bg-slate-800 text-slate-400 hover:text-amber-300 border-slate-700'
+                      }`}
+                    >
+                      {slot.paused ? (
+                        <>
+                          <Play className="w-2.5 h-2.5" />
+                          <span>Resume</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-2.5 h-2.5" />
+                          <span>Pause</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Compact Live Stack Working Percentage Banner */}
       {readinessReport && (
@@ -378,19 +964,33 @@ export function HybridModelsPanel({
               className="w-full rounded-lg bg-[#0c1220] border border-slate-700 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-400 resize-none"
             />
 
-            <button
-              type="button"
-              disabled={autoRunning || !autoPrompt.trim()}
-              onClick={handleRunAutoRoute}
-              className="w-full py-2 px-4 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 text-emerald-200 border border-emerald-500/40 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>
-                {autoRunning
-                  ? 'Classifying & Executing...'
-                  : 'Classify & Route Request'}
-              </span>
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={autoRunning || streamingAuto || !autoPrompt.trim()}
+                onClick={handleRunAutoRoute}
+                className="py-2 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 text-emerald-200 border border-emerald-500/40 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>
+                  {autoRunning
+                    ? 'Routing...'
+                    : 'Classify & Route'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={autoRunning || streamingAuto || !autoPrompt.trim()}
+                onClick={() => void handleStreamAutoRoute()}
+                className="py-2 px-3 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>
+                  {streamingAuto ? `Streaming (${streamingAutoChunks})...` : 'Stream Live (SSE)'}
+                </span>
+              </button>
+            </div>
           </div>
 
           {autoError && (
@@ -400,9 +1000,32 @@ export function HybridModelsPanel({
             </div>
           )}
 
+          {streamingAuto && (
+            <div className="p-3 rounded-xl bg-[#060913] border border-cyan-500/45 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                <span className="text-cyan-300 font-semibold">
+                  SSE Stream ·{' '}
+                  {streamingAutoMeta
+                    ? `${TIER_LABELS[streamingAutoMeta.complexityTier].label} -> ${streamingAutoMeta.modelId}`
+                    : 'Classifying intent...'}
+                </span>
+                <span className="text-slate-400 tabular-nums">
+                  {streamingAutoChunks} chunks
+                </span>
+              </div>
+              {streamingAutoMeta?.rationale && (
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {streamingAutoMeta.rationale}
+                </p>
+              )}
+              <pre className="text-xs leading-relaxed text-slate-100 whitespace-pre-wrap break-words font-sans max-h-[200px] overflow-y-auto">
+                {streamingAutoText || 'Connecting to live token stream...'}
+              </pre>
+            </div>
+          )}
+
           {autoResult && (
             <div className="space-y-2.5">
-              {/* Classifier Telemetry Card */}
               <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="text-slate-400">
@@ -440,7 +1063,6 @@ export function HybridModelsPanel({
                   </span>
                 </div>
 
-                {/* Probability distribution bars */}
                 <div className="grid grid-cols-4 gap-1.5 pt-1">
                   {(
                     ['simple', 'standard', 'complex_coding', 'deep_reasoning'] as const
@@ -467,7 +1089,6 @@ export function HybridModelsPanel({
                 </p>
               </div>
 
-              {/* Execution Output Card */}
               <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
                   <span className="text-emerald-300 font-semibold">
@@ -572,7 +1193,7 @@ export function HybridModelsPanel({
                 >
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.label} {m.available ? '(Ready)' : '(Fallback)'}
+                      {m.label} {m.available ? '(Ready)' : '(Failover)'}
                     </option>
                   ))}
                 </select>
@@ -598,6 +1219,23 @@ export function HybridModelsPanel({
                   </select>
                 </div>
               )}
+            </div>
+
+            <div>
+              <label className="text-[11px] font-mono text-slate-400 block mb-1">
+                Specialist Ensemble Role
+              </label>
+              <select
+                value={ensembleRole}
+                onChange={(e) => setEnsembleRole(e.target.value as AgentRole)}
+                className="w-full rounded-lg bg-[#0c1220] border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-emerald-300 focus:outline-none focus:border-emerald-400"
+              >
+                {AGENT_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -627,27 +1265,64 @@ export function HybridModelsPanel({
               />
             </div>
 
-            <button
-              type="button"
-              disabled={consensusRunning || !consensusPrompt.trim()}
-              onClick={handleRunHybridQuery}
-              className="w-full py-2 px-4 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>
-                {consensusRunning
-                  ? 'Running Hybrid Models...'
-                  : mode === 'dual-consensus'
-                    ? 'Run Dual-Model Consensus'
-                    : 'Run Hybrid Query'}
-              </span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={consensusRunning || !consensusPrompt.trim()}
+                onClick={handleRunHybridQuery}
+                className="py-2 px-3 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>
+                  {consensusRunning ? 'Running...' : 'Run Consensus'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={consensusRunning || !consensusPrompt.trim()}
+                onClick={handleRunEnsembleCheck}
+                className="py-2 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-200 border border-amber-500/40 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Run Ensemble Gate</span>
+              </button>
+            </div>
           </div>
 
           {consensusError && (
             <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200">
               <p className="font-semibold text-rose-300">Execution Error</p>
               <p className="mt-1 font-mono text-[11px]">{consensusError}</p>
+            </div>
+          )}
+
+          {ensembleResult && (
+            <div className="p-3 rounded-xl bg-[#060913] border border-amber-500/40 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-amber-300 font-semibold">
+                  Ensemble Gate · {ensembleResult.role}
+                </span>
+                <span
+                  className={
+                    ensembleResult.diverged ? 'text-amber-400' : 'text-emerald-400'
+                  }
+                >
+                  {ensembleResult.diverged
+                    ? 'Diverged -> Verifier Wins'
+                    : 'Aligned -> Primary Accepted'}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-200">
+                {ensembleResult.finalOutput}
+              </p>
+              <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                <span>
+                  Primary: {ensembleResult.primary.modelId} · Verifier:{' '}
+                  {ensembleResult.verifier.modelId}
+                </span>
+                <span>${ensembleResult.totalCostUsd.toFixed(4)} USD</span>
+              </div>
             </div>
           )}
 
@@ -704,7 +1379,7 @@ export function HybridModelsPanel({
           <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-200">
-                Routing Preset
+                13-Agent Routing Preset
               </span>
               {savingMatrix && (
                 <span className="text-[11px] font-mono text-cyan-400">
@@ -737,62 +1412,216 @@ export function HybridModelsPanel({
             </div>
           </div>
 
-          <div className="space-y-2">
-            {AGENT_ROLES.map((role) => (
-              <div
-                key={role}
-                className="p-2.5 rounded-xl bg-[#060913] border border-slate-800 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-200 truncate">
-                    {role}
-                  </p>
-                  <p className="text-[11px] font-mono text-slate-500 truncate">
-                    {models.find((m) => m.id === agentModelMap[role])
-                      ?.thinkingDepth ?? 'Adaptive'}
-                  </p>
-                </div>
-                <select
-                  value={agentModelMap[role] ?? 'openai-gpt-4o-mini'}
-                  disabled={savingMatrix}
-                  onChange={(e) =>
-                    void handleAgentModelChange(role, e.target.value as HybridModelId)
-                  }
-                  className="max-w-[195px] rounded-lg bg-[#0c1220] border border-slate-700 px-2 py-1.5 text-[11px] font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+          {/* Direct Single-Specialist Agent Dispatch Workbench */}
+          <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-cyan-300">
+                Direct Specialist Dispatch · {AGENT_ROLE_METADATA[selectedAgentRole].code}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400 truncate">
+                {selectedAgentRole}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-400">
+              <span>{AGENT_ROLE_METADATA[selectedAgentRole].specialty}</span>
+              <span>·</span>
+              <span className="text-emerald-300">
+                Tools:{' '}
+                {(
+                  fleetReport?.agents.find((a) => a.role === selectedAgentRole)?.tools ??
+                  []
+                ).join(', ') || 'physics_solver'}
+              </span>
+            </div>
+
+            <textarea
+              rows={2}
+              value={agentDirective}
+              onChange={(e) => setAgentDirective(e.target.value)}
+              placeholder={`Task ${selectedAgentRole} directly...`}
+              className="w-full rounded-lg bg-[#0c1220] border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-400 resize-none"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-mono text-slate-400 truncate">
+                Model: {agentModelMap[selectedAgentRole]} · mem:
+                {fleetReport?.agents.find((a) => a.role === selectedAgentRole)
+                  ?.memoryDepth ?? 0}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={runningCouncil}
+                  onClick={() => void handleRunCouncil()}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 text-amber-300 border border-amber-500/40 text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>{runningCouncil ? 'Council...' : 'Run 4-Agent Council'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={dispatchingAgent || streamingAgent || !agentDirective.trim()}
+                  onClick={() => void handleStreamSingleAgent()}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-300 border border-emerald-500/40 text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Zap className="w-3 h-3" />
+                  <span>
+                    {streamingAgent ? `Stream (${streamingAgentChunks})` : 'Stream Specialist'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={dispatchingAgent || streamingAgent || !agentDirective.trim()}
+                  onClick={() => void handleDispatchSingleAgent()}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>{dispatchingAgent ? 'Dispatching...' : 'Run Specialist'}</span>
+                </button>
               </div>
-            ))}
+            </div>
+
+            {agentDispatchError && (
+              <p className="text-[11px] font-mono text-rose-300">{agentDispatchError}</p>
+            )}
+            {councilError && (
+              <p className="text-[11px] font-mono text-rose-300">{councilError}</p>
+            )}
+
+            {streamingAgent && (
+              <div className="p-2.5 rounded-lg bg-[#0c1220] border border-emerald-500/45 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300 tabular-nums">
+                  <span className="font-semibold">
+                    Streaming {selectedAgentRole} · {streamingAgentModel || 'auto'}
+                  </span>
+                  <span>{streamingAgentChunks} chunks</span>
+                </div>
+                <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap">
+                  {streamingAgentText || 'Opening token stream...'}
+                </p>
+              </div>
+            )}
+
+            {agentDispatchResult && (
+              <div className="p-2.5 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                  <span className="text-emerald-300 font-semibold">
+                    {agentDispatchResult.role} · {agentDispatchResult.modelId}
+                  </span>
+                  <span>
+                    {agentDispatchResult.latencyMs}ms · mem:{agentDispatchResult.memoryDepth}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  {agentDispatchResult.output}
+                </p>
+              </div>
+            )}
+
+            {councilResult && (
+              <div className="p-2.5 rounded-lg bg-[#0c1220] border border-amber-500/35 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                  <span className={councilResult.approved ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
+                    Council Verdict: {councilResult.approved ? 'APPROVED' : 'HOLD / REVIEW'}
+                  </span>
+                  <span className="text-slate-400">
+                    ${councilResult.totalCostUsd.toFixed(4)} USD / ${councilResult.totalCostNzd.toFixed(4)} NZD
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-[160px] overflow-y-auto pr-1">
+                  {councilResult.briefings.map((item) => (
+                    <div key={item.role} className="p-2 rounded bg-[#060913] border border-slate-800 space-y-0.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                        <span className="text-cyan-300 font-semibold">{item.role}</span>
+                        <span>{item.modelId} · {item.latencyMs}ms</span>
+                      </div>
+                      <p className="text-[11px] text-slate-200 leading-snug">{item.output}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {AGENT_ROLES.map((role) => {
+              const meta = AGENT_ROLE_METADATA[role];
+              const agentStatus = fleetReport?.agents.find((a) => a.role === role);
+              const latestMemory =
+                agentStatus?.recentMemories?.[agentStatus.recentMemories.length - 1];
+              const isSelected = selectedAgentRole === role;
+              return (
+                <div
+                  key={role}
+                  className={`p-2.5 rounded-xl bg-[#060913] border space-y-1.5 transition-colors ${
+                    isSelected ? 'border-cyan-500/50' : 'border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="font-mono text-[10px] text-cyan-400">
+                          {meta.code}
+                        </span>
+                        <span className="font-medium text-slate-200 truncate">
+                          {role}
+                        </span>
+                      </div>
+                      <p className="text-[10px] font-mono text-slate-500 truncate">
+                        {meta.specialty} · mem:{agentStatus?.memoryDepth ?? 0}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <select
+                        value={agentModelMap[role] ?? 'openai-gpt-4o-mini'}
+                        disabled={savingMatrix}
+                        onChange={(e) =>
+                          void handleAgentModelChange(role, e.target.value as HybridModelId)
+                        }
+                        className="max-w-[155px] rounded-lg bg-[#0c1220] border border-slate-700 px-2 py-1 text-[11px] font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                      >
+                        {models.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectWorkbenchAgent(role)}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-mono whitespace-nowrap ${
+                          isSelected
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                            : 'bg-[#0c1220] text-slate-300 border-slate-700 hover:text-cyan-300'
+                        }`}
+                      >
+                        Task
+                      </button>
+                    </div>
+                  </div>
+                  {latestMemory && (
+                    <p className="text-[10px] text-slate-400 truncate">
+                      Last memory ({latestMemory.modelId}): {latestMemory.summary}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-300">
               <div className="flex items-center gap-2">
                 <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-                <span>24/7 Hybrid Failover Fleet (8 Providers)</span>
+                <span>24/7 Hybrid Fleet ({models.length} Models)</span>
               </div>
               <span className="text-[10px] font-mono text-emerald-400">
-                Auto-Failover Armed
+                Failover Armed
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
-              {(
-                [
-                  'OpenAI',
-                  'OpenRouter',
-                  'Groq',
-                  'Anthropic',
-                  'DeepSeek',
-                  'Mistral',
-                  'Google Gemini',
-                  'Local Ollama',
-                ] as const
-              ).map((provider) => {
+              {DISPLAY_PROVIDERS.map((provider) => {
                 const active = models.some(
                   (m) => m.provider === provider && m.available,
                 );
@@ -816,6 +1645,137 @@ export function HybridModelsPanel({
           </div>
 
           <AgentEfficiencyChart agentLogs={agentLogs} />
+        </div>
+      )}
+
+      {subView === 'fleet' && (
+        <div className="flex-1 flex flex-col gap-3 overflow-y-auto pr-1">
+          <div className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-sky-400" />
+                <span className="text-xs font-semibold text-slate-200">
+                  Fleet Deploy Diagnostics
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={resettingCircuits}
+                  onClick={() => void handleResetCircuits()}
+                  className="px-2.5 py-1 rounded bg-[#0c1220] hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-amber-300 flex items-center gap-1 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{resettingCircuits ? 'Resetting...' : 'Reset Circuits'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingFleet}
+                  onClick={() => void loadFleetReport()}
+                  className="px-2.5 py-1 rounded bg-[#0c1220] hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-cyan-300 flex items-center gap-1"
+                >
+                  <RefreshCw className={`w-3 h-3 ${loadingFleet ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            {fleetReport ? (
+              <>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums">
+                  <div className="p-2 rounded-lg bg-[#0c1220] border border-slate-800">
+                    <div className="text-slate-500 text-[10px]">Models</div>
+                    <div className="text-cyan-300 font-semibold">
+                      {fleetReport.modelsReadyCount}/{fleetReport.modelsRegistered}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#0c1220] border border-slate-800">
+                    <div className="text-slate-500 text-[10px]">Agents</div>
+                    <div className="text-emerald-300 font-semibold">
+                      {fleetReport.agentsRegistered} Active
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[#0c1220] border border-slate-800">
+                    <div className="text-slate-500 text-[10px]">Fleet Status</div>
+                    <div
+                      className={`font-semibold ${
+                        fleetReport.status === 'READY'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {fleetReport.status}
+                    </div>
+                  </div>
+                </div>
+
+                {fleetReport.warnings.length > 0 && (
+                  <div className="p-2.5 rounded-lg bg-amber-950/25 border border-amber-500/40 space-y-1">
+                    {fleetReport.warnings.map((w) => (
+                      <p key={w} className="text-[11px] font-mono text-amber-200">
+                        • {w}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-mono text-slate-400">
+                    13-Role Memory Depth &amp; Tool Grants
+                  </p>
+                  <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                    {fleetReport.agents.map((a) => (
+                      <div
+                        key={a.role}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0c1220] border border-slate-800 flex items-center justify-between gap-2 text-[10px] font-mono"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-slate-200 font-semibold">{a.role}</span>
+                          <span className="text-slate-500 ml-1.5">
+                            · {a.tools.join(', ')}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-cyan-300 tabular-nums">
+                          mem:{a.memoryDepth}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-mono text-slate-400">
+                    Circuit Breakers
+                  </p>
+                  <div className="grid grid-cols-2 gap-1 text-[10px] font-mono">
+                    {fleetReport.circuitBreakers.map((cb) => (
+                      <div
+                        key={cb.provider}
+                        className="px-2 py-1 rounded bg-[#0c1220] border border-slate-800 flex items-center justify-between gap-1"
+                      >
+                        <span className="text-slate-300 truncate">{cb.provider}</span>
+                        <span
+                          className={
+                            cb.state === 'closed'
+                              ? 'text-emerald-400'
+                              : cb.state === 'half-open'
+                                ? 'text-amber-300'
+                                : 'text-rose-400'
+                          }
+                        >
+                          {cb.state.toUpperCase()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs font-mono text-slate-400">
+                Loading live fleet deploy diagnostics...
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>

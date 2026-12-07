@@ -308,7 +308,7 @@ export function BillingModal({
                     24/7 Autonomous Background R&amp;D Scheduler
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Runs live 7-agent R&amp;D cycles &amp; arXiv/NASA grounding around the clock using real API calls.
+                    Runs live 13-agent R&amp;D cycles &amp; arXiv/NASA grounding around the clock using real API calls.
                   </p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
