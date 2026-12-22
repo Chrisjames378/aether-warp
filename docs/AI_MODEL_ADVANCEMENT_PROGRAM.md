@@ -239,3 +239,13 @@ The deterministic agent evaluation harness now checks source provenance more str
 Regression tests cover valid research traces, unsupported warp claims, missing citations, duplicate/malformed/insecure source metadata, duplicate evidence IDs, tool-policy violations, numeric assertions and operational bounds.
 
 Latest CI run for commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> passed TypeScript validation, all 91 tests, and the Vite production build. This is code-level validation only; no live provider inference or model-quality benchmark was performed.
+
+
+## Native tool audit instrumentation
+
+- Added an optional, structured audit observer to native application-tool execution.
+- Each attempted call emits the specialist role, allowlisted tool name (or `unknown_tool`), success/denied/error outcome, elapsed milliseconds, and UTC timestamp.
+- Tool arguments, prompts, tool results, credentials, and provider payloads are deliberately excluded from the event.
+- Audit observer failures are isolated and cannot change the tool result or bypass role authorization.
+- Regression tests cover successful calls, role-denied calls, metadata minimization, and observer failure isolation.
+- Integration limitation: the observer is an instrumentation hook; a durable central audit store and cross-provider correlation are not yet wired. No persistent audit trail is claimed.
