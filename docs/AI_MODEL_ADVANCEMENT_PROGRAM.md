@@ -152,3 +152,27 @@ The AI upgrade is considered implemented only when:
 ## 8. Scientific integrity note
 
 The 10c / warp-factor concept, proposed soliton geometry, and associated propulsion figures remain hypotheses or design targets. The application may explore mathematical models and literature, but must not label them as proven, physically achievable, or flight-ready without peer-reviewed theory, reproducible evidence, and independent technical validation.
+
+
+## 9. Frontier model upgrade — revision 0.3 (2026-12-22)
+
+The current integration branch adds the following provider model IDs, each mapped to the exact OpenAI API identifier:
+
+- `openai-gpt-6.3-astra` → `gpt-6.3-astra` for deep research, complex engineering synthesis and independent red-team review.
+- `openai-gpt-6.2-sol` → `gpt-6.2-sol` for coding, technical planning and normal engineering work.
+- `openai-gpt-6.1-terra` → `gpt-6.1-terra` for visual reasoning and precision tasks.
+- `openai-gpt-6-luna` → `gpt-6-luna` for classification, intake and high-volume summaries.
+
+Specialist presets now route to these models. Deep tasks escalate to Astra even under the eco policy. GPT-6.1 Terra is registered but is not yet the default image-analysis path.
+
+### Pricing and verification
+
+The registry stores standard input and output prices independently, source URL, verification date, context window, output limit and capability tags. When provider usage reports prompt and completion tokens, the cost estimate uses the two published rates separately. If usage breakdown is missing, the app labels the result as a blended estimate.
+
+For these four GPT-6 models, runtime availability checks call the model-retrieval endpoint after confirming that the API key exists. A configured key alone does not mark these models as provider-verified. Other providers still need their own model-catalogue probes; configured-but-unverified must not be treated as a successful live health check.
+
+### Integration gaps that remain
+
+The existing first-party OpenAI adapter still uses Chat Completions. A dedicated Responses API adapter is required to take advantage of the complete first-party tool surface. The Gemini adapter still uses the legacy generateContent interface; new agent workflows should migrate to the Interactions API after compatibility tests. These are explicit next milestones, not capabilities claimed complete.
+
+The dated model source, research findings, eval plan and links are in `docs/AI_MODEL_RESEARCH_2026-12.md`. No API credential or paid provider activation was added by this revision.
