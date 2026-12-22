@@ -195,9 +195,9 @@ export function HybridModelsPanel({
   // Consensus + Ensemble state
   const [mode, setMode] = useState<'dual-consensus' | 'single'>('dual-consensus');
   const [primaryModel, setPrimaryModel] =
-    useState<HybridModelId>('openai-gpt-4o-mini');
+    useState<HybridModelId>('openai-gpt-6.3-astra');
   const [verifierModel, setVerifierModel] =
-    useState<HybridModelId>('openai-gpt-4o');
+    useState<HybridModelId>('gemini-4-carbon');
   const [ensembleRole, setEnsembleRole] = useState<AgentRole>('Propulsion Physicist');
   const [consensusPrompt, setConsensusPrompt] = useState(CONSENSUS_PRESETS[0]);
   const [consensusRunning, setConsensusRunning] = useState(false);
@@ -694,10 +694,8 @@ export function HybridModelsPanel({
 
   const lightweightCount = history.filter(
     (h) =>
-      h.execution.modelId === 'openai-gpt-4o-mini' ||
-      h.execution.modelId === 'openai-gpt-4.1-mini' ||
+      h.execution.modelId === 'openai-gpt-6-luna' ||
       h.execution.modelId === 'gemini-3.5-flash-lite' ||
-      h.execution.modelId === 'gemini-4-hydrogen-low' ||
       h.execution.modelId === 'groq-llama-3.3-70b' ||
       h.execution.modelId === 'anthropic-claude-haiku' ||
       h.execution.modelId === 'deepseek-chat' ||
@@ -1607,7 +1605,7 @@ export function HybridModelsPanel({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <select
-                        value={agentModelMap[role] ?? 'openai-gpt-4o-mini'}
+                        value={agentModelMap[role] ?? 'openai-gpt-6.2-sol'}
                         disabled={savingMatrix}
                         onChange={(e) =>
                           void handleAgentModelChange(role, e.target.value as HybridModelId)
