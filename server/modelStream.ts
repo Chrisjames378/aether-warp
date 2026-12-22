@@ -449,7 +449,11 @@ export async function streamHybridModelWithFallback(
   for (const id of STREAM_FAILOVER_ORDER) {
     if (!ordered.includes(id)) ordered.push(id);
   }
-  if (options.allowOfflineFallback) {
+  const safetyReviewRequested =
+    /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
+      `${systemInstruction}\n${prompt}`,
+    );
+  if (options.allowOfflineFallback && !safetyReviewRequested) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
