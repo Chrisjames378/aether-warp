@@ -1003,10 +1003,12 @@ async function startServer() {
         broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
         const toolCtx = buildFullToolContext(role);
         const memoryCtx = agentMemory.recallFormatted(role, 2);
+        const nativeTools = buildNativeToolsForAgent(role);
         const res = await callHybridModelWithFallback(
           modelMap[role],
           `${stagePrompt}\n${memoryCtx}\n${toolCtx}`,
           AGENT_SYSTEM_TEMPLATES[role],
+          { nativeTools },
         );
         agentMemory.record(role, res.text, res.modelId);
         return res;
@@ -2484,6 +2486,7 @@ async function startServer() {
         verifierModel,
         divergenceTolerance,
         allowOfflineFallback,
+        nativeTools: buildNativeToolsForAgent(role),
       });
       addSpend(result.totalCostUsd);
       await appendAgentLog(
@@ -3065,7 +3068,7 @@ async function startServer() {
         criticModel,
         `INJECTED FAULT: ${scenario.title} — ${scenario.summary}\n${buildFullToolContext('Red-Team Critic')}\nGive 1 immediate containment adjustment without markdown.`,
         AGENT_SYSTEM_TEMPLATES['Red-Team Critic'],
-        { allowOfflineFallback: true },
+        { allowOfflineFallback: true, nativeTools: buildNativeToolsForAgent('Red-Team Critic') },
       );
       agentMemory.record('Red-Team Critic', criticRes.text, criticRes.modelId);
       await appendAgentLog(
@@ -3080,7 +3083,7 @@ async function startServer() {
         safetyModel,
         `Fault=${scenario.title}, Critic="${criticRes.text}". Assess go/no-go recovery status in compact JSON.`,
         AGENT_SYSTEM_TEMPLATES['Fleet Safety Officer'],
-        { allowOfflineFallback: true },
+        { allowOfflineFallback: true, nativeTools: buildNativeToolsForAgent('Fleet Safety Officer') },
       );
       agentMemory.record('Fleet Safety Officer', safetyRes.text, safetyRes.modelId);
       await appendAgentLog(
