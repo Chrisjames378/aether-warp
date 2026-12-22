@@ -124,19 +124,19 @@ const AGENT_COLORS: Record<string, string> = {
 };
 
 const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
-  'Mission Planner': 'openai-gpt-4.1-mini',
-  Director: 'openai-gpt-4o-mini',
-  'Propulsion Physicist': 'openai-gpt-4o',
-  'Red-Team Critic': 'openai-o3-mini',
-  'Naval CAD': 'openai-gpt-4.1-mini',
-  'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-  'Astrophysics Nav': 'openai-gpt-4o',
-  'Colony Robotics': 'openai-gpt-4o-mini',
-  'Quantum Metrologist': 'openai-gpt-4.1-mini',
-  'Materials Scientist': 'openai-gpt-4.1-mini',
-  'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-  'Interstellar Diplomat': 'openai-gpt-4o-mini',
-  'Fleet Safety Officer': 'openai-o3-mini',
+  'Mission Planner': 'openai-gpt-6.2-sol',
+  Director: 'openai-gpt-6.2-sol',
+  'Propulsion Physicist': 'openai-gpt-6.3-astra',
+  'Red-Team Critic': 'openai-gpt-6.3-astra',
+  'Naval CAD': 'openai-gpt-6.2-sol',
+  'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+  'Astrophysics Nav': 'openai-gpt-6.3-astra',
+  'Colony Robotics': 'openai-gpt-6.2-sol',
+  'Quantum Metrologist': 'openai-gpt-6.3-astra',
+  'Materials Scientist': 'openai-gpt-6.2-sol',
+  'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+  'Interstellar Diplomat': 'openai-gpt-6-luna',
+  'Fleet Safety Officer': 'openai-gpt-6.3-astra',
 };
 
 export default function App() {
