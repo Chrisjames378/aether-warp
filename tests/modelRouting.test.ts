@@ -49,6 +49,32 @@ test('frontier models expose verified pricing, context, and capability metadata'
   }
 });
 
+test('current Gemini model IDs map to exact Interactions API model identifiers', () => {
+  const expected = [
+    ['gemini-3.8-flash', 'gemini-3.8-flash'],
+    ['gemini-helium', 'gemini-helium'],
+    ['gemini-4-neon', 'gemini-4-neon'],
+    ['gemini-4-carbon', 'gemini-4-carbon'],
+    ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite'],
+  ] as const;
+
+  for (const [id, providerModel] of expected) {
+    assert.ok(VALID_HYBRID_MODEL_IDS.includes(id));
+    assert.equal(MODEL_PROVIDER_CONFIG[id].targetModel, providerModel);
+    assert.equal(MODEL_PROVIDER_CONFIG[id].envKey, 'GEMINI_API_KEY');
+  }
+
+  const geminiModels = expected.map(([id]) => BASE_MODEL_CATALOG.find((entry) => entry.id === id));
+  for (const model of geminiModels) {
+    assert.ok(model, 'Gemini model is registered in the catalog');
+    assert.equal(model?.contextWindowTokens, 1_048_576);
+    assert.equal(model?.maxInputTokens, 1_048_576);
+    assert.equal(model?.maxOutputTokens, 65_536);
+    assert.equal(model?.lifecycle, 'current');
+    assert.ok((model?.capabilities?.length ?? 0) >= 5);
+  }
+});
+
 test('routing escalates hard engineering and verification tasks to Astra', () => {
   assert.equal(
     selectModelForClassification('balanced', 'deep_reasoning', true, 0.95, 0.9).selectedModel,
