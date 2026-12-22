@@ -19,7 +19,7 @@ let dropped = 0;
  */
 export function recordNativeToolAudit(event: NativeToolAuditEvent): void {
   const safeEvent: NativeToolAuditEvent = {
-    role: AGENT_ROLES.includes(event.role) ? event.role : 'Unknown',
+    role: event.role !== 'Unknown' && AGENT_ROLES.includes(event.role) ? event.role : 'Unknown',
     toolName: /^[a-z][a-z0-9_]{0,63}$/.test(event.toolName) ? event.toolName : 'unknown_tool',
     outcome: event.outcome,
     durationMs: Number.isFinite(event.durationMs)
