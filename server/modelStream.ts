@@ -15,6 +15,7 @@ import {
 import { providerResilience } from './resilience';
 import { calculateModelCostUsd } from './modelPricing';
 import { callOpenAiResponses } from './openAiResponses';
+import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'openai-gpt-6.3-astra',
@@ -449,11 +450,11 @@ export async function streamHybridModelWithFallback(
   for (const id of STREAM_FAILOVER_ORDER) {
     if (!ordered.includes(id)) ordered.push(id);
   }
-  const safetyReviewRequested =
-    /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
-      `${systemInstruction}\n${prompt}`,
-    );
-  if (options.allowOfflineFallback && !safetyReviewRequested) {
+  if (shouldAllowOfflineDiagnosticFallback(
+    Boolean(options.allowOfflineFallback),
+    systemInstruction,
+    prompt,
+  )) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
