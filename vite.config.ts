@@ -48,8 +48,12 @@ export default defineConfig(() => {
                 test: /node_modules[\\/](framer-motion|motion|motion-dom|motion-utils)[\\/]/,
               },
               {
-                name: 'three-vendor',
-                test: /node_modules[\\/](@react-three|three|three-stdlib)[\\/]/,
+                name: 'three-core',
+                test: /node_modules[\\/]three[\\/]/,
+              },
+              {
+                name: 'react-three-runtime',
+                test: /node_modules[\\/](@react-three|three-stdlib)[\\/]/,
               },
             ],
           },
