@@ -58,13 +58,14 @@ Model benchmark scores alone are insufficient to choose a model for this project
 - Added streamed usage capture for GPT-6 so the same cost method is used in streaming workflows, including cached input and long-context tiers.
 - Added routing/pricing regression tests, plus Responses API payload, web-search, citation, stream and provider-error tests.
 
-### Not yet complete
+### Current implementation status and remaining work
 
-- The Responses API adapter and hosted web search are implemented for GPT-6, but internal function tools and File Search vector-store integration remain pending.
-- Gemini still uses the legacy `generateContent` adapter; Interactions API migration remains pending.
-- Non-OpenAI providers currently show configured-but-unverified when their credential exists; provider-specific model probes are still needed.
-- No live inference call was made as part of this code change. The runtime model-list probe can verify API-key access to model IDs when a key is present, but generation quality, quota, billing and hosted search remain unverified until a provider test run is explicitly enabled.
-- The test workflow must complete successfully on the resulting branch commit before this pass is marked CI-verified.
+- GPT-6 Responses and Gemini Interactions APIs are implemented for normal and streamed model calls. Both now support bounded, role-scoped native function calls in non-streaming agent execution.
+- Native function tools are read-only and cover deterministic physics, conceptual spacecraft sizing, simulated optimisation, dossier section reads, science context, cached space weather, budget/circuit status, telemetry, and the canonical fleet registry. Application authorization is checked for every call.
+- File Search/vector-store and URL-context integration remain pending. Gemini provider model-access probes remain pending; a key being present is only configured-but-unverified.
+- Managed Gemini Deep Research helper exists but is not exposed via authenticated UI/API yet; background execution requires explicit approval for provider-side storage.
+- Native function calls are not yet enabled in streamed agent responses. General streaming of text is supported.
+- No live inference or comparative model-quality benchmark was performed. CI validates TypeScript, local unit tests and mocked provider round trips, not real provider access, quotas, billing or answer quality.
 - No provider credentials were added, no paid calls were activated, and no production deployment or merge was performed.
 
 ### Primary sources
@@ -76,7 +77,7 @@ Model benchmark scores alone are insufficient to choose a model for this project
 - [OpenAI model release notes](https://help.openai.com/en/articles/9624314-model-release-notes) — GPT-6.3 Astra API release, 2026-12-11.
 - [OpenAI API changelog](https://developers.openai.com/api/docs/changelog) — API endpoint availability and model feature changes.
 - [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) — task-specific evals and continuous evaluation.
-- [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs) — Interactions API guidance; the current code is still on legacy generateContent and should be migrated separately.
+- [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs) — current model catalogue, Interactions API, native function calls, grounding and research agents.
 - [Google agent evaluation guidance](https://developers.googleblog.com/evaluating-ai-agents-moving-past-the-vibe-check/) — trajectory-aware evaluation, 2026-10-15.
 - [NVIDIA: From tool calls to task completion](https://developer.nvidia.com/blog/how-to-evaluate-ai-agents-from-tool-calls-to-task-completion) — task-level agent evaluation, 2026-09-21.
 - [TraceTrial-Bench](https://arxiv.org/abs/2610.32285) — trace-based harness reliability and failure attribution, 2026-10-23.
@@ -124,3 +125,20 @@ Google Search grounding is billed separately from model tokens. Google publishes
 - First-party Gemini function tools (physics/fleet registry) and File Search/URL-context workflows are not yet wired into the app's tool executor.
 - Added `server/geminiDeepResearch.ts` for both managed Deep Research preview agents, background start and status polling, citation extraction, prompt guardrails, and a mandatory `providerStorageConsent: 'approved'` gate. It does not run by default and is not yet exposed in the UI; a product-level consent screen and authenticated job API are still required. Background research stores the interaction by default, so it remains separate from stateless chat (`store: false`).
 - No live provider invocation, search-grounding billing test, or comparative model-quality benchmark has been performed as part of this code change.
+
+
+### Native application function tools (implementation checked 2026-12-22)
+
+The agent architecture now follows the provider's native function-call protocol rather than only inserting tool output as context text.
+
+**OpenAI Responses:** model function calls are parsed by the server; the application checks the active specialist role allowlist, validates arguments, executes only the local read-only dispatcher, and appends `function_call_output` before requesting the model's next turn.
+
+**Gemini Interactions:** model function-call steps are checked and executed by the same dispatcher. The server appends `function_result` steps and submits the full interaction history on the next stateless request with `store:false`. Function-call schemas are adapted to the Gemini schema shape.
+
+**Tool surface:** `physics_solver`, `spacecraft_sizing`, `envelope_optimizer`, `dossier_lookup`, `science_grounding`, `space_weather`, `budget_guard`, `circuit_health`, `telemetry_history`, and `fleet_registry`. Only tools allowed for the selected agent role are declared. The application verifies the role again at dispatch time. Results are bounded; simulated/derived values are explicitly labelled. There are no write, scheduling, safety-approval, circuit-reset, deployment, external-message or spending functions.
+
+**Where enabled:** direct specialist dispatch, engineering council, autonomous mission specialist stages, and fault-drill critic/safety checks. Each result carries available tool names and actual executed tool names. Tool rounds, call counts and elapsed time are bounded. Tool-enabled agent calls require a configured GPT-6 Responses or current Gemini Interactions route; they do not silently downgrade to offline mocks or legacy providers.
+
+**Current boundary:** native function calling is not enabled in the streamed execution path yet. File Search/vector stores and URL-context tools are not connected. Deep Research remains a separate provider-stored background workflow and is not exposed until an authenticated consent UI/API is built.
+
+Latest verified CI for branch head `0f66f9c994ecd8d1f1be3715b9049fa639167c25`: 87/87 unit tests passed, TypeScript passed, Vite production build passed. The native function-call tests mock both providers and prove the application round-trip/authorization logic; they do not prove real provider access or model quality.
