@@ -26,7 +26,7 @@ import { callOpenAiResponses } from './openAiResponses';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
-import type { NativeAgentToolBundle } from './nativeAgentTools';
+import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './nativeAgentTools';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1224,7 +1224,9 @@ export async function invokeSingleModel(
         providerModelId: cfg.targetModel!,
         apiKey,
         prompt,
-        systemInstruction,
+        systemInstruction: options.nativeTools
+          ? buildNativeToolSystemInstruction(systemInstruction, options.nativeTools)
+          : systemInstruction,
         nativeTools: options.nativeTools,
       });
       const hasUsage =
@@ -1361,7 +1363,9 @@ export async function invokeSingleModel(
           modelId,
           providerModelId: cfg.targetModel ?? 'gemini-helium',
           prompt,
-          systemInstruction,
+          systemInstruction: options.nativeTools
+            ? buildNativeToolSystemInstruction(systemInstruction, options.nativeTools)
+            : systemInstruction,
           nativeTools: options.nativeTools,
         });
       } catch (err) {
