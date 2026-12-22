@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "registryTitle": "Aether Fleet conceptual vessel registry",
+  "evidenceNotice": "Conceptual catalogue only. Values marked proposed or hypothesis are not validated engineering specifications. Null means not defined, not zero.",
+  "vessels": [
+    {
+      "id": "seed",
+      "name": "Robotic Colony Seed Ship",
+      "role": "Autonomous colony infrastructure precursor",
+      "registryBasis": "source-derived",
+      "evidenceClass": "derived",
+      "status": "Source-derived",
+      "massKg": 42800,
+      "massLabel": "42,800 kg",
+      "crewCount": 0,
+      "crewLabel": "0 (autonomous)",
+      "propulsion": "TBD",
+      "powerLabel": "TBD",
+      "statedPowerGw": null,
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "12 quadruped surface scouts",
+      "notes": "Autonomous Von Neumann seed-ship concept. Multi-axis electron-beam and regolith sintering fabricators. Dimensions, propulsion, power and performance are unspecified.",
+      "mission": "Colony precursor",
+      "icon": "⌘",
+      "sourceTraceability": "Source citation not attached in this repository; verify the 42,800 kg figure before external engineering use.",
+      "performance": {
+        "speedKmS": null,
+        "costUsdBillions": null,
+        "basis": "No propulsion source data in the catalogue; speed and cost are not estimated."
+      }
+    },
+    {
+      "id": "warp",
+      "name": "AETHER-WARP",
+      "role": "Unmanned autonomous interstellar R&D vessel",
+      "registryBasis": "source-derived",
+      "evidenceClass": "hypothesis",
+      "status": "Source-derived · theoretical",
+      "massKg": null,
+      "massLabel": "TBD",
+      "crewCount": 0,
+      "crewLabel": "0",
+      "propulsion": "Alcubierre–Lentz soliton geometry (theoretical)",
+      "powerLabel": "4.8 GW p–B11 fusion (stated concept)",
+      "statedPowerGw": 4.8,
+      "statedPowerBasis": "Stated concept parameter only; not independently validated",
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "TBD",
+      "notes": "Dual counter-rotating REBCO superconducting plasma toroids (28 T). Stated target: Warp Factor 10.0c. Destination reference: Proxima Centauri b (4.24 light-years). None of these propulsion or performance claims are demonstrated capabilities.",
+      "mission": "Interstellar R&D",
+      "icon": "✧",
+      "sourceTraceability": "Concept parameters only. No experimental validation or verified engineering source is recorded.",
+      "performance": {
+        "speedKmS": null,
+        "costUsdBillions": null,
+        "basis": "No physically validated cruise speed or credible build-cost estimate exists for the speculative warp architecture."
+      }
+    },
+    {
+      "id": "explorer",
+      "name": "Deep-Space Explorer",
+      "role": "Long-duration autonomous exploration platform",
+      "registryBasis": "proposed",
+      "evidenceClass": "hypothesis",
+      "status": "Proposed",
+      "massKg": null,
+      "massLabel": "TBD",
+      "crewCount": null,
+      "crewLabel": "TBD",
+      "propulsion": "Proposed: nuclear-electric / hybrid",
+      "powerLabel": "TBD",
+      "statedPowerGw": null,
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "Proposed: modular science payloads",
+      "notes": "Proposed fleet extension. Mass, dimensions, propulsion ratings, payload capacity and performance require engineering definition.",
+      "mission": "Outer-system survey",
+      "icon": "◇",
+      "sourceTraceability": "Proposed concept; no source specification or validated design baseline.",
+      "performance": {
+        "speedKmS": [
+          20,
+          50
+        ],
+        "costUsdBillions": [
+          5,
+          15
+        ],
+        "basis": "Proposed advanced nuclear-electric / hybrid planning envelope; mission and propulsion design not yet defined."
+      }
+    },
+    {
+      "id": "research",
+      "name": "Scientific Research Vessel",
+      "role": "Multi-discipline deep-space laboratory",
+      "registryBasis": "proposed",
+      "evidenceClass": "hypothesis",
+      "status": "Proposed",
+      "massKg": null,
+      "massLabel": "TBD",
+      "crewCount": null,
+      "crewLabel": "TBD",
+      "propulsion": "Proposed: hybrid propulsion",
+      "powerLabel": "TBD",
+      "statedPowerGw": null,
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "Proposed: modular laboratory",
+      "notes": "Proposed fleet extension. Habitat, life support, shielding, laboratory volume and power budgets are TBD.",
+      "mission": "Orbital science",
+      "icon": "⌬",
+      "sourceTraceability": "Proposed concept; no source specification or validated design baseline.",
+      "performance": {
+        "speedKmS": [
+          15,
+          35
+        ],
+        "costUsdBillions": [
+          8,
+          25
+        ],
+        "basis": "Proposed hybrid science-vessel planning envelope; habitat and laboratory requirements are TBD."
+      }
+    },
+    {
+      "id": "carrier",
+      "name": "Heavy Interstellar Carrier",
+      "role": "Large-volume logistics and deployment platform",
+      "registryBasis": "proposed",
+      "evidenceClass": "hypothesis",
+      "status": "Proposed",
+      "massKg": null,
+      "massLabel": "TBD",
+      "crewCount": null,
+      "crewLabel": "TBD",
+      "propulsion": "Proposed: high-efficiency propulsion",
+      "powerLabel": "TBD",
+      "statedPowerGw": null,
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "Proposed: modular cargo bays",
+      "notes": "Proposed fleet extension. Cargo capacity, structural design, propulsion and thermal rejection are TBD.",
+      "mission": "Logistics and cargo",
+      "icon": "▱",
+      "sourceTraceability": "Proposed concept; no source specification or validated design baseline.",
+      "performance": {
+        "speedKmS": [
+          10,
+          25
+        ],
+        "costUsdBillions": [
+          25,
+          80
+        ],
+        "basis": "Proposed high-mass logistics planning envelope; cargo and propulsion architecture are TBD."
+      }
+    },
+    {
+      "id": "scout",
+      "name": "Autonomous Scout",
+      "role": "Small uncrewed reconnaissance craft",
+      "registryBasis": "proposed",
+      "evidenceClass": "hypothesis",
+      "status": "Proposed",
+      "massKg": null,
+      "massLabel": "TBD",
+      "crewCount": 0,
+      "crewLabel": "0 (proposed)",
+      "propulsion": "Proposed: electric propulsion",
+      "powerLabel": "TBD",
+      "statedPowerGw": null,
+      "lengthM": null,
+      "lengthLabel": "TBD",
+      "capacity": "Proposed: sensor package",
+      "notes": "Proposed fleet extension. Endurance, communications, autonomy limits and propulsion performance are TBD.",
+      "mission": "Autonomous scouting",
+      "icon": "⌁",
+      "sourceTraceability": "Proposed concept; no source specification or validated design baseline.",
+      "performance": {
+        "speedKmS": [
+          30,
+          80
+        ],
+        "costUsdBillions": [
+          0.5,
+          2
+        ],
+        "basis": "Proposed small uncrewed electric-propulsion planning envelope; endurance and power are TBD."
+      }
+    }
+  ]
+}
