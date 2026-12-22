@@ -332,7 +332,7 @@ export const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
     provider: 'Google Gemini',
     tier: 'reasoning',
     thinkingDepth: 'Low / Medium / High',
-    costPer1kUsd: 0.0045,
+    costPer1kUsd: 0.00225,
     inputUsdPerMillion: 0.75,
     outputUsdPerMillion: 3.75,
     cachedInputUsdPerMillion: 0.075,
@@ -1379,9 +1379,14 @@ export async function invokeSingleModel(
         citations: response.citations,
         usedWebSearch: response.usedGoogleSearch,
         googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
-        costNote: response.usedGoogleSearch
-          ? 'Google Search grounding charges are separate from token charges and depend on the account monthly quota; reconcile search usage against the provider invoice.'
-          : undefined,
+        costNote: [
+          response.usedGoogleSearch
+            ? 'Google Search is billed per executed search query: the first 5,000 requests per month are shared free across Gemini 3+ models, then USD 14 per 1,000 requests. One prompt may trigger multiple queries, and visible query counts are not the billing count.'
+            : '',
+          response.cachedInputTokens
+            ? 'The estimate applies cached-input token discounts but does not include any separate cache-storage duration charges that may apply.'
+            : '',
+        ].filter(Boolean).join(' ') || undefined,
         latencyMs: Date.now() - started,
       };
     });
@@ -1427,10 +1432,14 @@ export async function invokeSingleModel(
 }
 
 const FAILOVER_ORDER: readonly HybridModelId[] = [
-  'openai-gpt-4o-mini',
-  'openai-gpt-4.1-mini',
-  'openai-gpt-4o',
-  'openai-o3-mini',
+  // Current frontier-capable provider fallbacks precede legacy GPT-4/o3 routes.
+  'gemini-3.8-flash',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-helium',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'gemini-3.5-flash-lite',
   'xai-grok-3-mini',
   'openrouter-auto',
   'groq-llama-3.3-70b',
@@ -1442,13 +1451,12 @@ const FAILOVER_ORDER: readonly HybridModelId[] = [
   'anthropic-claude-haiku',
   'anthropic-claude-sonnet',
   'mistral-large',
-  'ollama-local',
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-helium',
-  'gemini-4-neon',
-  'gemini-4-carbon',
+  'openai-gpt-4o-mini',
+  'openai-gpt-4.1-mini',
+  'openai-gpt-4o',
+  'openai-o3-mini',
   'gemini-4-hydrogen-low',
+  'ollama-local',
 ];
 
 export async function callHybridModelWithFallback(
