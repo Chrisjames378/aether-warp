@@ -2,22 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateModelCostUsd, PUBLISHED_MODEL_PRICING } from '../server/modelPricing';
 
-test('frontier model pricing uses published input and output rates independently', () => {
+test('frontier model short-context pricing uses published input and output rates independently', () => {
   assert.equal(
-    calculateModelCostUsd('openai-gpt-6.3-astra', 1_000_000, 1_000_000, 0).costUsd,
-    48,
+    calculateModelCostUsd('openai-gpt-6.3-astra', 100_000, 100_000, 0).costUsd,
+    4.8,
   );
   assert.equal(
-    calculateModelCostUsd('openai-gpt-6.2-sol', 1_000_000, 1_000_000, 0).costUsd,
-    12,
+    calculateModelCostUsd('openai-gpt-6.2-sol', 100_000, 100_000, 0).costUsd,
+    1.2,
   );
   assert.equal(
-    calculateModelCostUsd('openai-gpt-6.1-terra', 1_000_000, 1_000_000, 0).costUsd,
-    6,
-  );
-  assert.equal(
-    calculateModelCostUsd('openai-gpt-6-luna', 1_000_000, 1_000_000, 0).costUsd,
+    calculateModelCostUsd('openai-gpt-6.1-terra', 100_000, 100_000, 0).costUsd,
     0.6,
+  );
+  assert.equal(
+    calculateModelCostUsd('openai-gpt-6-luna', 100_000, 100_000, 0).costUsd,
+    0.06,
   );
 });
 
@@ -49,12 +49,12 @@ test('long-context pricing applies the published long rates to the entire reques
 test('cached input tokens use the discounted cached rate', () => {
   const result = calculateModelCostUsd(
     'openai-gpt-6.3-astra',
-    1_000_000,
+    200_000,
     1_000_000,
     0,
     0,
-    { cachedInputTokens: 500_000 },
+    { cachedInputTokens: 100_000 },
   );
-  assert.equal(result.costUsd, 44.2);
+  assert.equal(result.costUsd, 40.84);
   assert.equal(result.basis, 'published-input-output-rates');
 });
