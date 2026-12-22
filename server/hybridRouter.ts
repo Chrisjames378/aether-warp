@@ -571,9 +571,9 @@ export function selectModelForSpecialist(
   if (risk.safetyCritical) reasons.push('safety-critical task');
   if (risk.securitySensitive) reasons.push('security-sensitive task');
   if (risk.novelPhysics) reasons.push('unvalidated or novel physics');
-  if (risk.lowConfidence || confidence < 0.65) reasons.push('low classifier confidence');
+  if (risk.lowConfidence || !Number.isFinite(confidence) || confidence < 0.65) reasons.push('low or invalid classifier confidence');
   if (risk.independentVerification) reasons.push('independent verification requested');
-  if (complexityTier === 'deep_reasoning' || complexityScore >= 0.85) {
+  if (complexityTier === 'deep_reasoning' || !Number.isFinite(complexityScore) || complexityScore >= 0.85) {
     reasons.push('deep reasoning complexity');
   }
 
