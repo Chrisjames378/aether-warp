@@ -1,3 +1,4 @@
+import { ENGINEERING_EVIDENCE_BOUNDARY } from '../src/shared/evidencePolicy';
 import {
   AgentMemoryItem,
   AgentRole,
@@ -262,5 +263,5 @@ export function buildAgentToolContext(params: {
     }
   }
 
-  return parts.join('\n');
+  return [ENGINEERING_EVIDENCE_BOUNDARY, ...parts].join('\n');
 }
