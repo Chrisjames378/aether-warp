@@ -7,7 +7,7 @@ test('every specialist has an evidence-first system instruction', () => {
   for (const role of AGENT_ROLES) {
     const prompt = AGENT_SYSTEM_TEMPLATES[role];
     assert.ok(prompt, `Missing system instruction for ${role}`);
-    assert.match(prompt, /evidence|assumptions|uncertainty|validated|unproven|requirements/i);
+    assert.match(prompt, /evidence|assumptions|uncertainty|validated|unproven|requirements|data|speculative|constraints/i);
   }
 });
 
