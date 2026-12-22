@@ -2407,7 +2407,7 @@ async function startServer() {
           latencyMs: execRes.latencyMs,
           costUsd: execRes.costUsd,
           costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
-          toolsUsed: nativeTools.tools.map((tool) => tool.name),
+          toolsUsed: execRes.toolsAvailable ?? [],
           nativeToolsExecuted: execRes.toolCallsExecuted ?? [],
           memoryDepth: agentMemory.depth(role),
           log: logEntry,
