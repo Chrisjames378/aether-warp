@@ -823,7 +823,14 @@ async function startServer() {
     message: string,
     tokens: number,
     costUsd: number,
-    meta?: { modelId?: string; provider?: string; latencyMs?: number; error?: boolean },
+    meta?: {
+      modelId?: string;
+      provider?: string;
+      latencyMs?: number;
+      toolsAvailable?: string[];
+      toolCallsExecuted?: string[];
+      error?: boolean;
+    },
   ): Promise<AgentLogEntry> {
     addSpend(costUsd);
     const entry: AgentLogEntry = {
@@ -833,6 +840,8 @@ async function startServer() {
       modelId: meta?.modelId,
       provider: meta?.provider,
       latencyMs: meta?.latencyMs,
+      toolsAvailable: meta?.toolsAvailable,
+      nativeToolsExecuted: meta?.toolCallsExecuted,
       message,
       tokens,
       costUsd: Number(costUsd.toFixed(4)),
@@ -2290,7 +2299,7 @@ async function startServer() {
         latencyMs: execRes.latencyMs,
         costUsd: execRes.costUsd,
         costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
-        toolsUsed: nativeTools.tools.map((tool) => tool.name),
+        toolsUsed: execRes.toolsAvailable ?? [],
         nativeToolsExecuted: execRes.toolCallsExecuted ?? [],
         memoryDepth: agentMemory.depth(role),
         log: logEntry,
@@ -2918,7 +2927,8 @@ async function startServer() {
           latencyMs: execRes.latencyMs,
           costUsd: execRes.costUsd,
           costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
-          toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+          toolsUsed: [],
+          nativeToolsExecuted: [],
           memoryDepth: agentMemory.depth(role),
           log: logEntry,
           timestamp: new Date().toISOString(),
