@@ -21,6 +21,7 @@ import {
 } from './providerConfig';
 import { executeWithResilience, providerResilience } from './resilience';
 import { agentMemory, AGENT_TOOL_ALLOWLISTS } from './agentMemory';
+import { calculateModelCostUsd } from './modelPricing';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -33,6 +34,10 @@ export class HybridRouterError extends Error {
 }
 
 export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
   'openai-gpt-4o-mini',
   'openai-gpt-4.1-mini',
   'openai-gpt-4o',
@@ -62,6 +67,74 @@ export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
 ];
 
 export const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
+  {
+    id: 'openai-gpt-6.3-astra',
+    label: 'OpenAI GPT-6.3 Astra (Frontier Research & Engineering)',
+    provider: 'OpenAI',
+    tier: 'deep-reasoning',
+    thinkingDepth: 'High / XHigh / Max reasoning',
+    costPer1kUsd: 0.024,
+    inputUsdPerMillion: 8,
+    outputUsdPerMillion: 40,
+    pricingSource: 'https://developers.openai.com/api/docs/models',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['deep-analysis', 'coding', 'mathematics', 'science', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Current flagship for the hardest research, complex engineering synthesis, code review, and independent red-team work. Provider access must be verified at runtime.',
+  },
+  {
+    id: 'openai-gpt-6.2-sol',
+    label: 'OpenAI GPT-6.2 Sol (Advanced Generalist & Coding)',
+    provider: 'OpenAI',
+    tier: 'reasoning',
+    thinkingDepth: 'Low / Medium / High / XHigh / Max reasoning',
+    costPer1kUsd: 0.006,
+    inputUsdPerMillion: 2,
+    outputUsdPerMillion: 10,
+    pricingSource: 'https://developers.openai.com/api/docs/models',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['analysis', 'coding', 'mathematics', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'High-capability everyday model for software engineering, technical planning, structured synthesis, and specialist work.',
+  },
+  {
+    id: 'openai-gpt-6.1-terra',
+    label: 'OpenAI GPT-6.1 Terra (Visual Reasoning & Fast Precision)',
+    provider: 'OpenAI',
+    tier: 'fast',
+    thinkingDepth: 'None / Low / Medium / High / XHigh / Max reasoning',
+    costPer1kUsd: 0.003,
+    inputUsdPerMillion: 1,
+    outputUsdPerMillion: 5,
+    pricingSource: 'https://developers.openai.com/api/docs/models',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['visual-reasoning', 'structured-writing', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Efficient model for visual inspection, routine technical review, and precision workflows where latency and cost matter.',
+  },
+  {
+    id: 'openai-gpt-6-luna',
+    label: 'OpenAI GPT-6 Luna (Low-Cost High-Volume)',
+    provider: 'OpenAI',
+    tier: 'eco',
+    thinkingDepth: 'Fast / focused reasoning',
+    costPer1kUsd: 0.0003,
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0.5,
+    pricingSource: 'https://developers.openai.com/api/docs/models',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['summarization', 'classification', 'structured-output', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Low-cost model for intake, classification, triage, routine summaries, and high-volume assistant tasks.',
+  },
   {
     id: 'openai-gpt-4o-mini',
     label: 'OpenAI GPT-4o Mini (Lightweight)',
@@ -315,49 +388,49 @@ export const STRATEGY_AGENT_PRESETS: Record<
   Record<AgentRole, HybridModelId>
 > = {
   eco: {
-    'Mission Planner': 'openai-gpt-4o-mini',
-    Director: 'openai-gpt-4o-mini',
-    'Propulsion Physicist': 'openai-gpt-4.1-mini',
-    'Red-Team Critic': 'openai-gpt-4.1-mini',
-    'Naval CAD': 'openai-gpt-4o-mini',
-    'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-    'Astrophysics Nav': 'openai-gpt-4o-mini',
-    'Colony Robotics': 'openai-gpt-4o-mini',
-    'Quantum Metrologist': 'openai-gpt-4o-mini',
-    'Materials Scientist': 'openai-gpt-4o-mini',
-    'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-    'Interstellar Diplomat': 'openai-gpt-4o-mini',
-    'Fleet Safety Officer': 'openai-gpt-4.1-mini',
+    'Mission Planner': 'openai-gpt-6-luna',
+    Director: 'openai-gpt-6-luna',
+    'Propulsion Physicist': 'openai-gpt-6.2-sol',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+    'Astrophysics Nav': 'openai-gpt-6.2-sol',
+    'Colony Robotics': 'openai-gpt-6-luna',
+    'Quantum Metrologist': 'openai-gpt-6.2-sol',
+    'Materials Scientist': 'openai-gpt-6.2-sol',
+    'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+    'Interstellar Diplomat': 'openai-gpt-6-luna',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
   balanced: {
-    'Mission Planner': 'openai-gpt-4.1-mini',
-    Director: 'openai-gpt-4o-mini',
-    'Propulsion Physicist': 'openai-gpt-4o',
-    'Red-Team Critic': 'openai-o3-mini',
-    'Naval CAD': 'openai-gpt-4.1-mini',
-    'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-    'Astrophysics Nav': 'openai-gpt-4o',
-    'Colony Robotics': 'openai-gpt-4o-mini',
-    'Quantum Metrologist': 'openai-gpt-4.1-mini',
-    'Materials Scientist': 'openai-gpt-4.1-mini',
-    'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-    'Interstellar Diplomat': 'openai-gpt-4o-mini',
-    'Fleet Safety Officer': 'openai-o3-mini',
+    'Mission Planner': 'openai-gpt-6.2-sol',
+    Director: 'openai-gpt-6.2-sol',
+    'Propulsion Physicist': 'openai-gpt-6.3-astra',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+    'Astrophysics Nav': 'openai-gpt-6.3-astra',
+    'Colony Robotics': 'openai-gpt-6.2-sol',
+    'Quantum Metrologist': 'openai-gpt-6.3-astra',
+    'Materials Scientist': 'openai-gpt-6.2-sol',
+    'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+    'Interstellar Diplomat': 'openai-gpt-6-luna',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
   rigor: {
-    'Mission Planner': 'openai-gpt-4o',
-    Director: 'openai-gpt-4.1-mini',
-    'Propulsion Physicist': 'openai-o3-mini',
-    'Red-Team Critic': 'openai-o3-mini',
-    'Naval CAD': 'openai-gpt-4o',
-    'Exo-Suit BioMed': 'openai-gpt-4.1-mini',
-    'Astrophysics Nav': 'openai-gpt-4o',
-    'Colony Robotics': 'openai-gpt-4.1-mini',
-    'Quantum Metrologist': 'openai-gpt-4o',
-    'Materials Scientist': 'openai-gpt-4o',
-    'Flight Ops Surgeon': 'openai-gpt-4.1-mini',
-    'Interstellar Diplomat': 'openai-gpt-4.1-mini',
-    'Fleet Safety Officer': 'openai-o3-mini',
+    'Mission Planner': 'openai-gpt-6.3-astra',
+    Director: 'openai-gpt-6.2-sol',
+    'Propulsion Physicist': 'openai-gpt-6.3-astra',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.3-astra',
+    'Astrophysics Nav': 'openai-gpt-6.3-astra',
+    'Colony Robotics': 'openai-gpt-6.2-sol',
+    'Quantum Metrologist': 'openai-gpt-6.3-astra',
+    'Materials Scientist': 'openai-gpt-6.3-astra',
+    'Flight Ops Surgeon': 'openai-gpt-6.3-astra',
+    'Interstellar Diplomat': 'openai-gpt-6.2-sol',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
 };
 
@@ -504,28 +577,63 @@ export function formatUpstreamApiError(err: unknown): {
   };
 }
 
-export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
-  let hasOllama = false;
-  const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
-  if (ollamaUrl && isSafeProviderUrl(ollamaUrl)) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 900);
-      const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      hasOllama = res.ok;
-    } catch {
-      hasOllama = false;
-    }
-  }
+const OPENAI_FRONTIER_MODEL_IDS = new Set<HybridModelId>([
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
+]);
 
-  return BASE_MODEL_CATALOG.map((item) => {
-    const available =
-      item.provider === 'Local Ollama' ? hasOllama : isModelConfiguredInEnv(item.id);
-    return { ...item, available };
-  });
+const openAiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+
+async function verifyOpenAiModelAccess(modelId: string, apiKey: string): Promise<HybridModelDescriptor['availabilityState']> {
+  const cacheKey = `${modelId}:${apiKey.slice(-6)}`;
+  const cached = openAiModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(modelId)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(2_500),
+    });
+    if (response.ok) state = 'model-verified';
+    else if (response.status === 401 || response.status === 403) state = 'credential-rejected';
+    else if (response.status === 404) state = 'model-unavailable';
+  } catch {
+    state = 'configured-unverified';
+  }
+  openAiModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
+  return Promise.all(BASE_MODEL_CATALOG.map(async (item) => {
+    if (item.offline) {
+      return { ...item, available: true, availabilityState: 'offline' as const };
+    }
+
+    const configured = isModelConfiguredInEnv(item.id);
+    if (!configured) {
+      return { ...item, available: false, availabilityState: 'credential-missing' as const };
+    }
+
+    if (OPENAI_FRONTIER_MODEL_IDS.has(item.id) && item.provider === 'OpenAI') {
+      const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+      const availabilityState = apiKey
+        ? await verifyOpenAiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
+        : 'credential-missing';
+      return {
+        ...item,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    // Legacy adapters are credential-configured, but are not yet probed against
+    // a provider model catalogue. Keep that distinction visible to the UI/API.
+    return { ...item, available: true, availabilityState: 'configured-unverified' as const };
+  }));
 }
 
 export function getModelCostRate(modelId: HybridModelId): number {
@@ -539,81 +647,72 @@ const COMPLEXITY_RUBRIC_CRITERIA = [
   'Deep architectural design, formal physics proof, or complex root-cause debugging.',
 ];
 
-function selectModelForClassification(
+export function selectModelForClassification(
   strategy: HybridStrategy,
   complexityTier: TaskComplexityTier,
   requiresCodingOrMath: boolean,
   complexityScore: number,
   confidence: number,
 ): { selectedModel: HybridModelId; rationale: string } {
+  const deepTask = complexityTier === 'deep_reasoning' || complexityScore >= 0.78;
+  const codeTask = complexityTier === 'complex_coding' || requiresCodingOrMath;
+
+  if (deepTask) {
+    return {
+      selectedModel: 'openai-gpt-6.3-astra',
+      rationale: 'Frontier model selected for deep reasoning, complex engineering analysis, or high-risk technical review.',
+    };
+  }
+
   if (strategy === 'eco') {
-    if (complexityTier === 'deep_reasoning' || (requiresCodingOrMath && complexityScore > 0.72)) {
+    if (codeTask || complexityTier === 'standard') {
       return {
-        selectedModel: 'openai-gpt-4o',
-        rationale:
-          'Eco override escalated to OpenAI GPT-4o due to high coding/proof complexity score.',
-      };
-    }
-    if (complexityTier === 'complex_coding' || complexityTier === 'standard') {
-      return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale: 'Eco tier routed moderate/coding task to fast OpenAI GPT-4.1 Mini.',
+        selectedModel: 'openai-gpt-6.2-sol',
+        rationale: 'Cost-aware policy uses GPT-6.2 Sol for coding and multi-step analysis; deep tasks still escalate to Astra.',
       };
     }
     return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Simple task routed to lightweight OpenAI GPT-4o Mini for minimal latency and cost.',
+      selectedModel: 'openai-gpt-6-luna',
+      rationale: 'Low-complexity task routed to GPT-6 Luna for high-volume, low-cost handling.',
     };
   }
 
   if (strategy === 'rigor') {
-    if (complexityTier === 'simple' && !requiresCodingOrMath && confidence >= 0.85) {
+    if (codeTask || complexityScore >= 0.55 || confidence < 0.75) {
       return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale:
-          'High-confidence simple prompt routed to OpenAI GPT-4.1 Mini under Max Rigor policy.',
-      };
-    }
-    if (complexityTier === 'deep_reasoning' || complexityScore >= 0.75) {
-      return {
-        selectedModel: 'openai-o3-mini',
-        rationale:
-          'Deep reasoning/architectural task routed to OpenAI o3-mini for maximum proof rigor.',
+        selectedModel: 'openai-gpt-6.3-astra',
+        rationale: 'Rigor policy escalates coding, uncertain, or technically dense work to GPT-6.3 Astra.',
       };
     }
     return {
-      selectedModel: 'openai-gpt-4o',
-      rationale: 'Complex STEM/coding task routed to OpenAI GPT-4o under Max Rigor policy.',
+      selectedModel: 'openai-gpt-6.2-sol',
+      rationale: 'Moderate, high-confidence task routed to GPT-6.2 Sol under the rigor policy.',
     };
   }
 
   if (complexityTier === 'simple' && !requiresCodingOrMath && complexityScore < 0.35) {
     return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Calibrated simple request routed to lightweight OpenAI GPT-4o Mini (minimal latency).',
+      selectedModel: 'openai-gpt-6-luna',
+      rationale: 'Simple request routed to low-cost GPT-6 Luna.',
     };
   }
-  if (complexityTier === 'deep_reasoning' || complexityScore >= 0.8) {
+
+  if (codeTask) {
     return {
-      selectedModel: 'openai-o3-mini',
-      rationale: 'High-complexity architectural/proof prompt escalated to OpenAI o3-mini.',
+      selectedModel: 'openai-gpt-6.2-sol',
+      rationale: 'Coding or quantitative STEM task routed to GPT-6.2 Sol, with Astra reserved for deeper or higher-risk work.',
     };
   }
-  if (complexityTier === 'complex_coding' || requiresCodingOrMath) {
-    return {
-      selectedModel: 'openai-gpt-4o',
-      rationale: 'Coding or quantitative STEM task routed to OpenAI GPT-4o.',
-    };
-  }
+
   return {
-    selectedModel: 'openai-gpt-4.1-mini',
-    rationale: 'Standard multi-factor synthesis routed to OpenAI GPT-4.1 Mini.',
+    selectedModel: 'openai-gpt-6.2-sol',
+    rationale: 'Standard multi-factor synthesis routed to GPT-6.2 Sol.',
   };
 }
 
 const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
+  'openai-gpt-6-luna',
+  'gemini-3.1-flash-lite',
   'openai-gpt-4o-mini',
   'groq-llama-3.3-70b',
   'xai-grok-3-mini',
@@ -826,6 +925,9 @@ export interface HybridCallResult {
   tokens: number;
   costUsd: number;
   latencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costBasis?: 'published-input-output-rates' | 'blended-fallback-estimate';
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -882,7 +984,11 @@ export async function callOpenAiCompatibleProvider(params: {
   }
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
-    usage?: { total_tokens?: number };
+    usage?: {
+      total_tokens?: number;
+      prompt_tokens?: number;
+      completion_tokens?: number;
+    };
   };
   const text = (data.choices?.[0]?.message?.content ?? '').trim();
   if (!text) {
@@ -891,14 +997,31 @@ export async function callOpenAiCompatibleProvider(params: {
       502,
     );
   }
+  const inputTokens = data.usage?.prompt_tokens;
+  const outputTokens = data.usage?.completion_tokens;
+  const hasUsageBreakdown =
+    Number.isFinite(inputTokens) && Number.isFinite(outputTokens);
   const tokens =
-    data.usage?.total_tokens ?? Math.round((params.prompt.length + text.length) / 4);
+    data.usage?.total_tokens ??
+    (hasUsageBreakdown
+      ? Number(inputTokens) + Number(outputTokens)
+      : Math.round((params.prompt.length + text.length) / 4));
+  const estimatedCost = calculateModelCostUsd(
+    params.modelId,
+    hasUsageBreakdown ? inputTokens : undefined,
+    hasUsageBreakdown ? outputTokens : undefined,
+    params.costRate,
+    hasUsageBreakdown ? undefined : tokens,
+  );
   return {
     text,
     modelId: params.modelId,
     provider: params.provider,
     tokens,
-    costUsd: Number(((tokens / 1000) * params.costRate).toFixed(4)),
+    inputTokens: hasUsageBreakdown ? inputTokens : undefined,
+    outputTokens: hasUsageBreakdown ? outputTokens : undefined,
+    costUsd: estimatedCost.costUsd,
+    costBasis: estimatedCost.basis,
     latencyMs: Date.now() - params.started,
   };
 }
