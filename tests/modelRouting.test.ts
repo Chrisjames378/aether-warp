@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BASE_MODEL_CATALOG,
+  STRATEGY_AGENT_PRESETS,
+  VALID_HYBRID_MODEL_IDS,
+  selectModelForClassification,
+} from '../server/hybridRouter';
+import { MODEL_PROVIDER_CONFIG } from '../server/providerConfig';
+import { AGENT_ROLES } from '../src/shared/warpTypes';
+
+const frontierIds = [
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
+] as const;
+
+test('current GPT-6 catalogue entries map to exact provider model identifiers', () => {
+  const expected = [
+    ['openai-gpt-6.3-astra', 'gpt-6.3-astra'],
+    ['openai-gpt-6.2-sol', 'gpt-6.2-sol'],
+    ['openai-gpt-6.1-terra', 'gpt-6.1-terra'],
+    ['openai-gpt-6-luna', 'gpt-6-luna'],
+  ] as const;
+
+  for (const [id, providerModel] of expected) {
+    assert.ok(VALID_HYBRID_MODEL_IDS.includes(id));
+    assert.equal(MODEL_PROVIDER_CONFIG[id].targetModel, providerModel);
+    assert.equal(MODEL_PROVIDER_CONFIG[id].envKey, 'OPENAI_API_KEY');
+    assert.equal(MODEL_PROVIDER_CONFIG[id].baseUrl, 'https://api.openai.com/v1/chat/completions');
+  }
+});
+
+test('frontier models expose verified pricing, context, and capability metadata', () => {
+  for (const id of frontierIds) {
+    const model = BASE_MODEL_CATALOG.find((entry) => entry.id === id);
+    assert.ok(model, `Missing catalogue entry for ${id}`);
+    assert.ok(model?.inputUsdPerMillion !== undefined);
+    assert.ok(model?.outputUsdPerMillion !== undefined);
+    assert.equal(model?.pricingVerifiedAt, '2026-12-22');
+    assert.equal(model?.contextWindowTokens, 1_050_000);
+    assert.equal(model?.maxOutputTokens, 128_000);
+    assert.ok((model?.capabilities?.length ?? 0) >= 4);
+  }
+});
+
+test('routing escalates hard engineering and verification tasks to Astra', () => {
+  assert.equal(
+    selectModelForClassification('balanced', 'deep_reasoning', true, 0.95, 0.9).selectedModel,
+    'openai-gpt-6.3-astra',
+  );
+  assert.equal(
+    selectModelForClassification('rigor', 'complex_coding', true, 0.6, 0.5).selectedModel,
+    'openai-gpt-6.3-astra',
+  );
+});
+
+test('routing uses Sol for coding and Luna for simple high-volume tasks', () => {
+  assert.equal(
+    selectModelForClassification('balanced', 'complex_coding', true, 0.6, 0.9).selectedModel,
+    'openai-gpt-6.2-sol',
+  );
+  assert.equal(
+    selectModelForClassification('eco', 'simple', false, 0.1, 0.95).selectedModel,
+    'openai-gpt-6-luna',
+  );
+});
+
+test('every specialist preset uses the new GPT-6 model family', () => {
+  for (const strategy of ['eco', 'balanced', 'rigor'] as const) {
+    for (const role of AGENT_ROLES) {
+      assert.ok(
+        frontierIds.includes(STRATEGY_AGENT_PRESETS[strategy][role] as (typeof frontierIds)[number]),
+        `${strategy} preset for ${role} still uses a legacy model`,
+      );
+    }
+  }
+});
