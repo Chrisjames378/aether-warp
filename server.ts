@@ -75,6 +75,7 @@ import {
 import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
+import { recordNativeToolAudit } from './server/nativeToolAudit';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -891,6 +892,7 @@ async function startServer() {
       dailySpendUsd: missionState.dailySpendUsd,
       budgetUsd: missionState.budgetUsd,
       telemetryHistory: missionState.telemetryHistory,
+      onToolAudit: recordNativeToolAudit,
     });
   }
 
