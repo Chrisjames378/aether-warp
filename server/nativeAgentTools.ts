@@ -30,7 +30,7 @@ export type NativeToolSchema = {
 };
 
 export interface NativeToolAuditEvent {
-  role: AgentRole;
+  role: AgentRole | 'Unknown';
   toolName: string;
   outcome: 'success' | 'denied' | 'error';
   durationMs: number;
