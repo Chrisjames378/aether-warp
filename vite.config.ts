@@ -30,6 +30,32 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/,
+              },
+              {
+                name: 'chart-vendor',
+                test: /node_modules[\\/](recharts|d3-[^\\/]+)[\\/]/,
+              },
+              {
+                name: 'motion-vendor',
+                test: /node_modules[\\/](framer-motion|motion|motion-dom|motion-utils)[\\/]/,
+              },
+              {
+                name: 'three-vendor',
+                test: /node_modules[\\/](@react-three|three|three-stdlib)[\\/]/,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),
