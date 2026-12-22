@@ -129,3 +129,30 @@ test('Gemini does not execute a function call without an application dispatcher'
     /no application tool dispatcher/i,
   );
 });
+
+test('Gemini streaming fails closed when native tools are supplied instead of silently skipping tool calls', async () => {
+  let providerCalls = 0;
+  const client: GeminiInteractionsClient = {
+    interactions: {
+      create: async () => {
+        providerCalls += 1;
+        return (async function* () {
+          yield { event_type: 'interaction.completed' };
+        })();
+      },
+    },
+  };
+
+  await assert.rejects(
+    callGeminiInteraction({
+      apiKey: 'test-key',
+      modelId: 'gemini-4-carbon',
+      providerModelId: 'gemini-4-carbon',
+      prompt: 'Use the spacecraft sizing tool.',
+      systemInstruction: 'Use tools.',
+      nativeTools,
+    }, () => undefined, client),
+    /Native agent tools currently require the non-streaming Gemini Interactions execution path/,
+  );
+  assert.equal(providerCalls, 0);
+});
