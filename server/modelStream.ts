@@ -13,8 +13,13 @@ import {
   readValidEnvSecret,
 } from './providerConfig';
 import { providerResilience } from './resilience';
+import { calculateModelCostUsd } from './modelPricing';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
   'openai-gpt-4o-mini',
   'openai-gpt-4.1-mini',
   'openai-gpt-4o',
@@ -110,6 +115,9 @@ export async function streamSingleModel(
         body: JSON.stringify({
           model: cfg.targetModel,
           stream: true,
+          ...(modelId.startsWith('openai-gpt-6')
+            ? { stream_options: { include_usage: true } }
+            : {}),
           messages: [
             { role: 'system', content: systemInstruction },
             { role: 'user', content: prompt },
@@ -125,6 +133,8 @@ export async function streamSingleModel(
       }
 
       let fullText = '';
+      let inputTokens: number | undefined;
+      let outputTokens: number | undefined;
       for await (const line of iterateSseLines(res.body)) {
         if (!line.startsWith('data:')) continue;
         const raw = line.slice(5).trim();
@@ -132,7 +142,15 @@ export async function streamSingleModel(
         try {
           const parsed = JSON.parse(raw) as {
             choices?: Array<{ delta?: { content?: string } }>;
+            usage?: { prompt_tokens?: number; completion_tokens?: number };
           };
+          if (
+            Number.isFinite(parsed.usage?.prompt_tokens) &&
+            Number.isFinite(parsed.usage?.completion_tokens)
+          ) {
+            inputTokens = parsed.usage?.prompt_tokens;
+            outputTokens = parsed.usage?.completion_tokens;
+          }
           const delta = parsed.choices?.[0]?.delta?.content ?? '';
           if (delta) {
             fullText += delta;
@@ -148,13 +166,27 @@ export async function streamSingleModel(
         throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
       }
       providerResilience.recordSuccess(cfg.provider);
-      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      const usagePresent =
+        Number.isFinite(inputTokens) && Number.isFinite(outputTokens);
+      const tokens = usagePresent
+        ? Number(inputTokens) + Number(outputTokens)
+        : Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        usagePresent ? inputTokens : undefined,
+        usagePresent ? outputTokens : undefined,
+        costRate,
+        usagePresent ? undefined : tokens,
+      );
       return {
         text: finalText,
         modelId,
         provider: cfg.provider,
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: usagePresent ? inputTokens : undefined,
+        outputTokens: usagePresent ? outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
