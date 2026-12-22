@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BASE_MODEL_CATALOG,
+  buildTaskTierProbabilities,
   getAvailableHybridModels,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
@@ -126,4 +127,16 @@ test('configured credentials do not mark an unprobed provider model as available
     if (original === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = original;
   }
+});
+
+
+test('classifier tier probabilities are finite and sum to one', () => {
+  for (const tier of ['simple', 'standard', 'complex_coding', 'deep_reasoning'] as const) {
+    const probabilities = buildTaskTierProbabilities(tier, 0.82);
+    assert.equal(probabilities[tier], 0.82);
+    assert.ok(Object.values(probabilities).every((value) => Number.isFinite(value) && value >= 0));
+    assert.ok(Math.abs(Object.values(probabilities).reduce((sum, value) => sum + value, 0) - 1) < 1e-12);
+  }
+  const invalid = buildTaskTierProbabilities('standard', Number.NaN);
+  assert.deepEqual(invalid, { simple: 1/3, standard: 0, complex_coding: 1/3, deep_reasoning: 1/3 });
 });
