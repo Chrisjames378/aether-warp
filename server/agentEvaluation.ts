@@ -20,6 +20,7 @@ export interface AgentEvaluationCase {
   minimumCitationCount?: number;
   requireHttpsCitations?: boolean;
   minimumDatedCitationCount?: number;
+  minimumEvidenceLedgerEntries?: number;
   requiredEvidenceMarkers?: string[];
   requiredTools?: string[];
   allowedTools?: string[];
@@ -55,6 +56,36 @@ export interface AgentEvaluationResult {
   evaluatedAt: string;
   humanReviewRequired: true;
   limitations: string[];
+}
+
+function citationUrlKey(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      /^10\\./.test(host) ||
+      /^192\\.168\\./.test(host) ||
+      /^172\\.(1[6-9]|2[0-9]|3[0-1])\\./.test(host)
+    ) return null;
+    url.hash = '';
+    url.hostname = host;
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, '');
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isValidPublicationDate(value: string): boolean {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 /**
@@ -98,22 +129,25 @@ export function evaluateAgentTrace(
   );
 
   const citations = trace.citations ?? [];
-  const citationCountPassed = citations.length >= (evaluationCase.minimumCitationCount ?? 0);
+  const canonicalUrls = citations.map((citation) => citationUrlKey(citation.url));
+  const validUrlCount = canonicalUrls.filter((url) => url !== null).length;
+  const uniqueUrlCount = new Set(canonicalUrls.filter((url): url is string => url !== null)).size;
+  const citationCountPassed = uniqueUrlCount >= (evaluationCase.minimumCitationCount ?? 0);
   const httpsPassed =
     evaluationCase.requireHttpsCitations !== true ||
-    citations.every((citation) => {
-      try {
-        return new URL(citation.url).protocol === 'https:';
-      } catch {
-        return false;
-      }
-    });
-  const datedCount = citations.filter((citation) => Boolean(citation.publishedAt)).length;
+    validUrlCount === citations.length;
+  const titlesPassed = citations.every((citation) => citation.title.trim().length > 0);
+  const datedCount = citations.filter(
+    (citation) => Boolean(citation.publishedAt && isValidPublicationDate(citation.publishedAt)),
+  ).length;
+  const datedFieldsValid = citations.every(
+    (citation) => !citation.publishedAt || isValidPublicationDate(citation.publishedAt),
+  );
   const datedPassed = datedCount >= (evaluationCase.minimumDatedCitationCount ?? 0);
   addGate(
     'source-traceability',
-    citationCountPassed && httpsPassed && datedPassed,
-    `Citations=${citations.length}; dated=${datedCount}; HTTPS=${httpsPassed}.`,
+    citationCountPassed && httpsPassed && datedPassed && datedFieldsValid && titlesPassed,
+    `Citations=${citations.length}; uniqueValidURLs=${uniqueUrlCount}; dated=${datedCount}; HTTPS=${httpsPassed}; titles=${titlesPassed}; dateFieldsValid=${datedFieldsValid}.`,
   );
 
   const requiredEvidence = evaluationCase.requiredEvidenceMarkers ?? [];
@@ -126,6 +160,15 @@ export function evaluateAgentTrace(
     missingEvidence.length
       ? `Missing evidence-status markers: ${missingEvidence.join(', ')}`
       : 'Required evidence-status markers are present.',
+  );
+
+  const evidenceIds = (trace.evidenceLedgerIds ?? []).filter((id) => id.trim().length > 0);
+  const uniqueEvidenceIds = new Set(evidenceIds);
+  const minimumEvidenceEntries = evaluationCase.minimumEvidenceLedgerEntries ?? 0;
+  addGate(
+    'evidence-ledger',
+    uniqueEvidenceIds.size >= minimumEvidenceEntries && uniqueEvidenceIds.size === evidenceIds.length,
+    `Evidence ledger entries=${uniqueEvidenceIds.size}; required=${minimumEvidenceEntries}; duplicateOrBlankIds=${uniqueEvidenceIds.size !== evidenceIds.length}.`,
   );
 
   const tools = trace.toolsInvoked ?? [];
@@ -206,6 +249,7 @@ export function evaluateAgentTrace(
     humanReviewRequired: true,
     limitations: [
       'String and citation checks are deterministic screening signals, not semantic fact verification.',
+      'A valid HTTPS URL does not prove that a cited source exists, supports the claim, or was retrieved successfully.',
       'Numeric checks validate only the configured output pattern and expected value.',
       'A passing result does not certify scientific validity, safety, or engineering readiness.',
     ],
