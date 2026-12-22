@@ -1,3 +1,4 @@
+import { AGENT_ROLES } from '../src/shared/warpTypes';
 import type { NativeToolAuditEvent } from './nativeAgentTools';
 
 const MAX_EVENTS = 500;
@@ -18,7 +19,7 @@ let dropped = 0;
  */
 export function recordNativeToolAudit(event: NativeToolAuditEvent): void {
   const safeEvent: NativeToolAuditEvent = {
-    role: event.role,
+    role: AGENT_ROLES.includes(event.role) ? event.role : 'Unknown',
     toolName: /^[a-z][a-z0-9_]{0,63}$/.test(event.toolName) ? event.toolName : 'unknown_tool',
     outcome: event.outcome,
     durationMs: Number.isFinite(event.durationMs)
