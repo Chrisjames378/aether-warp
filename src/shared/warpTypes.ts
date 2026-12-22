@@ -72,6 +72,7 @@ export type HybridModelId =
   | 'cohere-command-r-plus'
   | 'together-mixtral-8x22b'
   | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
   | 'gemini-4-hydrogen-low'
   | 'gemini-4-hydrogen-medium'
   | 'gemini-4-hydrogen-high'
