@@ -175,11 +175,9 @@ For these four GPT-6 models, runtime availability checks call the model-retrieva
 
 All four GPT-6 model calls now use the native Responses endpoint, including streaming. The app sets reasoning effort by model and task: Astra uses high or xhigh; Sol uses medium or high; Terra uses medium; Luna uses none for bounded tasks. Research prompts enable hosted `web_search` with high search context; explicit deep-research and literature-review requests require the search tool. The adapter keeps returned source citations and warns the model that retrieved content is untrusted data, not instruction.
 
-### Integration gaps that remain
+### Integration gaps at revision 0.3
 
-The Responses adapter currently enables hosted web search, but it does not yet expose internal physics/fleet/file tools as native function calls, and there is no connected File Search vector store. Existing AETHER-WARP specialist tools are still executed by the application and supplied as text context. Gemini still uses the legacy `generateContent` API and should migrate to Interactions after compatibility and streaming tests. Other providers need provider-specific live-model probes.
-
-These are explicit next milestones, not capabilities claimed complete.
+At this revision, the OpenAI Responses adapter and hosted web search were implemented; native application function calls and Gemini Interactions were still pending. The later revisions below supersede these original gap statements.
 
 The dated model source, research findings, eval plan and links are in `docs/AI_MODEL_RESEARCH_2026-12.md`. No API credential or paid provider activation was added by this revision.
 
@@ -199,3 +197,30 @@ New implementation modules:
 - `tests/geminiInteractions.test.ts`, `tests/geminiPricing.test.ts` and `tests/geminiDeepResearch.test.ts`: request privacy, research policy, citation parsing, streaming, pricing and provider-storage consent regression coverage.
 
 The Deep Research helper is deliberately not exposed through a public route or UI yet. Background runs are provider-stored, so an authenticated job flow and product-level storage disclosure/consent screen must precede user access. Open gates: Gemini-specific provider access verification; native read-only physics/fleet function tools; File Search and URL-context integration; authenticated UI/API for consent-gated managed Deep Research; live provider inference and model-version task benchmarks. No new key or paid provider call was activated.
+
+
+## 11. Native read-only agent tools — revision 0.5 (2026-12-22)
+
+The native function-call loop is now implemented on both supported agent providers:
+
+- OpenAI GPT-6 uses Responses API function-call items and returns deterministic application results through `function_call_output`.
+- Google Gemini uses Interactions API `function_call` / `function_result` steps. Requests remain stateless with `store:false`; the complete step history is supplied on each turn.
+- The tools are built by `server/nativeAgentTools.ts` from the active specialist role and current mission context. The role allowlist is applied before tool schemas are exposed and checked again inside the dispatcher for every call.
+- Available read-only tools cover deterministic mission physics/simulation, conceptual spacecraft sizing, simulated envelope optimisation, section-limited dossier reads, pinned science-source context, cached NOAA space weather, daily budget state, provider circuit health, recent telemetry history, and the canonical six-vessel fleet registry.
+- Tool results are bounded and carry evidence labels/limitations. Simulation and conceptual calculations are not physical validation; missing fleet fields remain undefined.
+- Direct specialist dispatch, the engineering council, autonomous mission stages, and fault-drill critic/safety reviews now receive their role-scoped tools. Dispatch responses record both the available tool list and the tools actually executed.
+- The loop is bounded by the tool bundle's call, round and timeout limits. A tool not in the role allowlist, invalid arguments, missing executor, or exhausted limit is rejected. No native tool can write state, schedule cycles, approve a safety decision, change budget, reset provider circuits, send external communications, spend funds, merge, or deploy.
+- Native tools are currently enabled for non-streaming specialist/agent execution. The general streaming chat path remains text streaming only; streamed function-calling is a separate future implementation and is not claimed complete.
+
+New regression suites test both full round trips: provider function call → application authorization and deterministic execution → function result returned to model → final model response. These tests use mocked provider calls; they do not verify live provider entitlements or production inference.
+
+### Remaining work after revision 0.5
+
+1. Add authenticated, user-facing UI/API for the managed Gemini Deep Research helper, with an explicit provider-storage disclosure and affirmative consent before creating a background interaction.
+2. Add Gemini-specific provider model-access probes. A present key is still configured-but-unverified; no live inference test has been performed.
+3. Add optional File Search/vector-store and URL-context integration with explicit document permissions and source provenance.
+4. Implement streamed native function calls only if needed, retaining the same tool allowlists, timeouts, call budgets and audit records.
+5. Expose native tool audit details in the front-end specialist and council result views.
+6. Run comparative live evaluations against the versioned task set after provider credentials, quotas and spending limits have been explicitly configured.
+
+Latest verified branch-head CI for `0f66f9c994ecd8d1f1be3715b9049fa639167c25`: TypeScript validation passed, 87 tests passed with zero failures, and the Vite production build passed. This validates code and mocked provider round trips only. It does not demonstrate live access, answer quality, Google Search billing, or real-world engineering validity.
