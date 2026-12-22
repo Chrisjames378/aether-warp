@@ -166,10 +166,10 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
     baseUrl: 'https://api.together.xyz/v1/chat/completions',
     targetModel: 'mistralai/Mixtral-8x22B-Instruct-v0.1',
   },
-  'gemini-3.1-flash-lite': {
+  'gemini-3.5-flash-lite': {
     provider: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
-    targetModel: 'gemini-3.1-flash-lite',
+    targetModel: 'gemini-3.5-flash-lite',
   },
   'gemini-4-hydrogen-low': {
     provider: 'Google Gemini',
@@ -195,6 +195,11 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
     provider: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
     targetModel: 'gemini-4-neon',
+  },
+  'gemini-helium': {
+    provider: 'Google Gemini',
+    envKey: 'GEMINI_API_KEY',
+    targetModel: 'gemini-helium',
   },
   'gemini-4-carbon': {
     provider: 'Google Gemini',
