@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AGENT_ROLES, type AgentRole } from '../src/shared/warpTypes';
+import { buildNativeAgentToolBundle } from '../server/nativeAgentTools';
+
+const context = (role: AgentRole) => ({
+  role,
+  warpFactor: 1.2,
+  distanceLy: 4.24,
+  spacecraftConfig: {
+    crewCount: 6,
+    seedShipMassKg: 42_800,
+    shieldThicknessCm: 30,
+  },
+  dossier: {
+    propulsion: 'Conceptual propulsion notes.',
+    spacesuit: 'Suit thermal and radiation assumptions.',
+    colony_payload: 'Payload manifest.',
+    communications: 'Optical communications assumptions.',
+  },
+  scienceGrounding: {
+    arxivTitle: 'Example conceptual physics paper',
+    arxivSummary: 'Theoretical analysis only.',
+    arxivUrl: 'https://arxiv.org/abs/0000.00000',
+    exoplanetName: 'Example-1',
+    fetchedAt: '2026-12-22T00:00:00.000Z',
+  },
+  spaceWeather: null,
+  dailySpendUsd: 1.25,
+  budgetUsd: 5,
+  telemetryHistory: [],
+});
+
+test('each agent receives a role-scoped set of strict read-only native tool schemas', () => {
+  for (const role of AGENT_ROLES) {
+    const bundle = buildNativeAgentToolBundle(context(role));
+    assert.ok(bundle.tools.length > 0, `${role} should have at least one tool`);
+    assert.ok(bundle.tools.every((tool) => tool.type === 'function'));
+    assert.ok(bundle.tools.every((tool) => tool.strict === true));
+    assert.ok(bundle.tools.every((tool) => tool.parameters.additionalProperties === false));
+    assert.ok(bundle.tools.every((tool) => !/write|delete|deploy|schedule|send|approve|reset/i.test(tool.name)));
+  }
+});
+
+test('native tool bundle exposes no schedule, mission-mutation, spending or deployment functions', () => {
+  const bundle = buildNativeAgentToolBundle(context('Mission Planner'));
+  const names = bundle.tools.map((tool) => tool.name);
+  assert.ok(names.includes('physics_solver'));
+  assert.ok(names.includes('fleet_registry'));
+  assert.equal(names.includes('cycle_scheduler'), false);
+  assert.equal(names.some((name) => /set_|update_|delete_|deploy|send|schedule|approve/i.test(name)), false);
+});
+
+test('physics tool returns deterministic simulation values with clear evidence limits', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Propulsion Physicist'));
+  const result = await bundle.execute('physics_solver', {});
+  assert.equal((result as { evidenceClass: string }).evidenceClass, 'simulated');
+  assert.equal((result as { status: string }).status, 'MODEL_DERIVED_NOT_EXPERIMENTALLY_VERIFIED');
+  assert.match(JSON.stringify(result), /does not demonstrate a physical warp field/i);
+});
+
+test('spacecraft sizing and envelope outputs are labelled as conceptual or simulated', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Naval CAD'));
+  const sizing = await bundle.execute('spacecraft_sizing', {});
+  assert.equal((sizing as { evidenceClass: string }).evidenceClass, 'derived');
+  assert.equal((sizing as { status: string }).status, 'CONCEPTUAL_ENGINEERING_ESTIMATE');
+
+  const redTeam = buildNativeAgentToolBundle(context('Red-Team Critic'));
+  const envelope = await redTeam.execute('envelope_optimizer', {});
+  assert.equal((envelope as { evidenceClass: string }).evidenceClass, 'simulated');
+});
+
+test('dossier access is section-limited and cannot read arbitrary keys', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Director'));
+  const result = await bundle.execute('dossier_lookup', { section: 'propulsion' });
+  assert.equal((result as { content: string }).content, 'Conceptual propulsion notes.');
+  await assert.rejects(bundle.execute('dossier_lookup', { section: 'secrets' }), /Invalid dossier section/);
+  await assert.rejects(bundle.execute('dossier_lookup', { section: 'propulsion', secret: true }), /only the section field/);
+});
+
+test('model-supplied calls are checked again against the active role allowlist', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Interstellar Diplomat'));
+  await assert.rejects(bundle.execute('physics_solver', {}), /not authorized/);
+  await assert.rejects(bundle.execute('cycle_scheduler', {}), /not authorized/);
+});
+
+test('no-argument tools reject unexpected or malformed arguments', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Quantum Metrologist'));
+  await assert.rejects(bundle.execute('physics_solver', { warpFactor: 99 }), /does not accept arguments/);
+  await assert.rejects(bundle.execute('fleet_registry', null), /does not accept arguments/);
+});
