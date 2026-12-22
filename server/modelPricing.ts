@@ -49,6 +49,7 @@ export function calculateModelCostUsd(
   inputTokens: number | null | undefined,
   outputTokens: number | null | undefined,
   fallbackCostPer1kUsd: number,
+  estimatedTotalTokens = 0,
 ): ModelCostEstimate {
   const validInput = Number.isFinite(inputTokens) && Number(inputTokens) >= 0;
   const validOutput = Number.isFinite(outputTokens) && Number(outputTokens) >= 0;
@@ -62,8 +63,9 @@ export function calculateModelCostUsd(
     return { costUsd: Number(costUsd.toFixed(8)), basis: 'published-input-output-rates' };
   }
 
-  const totalTokens =
-    (validInput ? Number(inputTokens) : 0) + (validOutput ? Number(outputTokens) : 0);
+  const totalTokens = Number.isFinite(estimatedTotalTokens)
+    ? Math.max(0, estimatedTotalTokens)
+    : (validInput ? Number(inputTokens) : 0) + (validOutput ? Number(outputTokens) : 0);
   const costUsd = (totalTokens / 1000) * Math.max(0, fallbackCostPer1kUsd);
   return { costUsd: Number(costUsd.toFixed(8)), basis: 'blended-fallback-estimate' };
 }
