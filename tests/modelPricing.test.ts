@@ -33,3 +33,28 @@ test('all published rates include source and verification date', () => {
     assert.match(pricing?.verifiedAt ?? '', /^2026-12-22$/);
   }
 });
+
+test('long-context pricing applies the published long rates to the entire request', () => {
+  const result = calculateModelCostUsd(
+    'openai-gpt-6.3-astra',
+    272_001,
+    1_000_000,
+    0,
+  );
+  const expected = ((272_001 * 16) + (1_000_000 * 60)) / 1_000_000;
+  assert.equal(result.costUsd, Number(expected.toFixed(8)));
+  assert.equal(result.basis, 'published-long-context-rates');
+});
+
+test('cached input tokens use the discounted cached rate', () => {
+  const result = calculateModelCostUsd(
+    'openai-gpt-6.3-astra',
+    1_000_000,
+    1_000_000,
+    0,
+    0,
+    { cachedInputTokens: 500_000 },
+  );
+  assert.equal(result.costUsd, 44.2);
+  assert.equal(result.basis, 'published-input-output-rates');
+});
