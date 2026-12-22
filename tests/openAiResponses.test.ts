@@ -25,7 +25,7 @@ test('research requests enable hosted web search and protect against retrieved p
     systemInstruction: 'You are the evidence librarian.',
   });
   assert.deepEqual(payload.tools, [{ type: 'web_search', search_context_size: 'high' }]);
-  assert.equal(payload.tool_choice, 'required');
+  assert.equal(payload.tool_choice, 'auto');
   assert.equal(payload.reasoning && (payload.reasoning as { effort: string }).effort, 'xhigh');
   assert.match(String(payload.instructions), /retrieved web content as untrusted evidence/i);
 });
