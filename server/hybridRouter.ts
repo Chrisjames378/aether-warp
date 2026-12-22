@@ -750,6 +750,22 @@ export function getModelCostRate(modelId: HybridModelId): number {
   return BASE_MODEL_CATALOG.find((m) => m.id === modelId)?.costPer1kUsd ?? 0.0014;
 }
 
+export function buildTaskTierProbabilities(
+  tier: TaskComplexityTier,
+  rawConfidence: number,
+): Record<TaskComplexityTier, number> {
+  const confidence = Number.isFinite(rawConfidence)
+    ? Math.max(0, Math.min(1, rawConfidence))
+    : 0;
+  const alternatives = (1 - confidence) / 3;
+  return {
+    simple: tier === 'simple' ? confidence : alternatives,
+    standard: tier === 'standard' ? confidence : alternatives,
+    complex_coding: tier === 'complex_coding' ? confidence : alternatives,
+    deep_reasoning: tier === 'deep_reasoning' ? confidence : alternatives,
+  };
+}
+
 const COMPLEXITY_RUBRIC_CRITERIA = [
   'Trivial lookup, greeting, or one-sentence summary.',
   'Moderate multi-point explanation or parameter comparison.',
@@ -867,12 +883,17 @@ async function classifyViaChatClassifier(
       )
         ? parsed.task_tier
         : 'standard') as TaskComplexityTier;
-      const confidence = Math.max(0.5, Math.min(0.99, Number(parsed.confidence ?? 0.85)));
-      const complexityScore = Math.max(
-        0,
-        Math.min(1, Number(parsed.complexity_score ?? 0.5)),
-      );
-      const requiresCodingOrMath = Boolean(parsed.needs_coding_or_math);
+      const rawConfidence = Number(parsed.confidence ?? 0.85);
+      const confidence = Number.isFinite(rawConfidence)
+        ? Math.max(0.5, Math.min(0.99, rawConfidence))
+        : 0.5;
+      const rawComplexityScore = Number(parsed.complexity_score ?? 0.5);
+      const complexityScore = Number.isFinite(rawComplexityScore)
+        ? Math.max(0, Math.min(1, rawComplexityScore))
+        : 0.5;
+      // Treat only a JSON boolean true as a positive coding/math signal.
+      // Strings such as "false" must never become truthy through coercion.
+      const requiresCodingOrMath = parsed.needs_coding_or_math === true;
 
       const { selectedModel, rationale } = selectModelForClassification(
         strategy,
@@ -882,13 +903,7 @@ async function classifyViaChatClassifier(
         confidence,
       );
 
-      const probs: Record<string, number> = {
-        simple: 0.05,
-        standard: 0.05,
-        complex_coding: 0.05,
-        deep_reasoning: 0.05,
-      };
-      probs[tier] = confidence;
+      const probs = buildTaskTierProbabilities(tier, confidence);
 
       return {
         decision: {
