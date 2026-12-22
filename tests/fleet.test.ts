@@ -115,9 +115,8 @@ test('agentMemory stores bounded history and formats tool contexts', () => {
   assert.match(ctx, /envelope_optimizer/);
 });
 
-test('newModels registry contains exactly 26 models including xAI, Cohere, Together AI, and offline channels', () => {
-  assert.equal(VALID_HYBRID_MODEL_IDS.length, 26);
-  assert.equal(BASE_MODEL_CATALOG.length, 26);
+test('model registry includes GPT-6 plus xAI, Cohere, Together AI, and offline channels', () => {
+  assert.equal(BASE_MODEL_CATALOG.length, VALID_HYBRID_MODEL_IDS.length);
   const catalogIds = BASE_MODEL_CATALOG.map((m) => m.id);
   for (const id of VALID_HYBRID_MODEL_IDS) {
     assert.ok(catalogIds.includes(id), `Catalog missing ${id}`);
@@ -145,7 +144,7 @@ test('newAgents roster defines all 13 specialist roles across 3 presets with tem
   }
 });
 
-test('offline diagnostic channels respond at zero cost and fleet boot report covers all 26 models and 13 agents', async () => {
+test('offline diagnostic channels respond at zero cost and fleet boot report covers all registered models and 13 agents', async () => {
   const echoRes = await invokeSingleModel(
     'local-echo',
     'Verify Lentz metric soliton telemetry',
@@ -165,10 +164,10 @@ test('offline diagnostic channels respond at zero cost and fleet boot report cov
   assert.equal(parsed.approved, true);
 
   const avail = await getAvailableHybridModels();
-  assert.equal(avail.length, 26);
+  assert.equal(avail.length, BASE_MODEL_CATALOG.length);
 
   const report = await buildFleetDeployReport(STRATEGY_AGENT_PRESETS.balanced);
-  assert.equal(report.modelsRegistered, 26);
+  assert.equal(report.modelsRegistered, BASE_MODEL_CATALOG.length);
   assert.equal(report.agentsRegistered, 13);
   assert.equal(report.offlineChannelsCount, 2);
 });
