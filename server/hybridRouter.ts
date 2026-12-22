@@ -1044,6 +1044,7 @@ export interface HybridCallResult {
   googleSearchQueriesObserved?: number;
   costNote?: string;
   toolCallsExecuted?: string[];
+  toolsAvailable?: string[];
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -1254,6 +1255,7 @@ export async function invokeSingleModel(
         citations: response.citations,
         usedWebSearch: response.usedWebSearch,
         toolCallsExecuted: response.toolCallsExecuted,
+        toolsAvailable: options.nativeTools?.tools.map((tool) => tool.name) ?? [],
         latencyMs: Date.now() - started,
       };
     });
@@ -1396,6 +1398,7 @@ export async function invokeSingleModel(
         usedWebSearch: response.usedGoogleSearch,
         googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
         toolCallsExecuted: response.toolCallsExecuted,
+        toolsAvailable: options.nativeTools?.tools.map((tool) => tool.name) ?? [],
         costNote: [
           response.usedGoogleSearch
             ? 'Google Search is billed per executed search query: the first 5,000 requests per month are shared free across Gemini 3+ models, then USD 14 per 1,000 requests. One prompt may trigger multiple queries, and visible query counts are not the billing count.'
