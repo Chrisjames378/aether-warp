@@ -171,6 +171,11 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
     envKey: 'GEMINI_API_KEY',
     targetModel: 'gemini-3.5-flash-lite',
   },
+  'gemini-3.8-flash': {
+    provider: 'Google Gemini',
+    envKey: 'GEMINI_API_KEY',
+    targetModel: 'gemini-3.8-flash',
+  },
   'gemini-4-hydrogen-low': {
     provider: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
