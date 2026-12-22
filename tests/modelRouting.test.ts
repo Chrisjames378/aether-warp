@@ -28,7 +28,7 @@ test('current GPT-6 catalogue entries map to exact provider model identifiers', 
     assert.ok(VALID_HYBRID_MODEL_IDS.includes(id));
     assert.equal(MODEL_PROVIDER_CONFIG[id].targetModel, providerModel);
     assert.equal(MODEL_PROVIDER_CONFIG[id].envKey, 'OPENAI_API_KEY');
-    assert.equal(MODEL_PROVIDER_CONFIG[id].baseUrl, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(MODEL_PROVIDER_CONFIG[id].baseUrl, 'https://api.openai.com/v1/responses');
   }
 });
 
@@ -38,6 +38,10 @@ test('frontier models expose verified pricing, context, and capability metadata'
     assert.ok(model, `Missing catalogue entry for ${id}`);
     assert.ok(model?.inputUsdPerMillion !== undefined);
     assert.ok(model?.outputUsdPerMillion !== undefined);
+    assert.ok(model?.cachedInputUsdPerMillion !== undefined);
+    assert.equal(model?.longContextThresholdTokens, 272_000);
+    assert.ok(model?.longInputUsdPerMillion !== undefined);
+    assert.equal(model?.maxInputTokens, 922_000);
     assert.equal(model?.pricingVerifiedAt, '2026-12-22');
     assert.equal(model?.contextWindowTokens, 1_050_000);
     assert.equal(model?.maxOutputTokens, 128_000);
