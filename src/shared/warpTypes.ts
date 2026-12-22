@@ -52,6 +52,10 @@ export const STAR_SYSTEMS: StarSystem[] = [
 export type HybridStrategy = 'eco' | 'balanced' | 'rigor' | 'custom';
 
 export type HybridModelId =
+  | 'openai-gpt-6.3-astra'
+  | 'openai-gpt-6.2-sol'
+  | 'openai-gpt-6.1-terra'
+  | 'openai-gpt-6-luna'
   | 'openai-gpt-4o-mini'
   | 'openai-gpt-4.1-mini'
   | 'openai-gpt-4o'
@@ -225,6 +229,21 @@ export interface HybridModelDescriptor {
   description: string;
   available: boolean;
   offline?: boolean;
+  lifecycle?: 'current' | 'legacy' | 'preview';
+  availabilityState?:
+    | 'offline'
+    | 'credential-missing'
+    | 'configured-unverified'
+    | 'model-verified'
+    | 'model-unavailable'
+    | 'credential-rejected';
+  inputUsdPerMillion?: number;
+  outputUsdPerMillion?: number;
+  pricingSource?: string;
+  pricingVerifiedAt?: string;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  capabilities?: string[];
 }
 
 export interface AgentLogEntry {
