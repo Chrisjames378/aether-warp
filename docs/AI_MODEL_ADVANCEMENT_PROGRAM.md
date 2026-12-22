@@ -267,3 +267,11 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - Added a regression test for unrecognised role sanitisation. Existing bounds remain: 500 retained metadata-only events, bounded snapshots, oldest-event eviction, and no prompt/argument/result retention.
 - CI was green on the preceding audit-store integration commit. A fresh CI run has been queued for this role-sanitisation change; its result is pending and must be checked before treating this revision as validated.
 - Limitations remain: process-local memory only, reset on restart, not shared across replicas, and no authenticated inspection endpoint.
+
+
+## 13. Fail-closed model availability — revision 0.7 (2026-12-22)
+
+- Corrected the model catalogue so a configured provider credential without a successful model-specific access probe is reported as `configured-unverified` and `available: false`.
+- This prevents the UI/router from treating an API key as proof that a particular model ID is accepted or authorised. Offline diagnostic models remain explicitly marked `offline` and available for local diagnostics only.
+- Added a regression test that checks the configured-but-unverified state and preserves the offline diagnostic distinction.
+- This is a conservative availability contract, not a live provider verification. Exact model access still requires a successful provider-specific probe; non-OpenAI providers are not yet probed here.
