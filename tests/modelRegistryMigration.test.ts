@@ -51,7 +51,7 @@ test('custom strategy preserves intentional legacy and current model selections'
 });
 
 test('non-custom strategy keeps valid intentional overrides outside the legacy preset list', () => {
-  const customOverride: HybridModelId = 'gemini-3.1-flash-lite';
+  const customOverride: HybridModelId = 'gemini-3.5-flash-lite';
   const stored = { 'Interstellar Diplomat': customOverride };
   const result = migratePersistedAgentModelMap(
     'balanced',
