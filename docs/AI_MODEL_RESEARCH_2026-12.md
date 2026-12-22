@@ -122,5 +122,5 @@ Google Search grounding is billed separately from model tokens. Google publishes
 
 - Provider-specific Gemini model-access probes remain to be implemented. Until then, a present `GEMINI_API_KEY` is configured-but-unverified, not live-verified.
 - First-party Gemini function tools (physics/fleet registry) and File Search/URL-context workflows are not yet wired into the app's tool executor.
-- The managed Gemini Deep Research agent is not yet invoked. It is a candidate follow-on for long-running multi-step investigations; background runs require stored server-side interactions, which must be an explicit opt-in because `store: false` is incompatible with background execution.
+- Added `server/geminiDeepResearch.ts` for both managed Deep Research preview agents, background start and status polling, citation extraction, prompt guardrails, and a mandatory `providerStorageConsent: 'approved'` gate. It does not run by default and is not yet exposed in the UI; a product-level consent screen and authenticated job API are still required. Background research stores the interaction by default, so it remains separate from stateless chat (`store: false`).
 - No live provider invocation, search-grounding billing test, or comparative model-quality benchmark has been performed as part of this code change.
