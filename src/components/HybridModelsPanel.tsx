@@ -1556,6 +1556,20 @@ export function HybridModelsPanel({
                         <span>{item.modelId} · {item.latencyMs}ms</span>
                       </div>
                       <p className="text-[11px] text-slate-200 leading-snug">{item.output}</p>
+                      {item.toolsUsed.length > 0 && (
+                        <div className="pt-1 border-t border-slate-800 space-y-0.5">
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            <span className="text-slate-400 font-semibold">Tools available:</span>{' '}
+                            {item.toolsUsed.join(' · ')}
+                          </p>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            <span className="text-emerald-400 font-semibold">Tools executed:</span>{' '}
+                            {item.nativeToolsExecuted?.length
+                              ? item.nativeToolsExecuted.join(' · ')
+                              : 'None'}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
