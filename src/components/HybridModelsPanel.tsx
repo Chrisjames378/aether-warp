@@ -696,7 +696,7 @@ export function HybridModelsPanel({
     (h) =>
       h.execution.modelId === 'openai-gpt-4o-mini' ||
       h.execution.modelId === 'openai-gpt-4.1-mini' ||
-      h.execution.modelId === 'gemini-3.1-flash-lite' ||
+      h.execution.modelId === 'gemini-3.5-flash-lite' ||
       h.execution.modelId === 'gemini-4-hydrogen-low' ||
       h.execution.modelId === 'groq-llama-3.3-70b' ||
       h.execution.modelId === 'anthropic-claude-haiku' ||
