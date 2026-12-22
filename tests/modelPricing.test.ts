@@ -22,8 +22,8 @@ test('frontier model pricing uses published input and output rates independently
 });
 
 test('published rates only apply when separate input and output usage is known', () => {
-  const estimated = calculateModelCostUsd('openai-gpt-6.3-astra', undefined, undefined, 0.024);
-  assert.equal(estimated.costUsd, 0);
+  const estimated = calculateModelCostUsd('openai-gpt-6.3-astra', undefined, undefined, 0.024, 1_000);
+  assert.equal(estimated.costUsd, 0.024);
   assert.equal(estimated.basis, 'blended-fallback-estimate');
 });
 
