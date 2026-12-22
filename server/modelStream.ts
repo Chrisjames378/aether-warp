@@ -135,6 +135,7 @@ export async function streamSingleModel(
       let fullText = '';
       let inputTokens: number | undefined;
       let outputTokens: number | undefined;
+      let cachedInputTokens: number | undefined;
       for await (const line of iterateSseLines(res.body)) {
         if (!line.startsWith('data:')) continue;
         const raw = line.slice(5).trim();
@@ -142,7 +143,11 @@ export async function streamSingleModel(
         try {
           const parsed = JSON.parse(raw) as {
             choices?: Array<{ delta?: { content?: string } }>;
-            usage?: { prompt_tokens?: number; completion_tokens?: number };
+            usage?: {
+              prompt_tokens?: number;
+              completion_tokens?: number;
+              prompt_tokens_details?: { cached_tokens?: number };
+            };
           };
           if (
             Number.isFinite(parsed.usage?.prompt_tokens) &&
@@ -150,6 +155,7 @@ export async function streamSingleModel(
           ) {
             inputTokens = parsed.usage?.prompt_tokens;
             outputTokens = parsed.usage?.completion_tokens;
+            cachedInputTokens = parsed.usage?.prompt_tokens_details?.cached_tokens;
           }
           const delta = parsed.choices?.[0]?.delta?.content ?? '';
           if (delta) {
@@ -177,6 +183,7 @@ export async function streamSingleModel(
         usagePresent ? outputTokens : undefined,
         costRate,
         usagePresent ? undefined : tokens,
+        { cachedInputTokens },
       );
       return {
         text: finalText,
