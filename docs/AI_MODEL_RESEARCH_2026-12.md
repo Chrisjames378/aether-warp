@@ -142,3 +142,16 @@ The agent architecture now follows the provider's native function-call protocol 
 **Current boundary:** native function calling is not enabled in the streamed execution path yet. File Search/vector stores and URL-context tools are not connected. Deep Research remains a separate provider-stored background workflow and is not exposed until an authenticated consent UI/API is built.
 
 Latest verified CI for branch head `0f66f9c994ecd8d1f1be3715b9049fa639167c25`: 87/87 unit tests passed, TypeScript passed, Vite production build passed. The native function-call tests mock both providers and prove the application round-trip/authorization logic; they do not prove real provider access or model quality.
+
+
+### Additional provider and evaluation verification — 2026-12-22
+
+**OpenAI model catalogue:** the current official API catalogue lists GPT-6.3 Astra (<code>gpt-6.3-astra</code>), GPT-6.2 Sol (<code>gpt-6.2-sol</code>), GPT-6.1 Terra (<code>gpt-6.1-terra</code>) and GPT-6 Luna (<code>gpt-6-luna</code>). The official model-selection guide recommends Astra for demanding research and complex work, Sol for most coding and multistep workflows, Terra for visual/computer-use tasks, and Luna for bounded high-volume work. The API changelog records GPT-6.3 Astra's Responses API availability and persistent-reasoning beta. Model availability remains account/project-specific and must be checked at runtime.
+
+**Gemini API:** the official Gemini documentation demonstrates the Interactions API with Gemini 3.8 Flash and Google Search citations. Its streaming documentation also describes streaming function-call steps and tool continuations. AETHER-WARP's current non-streaming native function-call loop is implemented, but native streamed tool orchestration remains a separate implementation task. Treat Gemini 4 family IDs already present in the local registry as configured-but-unverified until a live model catalogue/access probe confirms them for the configured project; do not promote them based on a label alone.
+
+**Evaluation hardening:** citation checks now normalise and deduplicate source URLs, reject malformed/insecure/private endpoints from the valid-source count, validate supplied ISO publication dates and require configurable unique evidence-ledger IDs. These deterministic checks still cannot prove that a page exists, that its contents support a claim, or that the model's reasoning is correct. Semantic source-to-claim review and expert validation remain required.
+
+**Current verification:** commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> passed TypeScript validation, 91/91 tests and the Vite production build. No live model calls, provider entitlement checks, billing tests or comparative answer-quality benchmark were performed.
+
+**Official references:** [OpenAI model catalogue](https://developers.openai.com/api/docs/models), [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection), [OpenAI December 2026 API changelog](https://developers.openai.com/api/docs/changelog), [Gemini API getting started](https://ai.google.dev/gemini-api/docs/get-started), [Gemini Interactions streaming](https://ai.google.dev/gemini-api/docs/streaming).
