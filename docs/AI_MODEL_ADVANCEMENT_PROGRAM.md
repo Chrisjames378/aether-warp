@@ -182,3 +182,19 @@ The Responses adapter currently enables hosted web search, but it does not yet e
 These are explicit next milestones, not capabilities claimed complete.
 
 The dated model source, research findings, eval plan and links are in `docs/AI_MODEL_RESEARCH_2026-12.md`. No API credential or paid provider activation was added by this revision.
+
+
+## 10. Gemini Interactions API migration — revision 0.4 (2026-12-22)
+
+The Gemini adapter has been migrated on this branch from `generateContent` to Google's generally available Interactions API. Both ordinary and streamed requests use `client.interactions.create()`. Every call sets `store: false` so Gemini-side interaction history is not persisted by default. The app remains stateless at the provider boundary and supplies its own context.
+
+The current Google model family now registered includes Gemini 4 Carbon, Gemini 4 Neon, Gemini Helium, Gemini 3.8 Flash and Gemini 3.5 Flash-Lite. Hydrogen model variants remain available as legacy compatibility IDs, not recommended defaults. Gemini 3.8 Flash's paid standard price is modelled as USD 0.75 / 3.75 per million input/output through 2026-12-31 and USD 1.50 / 7.50 from 2027-01-01; its cached-input rate changes from USD 0.075 to 0.15 on the same date. The model catalogue recalculates current rates using the date-effective schedule.
+
+Research prompts now enable the Interactions API `google_search` tool, and explicit deep research or literature-review requests require it. URL citations are extracted for both streamed and non-streamed responses. Search tool cost is separate from token charges: 5,000 monthly requests are shared free across Gemini 3+ and subsequent requests are USD 14 per 1,000. One prompt can cause several billable queries, and visible search-call telemetry is not an invoice-grade count. The app records visible query counts only as diagnostics and emits a billing caveat.
+
+New implementation modules:
+- `server/geminiInteractions.ts`: stateless Interactions API requests, task-aware thinking levels, Google Search grounding, source citations and streaming.
+- `server/geminiPricing.ts`: input/output/cached-token pricing and the Gemini 3.8 Flash scheduled price transition.
+- `tests/geminiInteractions.test.ts` and `tests/geminiPricing.test.ts`: request privacy, research tool policy, citation parsing, streaming, usage and pricing regression coverage.
+
+Open gates: Gemini-specific provider access verification; native read-only physics/fleet function tools; File Search and URL-context integration; managed Deep Research agent execution with an explicit background storage consent flow; live provider inference and model-version task benchmarks. No new key or paid provider call was activated.
