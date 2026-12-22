@@ -617,6 +617,7 @@ export interface AgentDispatchResult {
   costUsd: number;
   costNzd: number;
   toolsUsed: string[];
+  nativeToolsExecuted?: string[];
   memoryDepth: number;
   log?: AgentLogEntry;
   timestamp: string;
