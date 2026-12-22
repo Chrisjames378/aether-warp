@@ -253,8 +253,16 @@ export function buildAgentToolContext(params: {
 
   const fleetContext = FLEET_REGISTRY.map((vessel) => {
     const mass = vessel.massKg === null ? 'NOT DEFINED' : `${vessel.massKg} kg`;
-    const power = vessel.statedPowerGw === null ? 'NOT DEFINED' : `${vessel.statedPowerGw} GW (stated concept only)`;
-    return `${vessel.id}: ${vessel.name}; basis=${vessel.registryBasis}; evidence=${vessel.evidenceClass}; mass=${mass}; crew=${vessel.crewCount ?? 'NOT DEFINED'}; propulsion=${vessel.propulsion}; power=${power}; traceability=${vessel.sourceTraceability}`;
+    const power = vessel.statedPowerGw === null
+      ? 'NOT DEFINED'
+      : `${vessel.statedPowerGw} GW (${vessel.statedPowerBasis ?? 'stated concept only'})`;
+    const speed = vessel.performance.speedKmS
+      ? `${vessel.performance.speedKmS[0]}–${vessel.performance.speedKmS[1]} km/s (planning range only)`
+      : 'NOT ESTIMATED';
+    const cost = vessel.performance.costUsdBillions
+      ? `$${vessel.performance.costUsdBillions[0]}–$${vessel.performance.costUsdBillions[1]}B (planning range only)`
+      : 'NOT ESTIMATED';
+    return `${vessel.id}: ${vessel.name}; mission=${vessel.mission}; basis=${vessel.registryBasis}; evidence=${vessel.evidenceClass}; mass=${mass}; crew=${vessel.crewCount ?? 'NOT DEFINED'}; propulsion=${vessel.propulsion}; power=${power}; speed=${speed}; cost=${cost}; performanceBasis=${vessel.performance.basis}; traceability=${vessel.sourceTraceability}`;
   });
   parts.push(`[Fleet registry — conceptual data, not a certified design]\n${fleetContext.join('\n')}`);
 
