@@ -1577,6 +1577,7 @@ export async function runAgentEnsemble(params: {
   verifierModel: HybridModelId;
   divergenceTolerance?: number;
   allowOfflineFallback?: boolean;
+  nativeTools?: NativeAgentToolBundle;
 }): Promise<EnsembleRunResult> {
   const tolerance = Math.max(0, Math.min(1, params.divergenceTolerance ?? 0.35));
   const systemPrimary = `You are the AETHER-WARP ${params.role}. Deliver a concise, authoritative engineering verdict without markdown.`;
@@ -1584,7 +1585,7 @@ export async function runAgentEnsemble(params: {
     params.primaryModel,
     params.prompt,
     systemPrimary,
-    { allowOfflineFallback: params.allowOfflineFallback ?? true },
+    { allowOfflineFallback: params.allowOfflineFallback ?? true, nativeTools: params.nativeTools },
   );
 
   const systemVerifier = `You are an independent AETHER-WARP Verifier auditing the ${params.role}. Challenge assumptions and deliver a crisp verification verdict.`;
