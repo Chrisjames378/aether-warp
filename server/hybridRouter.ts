@@ -25,7 +25,7 @@ import { calculateModelCostUsd } from './modelPricing';
 import { callOpenAiResponses } from './openAiResponses';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 import { callGeminiInteraction } from './geminiInteractions';
-import { calculateGeminiModelCostUsd } from './geminiPricing';
+import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -699,13 +699,28 @@ async function verifyOpenAiModelAccess(modelId: string, apiKey: string): Promise
 
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   return Promise.all(BASE_MODEL_CATALOG.map(async (item) => {
+    const geminiPricing = getGeminiPublishedPricing(item.id);
+    const pricingFields = geminiPricing
+      ? {
+          inputUsdPerMillion: geminiPricing.inputUsdPerMillion,
+          outputUsdPerMillion: geminiPricing.outputUsdPerMillion,
+          cachedInputUsdPerMillion: geminiPricing.cachedInputUsdPerMillion,
+          pricingSource: geminiPricing.source,
+          pricingVerifiedAt: geminiPricing.verifiedAt,
+          costPer1kUsd:
+            (geminiPricing.inputUsdPerMillion + geminiPricing.outputUsdPerMillion) /
+            2_000,
+        }
+      : {};
+    const decorated = { ...item, ...pricingFields };
+
     if (item.offline) {
-      return { ...item, available: true, availabilityState: 'offline' as const };
+      return { ...decorated, available: true, availabilityState: 'offline' as const };
     }
 
     const configured = isModelConfiguredInEnv(item.id);
     if (!configured) {
-      return { ...item, available: false, availabilityState: 'credential-missing' as const };
+      return { ...decorated, available: false, availabilityState: 'credential-missing' as const };
     }
 
     if (OPENAI_FRONTIER_MODEL_IDS.has(item.id) && item.provider === 'OpenAI') {
@@ -714,19 +729,23 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
         ? await verifyOpenAiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
         : 'credential-missing';
       return {
-        ...item,
+        ...decorated,
         available: availabilityState === 'model-verified',
         availabilityState,
       };
     }
 
-    // Legacy adapters are credential-configured, but are not yet probed against
-    // a provider model catalogue. Keep that distinction visible to the UI/API.
-    return { ...item, available: true, availabilityState: 'configured-unverified' as const };
+    // Credentials for non-OpenAI providers are configured but their model
+    // catalogue/permission has not yet been probed; do not claim live verified access.
+    return { ...decorated, available: true, availabilityState: 'configured-unverified' as const };
   }));
 }
 
 export function getModelCostRate(modelId: HybridModelId): number {
+  const geminiPricing = getGeminiPublishedPricing(modelId);
+  if (geminiPricing) {
+    return (geminiPricing.inputUsdPerMillion + geminiPricing.outputUsdPerMillion) / 2_000;
+  }
   return BASE_MODEL_CATALOG.find((m) => m.id === modelId)?.costPer1kUsd ?? 0.0014;
 }
 
