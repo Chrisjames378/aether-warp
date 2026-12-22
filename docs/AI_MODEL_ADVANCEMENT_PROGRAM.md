@@ -224,3 +224,18 @@ New regression suites test both full round trips: provider function call → app
 6. Run comparative live evaluations against the versioned task set after provider credentials, quotas and spending limits have been explicitly configured.
 
 Latest verified branch-head CI for `0f66f9c994ecd8d1f1be3715b9049fa639167c25`: TypeScript validation passed, 87 tests passed with zero failures, and the Vite production build passed. This validates code and mocked provider round trips only. It does not demonstrate live access, answer quality, Google Search billing, or real-world engineering validity.
+
+
+## 12. Research quality gate hardening — revision 0.6 (2026-12-22)
+
+The deterministic agent evaluation harness now checks source provenance more strictly:
+
+- Citation URLs must be parseable public HTTPS URLs; local/private endpoints and credential-bearing URLs are rejected from the valid-source count.
+- Duplicate canonical URLs (case-normalised host, fragment removed, trailing slash normalised) count once toward the minimum citation requirement.
+- Citation titles must be non-empty. Supplied publication dates must be valid ISO calendar dates; malformed dates fail the source gate.
+- Research cases can require a minimum number of unique evidence-ledger IDs. Duplicate or blank IDs fail the ledger gate.
+- Passing results explicitly state that a valid HTTPS URL does not prove source existence, retrieval, relevance, or claim support. The evaluator remains a deterministic screening harness, not a semantic fact-checker or safety certification.
+
+Regression tests cover valid research traces, unsupported warp claims, missing citations, duplicate/malformed/insecure source metadata, duplicate evidence IDs, tool-policy violations, numeric assertions and operational bounds.
+
+Latest CI run for commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> passed TypeScript validation, all 91 tests, and the Vite production build. This is code-level validation only; no live provider inference or model-quality benchmark was performed.
