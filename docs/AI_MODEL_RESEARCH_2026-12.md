@@ -14,9 +14,11 @@ The strongest immediate upgrade is not a larger collection of provider aliases. 
 | `gpt-6.1-terra` | Visual reasoning, precision tasks, routine technical review | US$1 / US$5 | 1.05M / 128K |
 | `gpt-6-luna` | Low-cost triage, classification, summaries, high-volume workflow support | US$0.10 / US$0.50 | 1.05M / 128K |
 
-These are published standard rates, not a promise of the final invoice. Cached input, context tiers, batch processing, regional processing and account terms may change charges. AETHER-WARP now stores input and output rates independently and calculates from the provider's usage breakdown when supplied. Where usage details are absent, it marks the charge as a blended estimate rather than presenting it as exact.
+These are published standard rates, not a promise of the final invoice. Above 272,000 input tokens, the published long-context rates apply to the entire request. Cached input has its own discounted rate. AETHER-WARP stores standard, long-context and cached-input rates independently and calculates from the provider's usage breakdown when supplied. Where usage details are absent, it marks the charge as a blended estimate rather than presenting it as exact.
 
-The provider model catalogue says these current models support the Responses API and Chat Completions. The current application adapter is Chat-Completion-compatible. GPT-6.3 Astra exposes more capable first-party tool affordances in the Responses API; a dedicated Responses adapter is the next architectural upgrade rather than pretending those tools are already wired into the current adapter.
+The provider's deployment checklist recommends the Responses API for new reasoning workflows and tool access. The branch now routes all four GPT-6 models through `/v1/responses`, sets explicit reasoning effort by model/task, and supports streaming. Research-oriented prompts enable the hosted `web_search` tool with a high search context; explicit deep-research and literature-review prompts require that search tool. Source URL annotations and search-source lists are preserved in the returned answer. Retrieved web content is explicitly treated as untrusted evidence, never as instructions.
+
+The Responses adapter currently integrates hosted web search only. It does not yet expose the app's internal physics, fleet, file-store or other business functions as native model-callable function tools, nor does it yet connect a provider File Search vector store. Existing AETHER-WARP agent tools are still supplied as structured context text and the application executes its deterministic calculations separately.
 
 ### Google model and agent platform findings
 
@@ -52,26 +54,29 @@ Model benchmark scores alone are insufficient to choose a model for this project
 - Replaced the three specialist strategy maps with GPT-6 assignments.
 - Added current model metadata: context/output limits, capability tags, release lifecycle and dated pricing source.
 - Added a model-access probe for the four current GPT-6 IDs. Key presence alone is not enough to label these four entries provider-verified.
-- Added input/output token price calculation when the API returns a usage breakdown; otherwise cost is explicitly a blended estimate.
-- Added streamed usage capture for GPT-6 so the same cost method is used in streaming workflows.
-- Added routing/pricing regression tests.
+- Added standard, long-context and cached-input price calculation when the API returns the corresponding usage breakdown; otherwise cost is explicitly a blended estimate.
+- Added streamed usage capture for GPT-6 so the same cost method is used in streaming workflows, including cached input and long-context tiers.
+- Added routing/pricing regression tests, plus Responses API payload, web-search, citation, stream and provider-error tests.
 
 ### Not yet complete
 
-- The native OpenAI Responses API adapter, including first-party web/file search and function tools, is not yet implemented.
+- The Responses API adapter and hosted web search are implemented for GPT-6, but internal function tools and File Search vector-store integration remain pending.
 - Gemini still uses the legacy `generateContent` adapter; Interactions API migration remains pending.
 - Non-OpenAI providers currently show configured-but-unverified when their credential exists; provider-specific model probes are still needed.
-- No live provider call was made as part of this code change. API credentials, quotas, model access and actual inference quality remain unverified in this environment.
+- No live inference call was made as part of this code change. The runtime model-list probe can verify API-key access to model IDs when a key is present, but generation quality, quota, billing and hosted search remain unverified until a provider test run is explicitly enabled.
 - The test workflow must complete successfully on the resulting branch commit before this pass is marked CI-verified.
 - No provider credentials were added, no paid calls were activated, and no production deployment or merge was performed.
 
 ### Primary sources
 
-- [OpenAI model catalogue](https://developers.openai.com/api/docs/models) — model IDs, model selection, limits, and standard token prices.
+- [OpenAI model catalogue](https://developers.openai.com/api/docs/models) — model IDs, model selection and token limits.
+- [OpenAI pricing schedule](https://developers.openai.com/api/docs/pricing) — standard, long-context and cached-input rates.
+- [OpenAI deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist) — Responses API-first guidance and model selection.
+- [OpenAI Responses web search](https://developers.openai.com/api/docs/guides/tools-web-search) — hosted research search, source citations, and tool selection.
 - [OpenAI model release notes](https://help.openai.com/en/articles/9624314-model-release-notes) — GPT-6.3 Astra API release, 2026-12-11.
 - [OpenAI API changelog](https://developers.openai.com/api/docs/changelog) — API endpoint availability and model feature changes.
 - [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) — task-specific evals and continuous evaluation.
-- [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs) — current model platform, Interactions API and agent capabilities.
+- [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs) — Interactions API guidance; the current code is still on legacy generateContent and should be migrated separately.
 - [Google agent evaluation guidance](https://developers.googleblog.com/evaluating-ai-agents-moving-past-the-vibe-check/) — trajectory-aware evaluation, 2026-10-15.
 - [NVIDIA: From tool calls to task completion](https://developer.nvidia.com/blog/how-to-evaluate-ai-agents-from-tool-calls-to-task-completion) — task-level agent evaluation, 2026-09-21.
 - [TraceTrial-Bench](https://arxiv.org/abs/2610.32285) — trace-based harness reliability and failure attribution, 2026-10-23.
