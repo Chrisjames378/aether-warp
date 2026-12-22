@@ -1086,13 +1086,19 @@ export async function invokeSingleModel(
     const expectsJson =
       systemInstruction.toLowerCase().includes('json') ||
       prompt.toLowerCase().includes('verdict');
+    const isSafetyReview =
+      /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
+        `${systemInstruction}\n${prompt}`,
+      );
     const text = expectsJson
       ? JSON.stringify({
-          approved: true,
-          risk_level: 'LOW',
-          note: 'Offline diagnostic evaluator confirms deterministic telemetry bounds within envelope (cloud LLM keys unset).',
+          approved: false,
+          risk_level: 'HIGH',
+          note: isSafetyReview
+            ? 'NOT VERIFIED: offline diagnostics cannot independently assess hazards or approve safety-critical operations; obtain a live independent review.'
+            : 'NOT VERIFIED: offline diagnostic output is not an independent model evaluation and cannot approve an engineering decision.',
         })
-      : `[Offline Drill Evaluator] Evaluated "${prompt.replace(/\s+/g, ' ').trim().slice(0, 120)}" deterministically at $0.00 cost.`;
+      : `[Offline Diagnostic Only] Evaluated "${prompt.replace(/\s+/g, ' ').trim().slice(0, 120)}" without external model inference; no approval or verification is implied.`;
     const tokens = Math.max(24, Math.round((prompt.length + text.length) / 4));
     providerResilience.recordSuccess('Offline Evaluator');
     return {
@@ -1366,7 +1372,11 @@ export async function callHybridModelWithFallback(
     if (!ordered.includes(id)) ordered.push(id);
   }
 
-  if (options.allowOfflineFallback) {
+  const safetyReviewRequested =
+    /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
+      `${systemInstruction}\n${prompt}`,
+    );
+  if (options.allowOfflineFallback && !safetyReviewRequested) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
