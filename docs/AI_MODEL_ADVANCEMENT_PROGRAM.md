@@ -282,3 +282,13 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - The first CI run for audit-role sanitisation caught a TypeScript mismatch: the sanitiser emitted `Unknown`, but the event interface allowed only canonical agent roles.
 - Updated `NativeToolAuditEvent.role` to explicitly allow the `Unknown` sentinel. This preserves the runtime validation contract without falsely assigning malformed metadata to a real agent.
 - The failed run stopped at TypeScript validation before tests/build; the follow-up correction has been committed and requires a fresh CI result.
+
+
+## Classifier confidence and probability integrity — revision 0.9 (2026-12-22)
+
+- Hardened chat-classifier parsing so malformed numeric confidence or complexity values fall back to conservative defaults instead of propagating `NaN` into routing decisions.
+- A coding/math requirement is now accepted only when the classifier returns the JSON boolean `true`; string values such as `"false"` cannot become truthy through JavaScript coercion.
+- Replaced fixed `0.05` placeholder probabilities with a normalized four-tier distribution: the selected tier receives the classifier confidence and the remaining probability is shared equally across the other tiers.
+- Added regression coverage for all four task tiers, sum-to-one behavior, finite non-negative values and malformed confidence.
+- Commits: `e1a381cd1b4e0705d9c4669aae0394f75f7ed9cb` (router hardening) and `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce` (tests).
+- CI run `51001148948` is queued for the latest branch head; validation is pending. An earlier overlapping run was cancelled by workflow concurrency and is not a test failure.
