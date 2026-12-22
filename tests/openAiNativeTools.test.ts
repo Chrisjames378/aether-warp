@@ -109,3 +109,24 @@ test('Responses API rejects function-call loops when no executor is supplied', a
     /no application tool dispatcher/i,
   );
 });
+
+test('OpenAI streaming fails closed when native tools are supplied', async () => {
+  let providerCalls = 0;
+  const fetcher: typeof fetch = async () => {
+    providerCalls += 1;
+    return new Response('unexpected provider request', { status: 200 });
+  };
+
+  await assert.rejects(
+    callOpenAiResponses({
+      modelId: 'openai-gpt-6.3-astra',
+      providerModelId: 'gpt-6.3-astra',
+      apiKey: 'test-key',
+      prompt: 'Use the physics solver.',
+      systemInstruction: 'Use tools.',
+      nativeTools,
+    }, () => undefined, fetcher),
+    /Native agent tools currently require the non-streaming Responses execution path/,
+  );
+  assert.equal(providerCalls, 0);
+});
