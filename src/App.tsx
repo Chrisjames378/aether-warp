@@ -1686,6 +1686,16 @@ export default function App() {
               <span>Integrations</span>
             </button>
 
+            <a
+              href="/fleet-lab/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/40 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Fleet Design Lab</span>
+            </a>
+
             <button
               type="button"
               onClick={() => switchViewMode('showcase')}
