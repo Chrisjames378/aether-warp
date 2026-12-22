@@ -595,6 +595,8 @@ export interface EnsembleRunResult {
     tokens: number;
     latencyMs: number;
     costUsd: number;
+    toolsAvailable?: string[];
+    nativeToolsExecuted?: string[];
   };
   verifier: {
     modelId: HybridModelId;
