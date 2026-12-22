@@ -34,7 +34,7 @@ test('Gemini Interactions are stateless and carry system instructions and thinki
   const request = buildGeminiInteractionRequest({
     modelId: 'gemini-3.8-flash',
     providerModelId: 'gemini-3.8-flash',
-    prompt: 'Review this architecture',
+    prompt: 'Review this complex engineering architecture',
     systemInstruction: 'You are a careful engineer.',
   });
   assert.equal(request.model, 'gemini-3.8-flash');
