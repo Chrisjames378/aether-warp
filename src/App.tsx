@@ -2720,6 +2720,22 @@ export default function App() {
                         <p className="text-xs leading-relaxed text-slate-300">
                           {log.message}
                         </p>
+                        {((log.toolsAvailable?.length ?? 0) > 0 || (log.nativeToolsExecuted?.length ?? 0) > 0) && (
+                          <div className="pt-1.5 mt-1 border-t border-slate-800 space-y-1">
+                            {(log.toolsAvailable?.length ?? 0) > 0 && (
+                              <p className="text-[10px] leading-relaxed text-slate-500">
+                                <span className="text-slate-400 font-semibold">Tools available:</span>{' '}
+                                {log.toolsAvailable?.join(' · ')}
+                              </p>
+                            )}
+                            <p className="text-[10px] leading-relaxed text-slate-500">
+                              <span className="text-emerald-400 font-semibold">Tools executed:</span>{' '}
+                              {log.nativeToolsExecuted?.length
+                                ? log.nativeToolsExecuted.join(' · ')
+                                : 'None'}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
