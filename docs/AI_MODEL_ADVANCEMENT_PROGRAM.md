@@ -275,3 +275,10 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - This prevents the UI/router from treating an API key as proof that a particular model ID is accepted or authorised. Offline diagnostic models remain explicitly marked `offline` and available for local diagnostics only.
 - Added a regression test that checks the configured-but-unverified state and preserves the offline diagnostic distinction.
 - This is a conservative availability contract, not a live provider verification. Exact model access still requires a successful provider-specific probe; non-OpenAI providers are not yet probed here.
+
+
+## 14. Audit role sentinel type correction — revision 0.8 (2026-12-22)
+
+- The first CI run for audit-role sanitisation caught a TypeScript mismatch: the sanitiser emitted `Unknown`, but the event interface allowed only canonical agent roles.
+- Updated `NativeToolAuditEvent.role` to explicitly allow the `Unknown` sentinel. This preserves the runtime validation contract without falsely assigning malformed metadata to a real agent.
+- The failed run stopped at TypeScript validation before tests/build; the follow-up correction has been committed and requires a fresh CI result.
