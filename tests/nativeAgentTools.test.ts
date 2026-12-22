@@ -117,3 +117,40 @@ test('tool prompt is not altered when no native tools are available', () => {
     'Base system prompt.',
   );
 });
+
+
+test('native tool audit emits bounded metadata without arguments or result payloads', async () => {
+  const events: Array<Record<string, unknown>> = [];
+  const bundle = buildNativeAgentToolBundle({
+    ...context('Propulsion Physicist'),
+    onToolAudit: (event) => events.push(event as unknown as Record<string, unknown>),
+  });
+  await bundle.execute('physics_solver', {});
+  assert.equal(events.length, 1);
+  assert.equal(events[0].toolName, 'physics_solver');
+  assert.equal(events[0].role, 'Propulsion Physicist');
+  assert.equal(events[0].outcome, 'success');
+  assert.equal(typeof events[0].durationMs, 'number');
+  assert.equal(typeof events[0].occurredAt, 'string');
+  assert.equal('arguments' in events[0], false);
+  assert.equal('result' in events[0], false);
+});
+
+test('native tool audit records denied attempts and cannot break tool execution', async () => {
+  const events: Array<Record<string, unknown>> = [];
+  const bundle = buildNativeAgentToolBundle({
+    ...context('Interstellar Diplomat'),
+    onToolAudit: (event) => events.push(event as unknown as Record<string, unknown>),
+  });
+  await assert.rejects(bundle.execute('physics_solver', {}), /not authorized/);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].outcome, 'denied');
+  assert.equal(events[0].toolName, 'physics_solver');
+
+  const observerFailure = buildNativeAgentToolBundle({
+    ...context('Propulsion Physicist'),
+    onToolAudit: () => { throw new Error('audit sink unavailable'); },
+  });
+  const result = await observerFailure.execute('physics_solver', {});
+  assert.equal((result as { evidenceClass: string }).evidenceClass, 'simulated');
+});
