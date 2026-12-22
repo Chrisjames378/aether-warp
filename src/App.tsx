@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -73,18 +73,39 @@ import {
   formatTransitDuration,
   formatWarpVelocityUnit,
 } from './utils/warpPhysics';
-import { CameraPreset, StarshipViewport } from './components/StarshipViewport';
-import { HybridModelsPanel } from './components/HybridModelsPanel';
+
+
 import { BillingModal } from './components/BillingModal';
-import { WarpHistoryChart } from './components/WarpHistoryChart';
+
 import { TransitPredictionDialog } from './components/TransitPredictionDialog';
-import { MetricProfileChart } from './components/MetricProfileChart';
+
 import { MissionReportPrintModal } from './components/MissionReportPrintModal';
 import { IntegrationsHubModal } from './components/IntegrationsHubModal';
 import { ShowcaseView } from './components/ShowcaseView';
 import { SpacecraftSystemsModal } from './components/SpacecraftSystemsModal';
 import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
+
+import type { CameraPreset } from './components/StarshipViewport';
+
+const StarshipViewport = lazy(() =>
+  import('./components/StarshipViewport').then((module) => ({ default: module.StarshipViewport })),
+);
+const HybridModelsPanel = lazy(() =>
+  import('./components/HybridModelsPanel').then((module) => ({ default: module.HybridModelsPanel })),
+);
+const WarpHistoryChart = lazy(() =>
+  import('./components/WarpHistoryChart').then((module) => ({ default: module.WarpHistoryChart })),
+);
+const MetricProfileChart = lazy(() =>
+  import('./components/MetricProfileChart').then((module) => ({ default: module.MetricProfileChart })),
+);
+
+const VisualizationFallback = ({ label }: { label: string }) => (
+  <div className="w-full min-h-[120px] flex items-center justify-center rounded-lg border border-slate-800 bg-[#060913] text-[11px] font-mono text-slate-500">
+    Loading {label}...
+  </div>
+);
 
 const AGENT_COLORS: Record<string, string> = {
   'Mission Planner': 'text-teal-300',
@@ -2177,8 +2198,9 @@ export default function App() {
                 </div>
               </button>
 
-              <WarpHistoryChart
-                history={
+              <Suspense fallback={<VisualizationFallback label="telemetry chart" />}>
+                <WarpHistoryChart
+                  history={
                   telemetryHistory.length > 0
                     ? telemetryHistory
                     : [
@@ -2192,7 +2214,9 @@ export default function App() {
                         },
                       ]
                 }
-              />
+                  }
+                />
+              </Suspense>
             </div>
           </div>
 
@@ -2320,7 +2344,8 @@ export default function App() {
               </span>
             </div>
             <div className="flex-1 flex min-h-[380px]">
-              <StarshipViewport
+              <Suspense fallback={<VisualizationFallback label="3D spacecraft viewport" />}>
+                <StarshipViewport
                 warpSpeed={warpSpeed}
                 cameraPreset={cameraPreset}
                 onSelectPreset={setCameraPreset}
@@ -2334,13 +2359,16 @@ export default function App() {
                 bowShockFluxWm2={telemetry.bowShockFluxWm2}
                 activeFault={flightState.activeFault}
                 faultTitle={flightState.faultTitle}
-                flightState={flightState}
-              />
+                  flightState={flightState}
+                />
+              </Suspense>
             </div>
-            <MetricProfileChart
+            <Suspense fallback={<VisualizationFallback label="metric profile chart" />}>
+              <MetricProfileChart
               profile={telemetry.radialProfile}
-              warpSpeed={warpSpeed}
-            />
+                warpSpeed={warpSpeed}
+              />
+            </Suspense>
             {/* 5-Phase Interstellar Flight Profile Computer + Live 1 Hz Flight Clock & Fault Deck */}
             <div
               className={`p-3 rounded-lg bg-[#060913] border space-y-2.5 ${
@@ -2748,7 +2776,8 @@ export default function App() {
             )}
 
             {rightTab === 'hybrid' && (
-              <HybridModelsPanel
+              <Suspense fallback={<VisualizationFallback label="AI model and agent console" />}>
+                <HybridModelsPanel
                 models={hybridModels}
                 routingStrategy={routingStrategy}
                 agentModelMap={agentModelMap}
@@ -2773,7 +2802,8 @@ export default function App() {
                   }
                 }}
                 onToast={showToast}
-              />
+                />
+              </Suspense>
             )}
 
             {rightTab === 'dossier' && (
