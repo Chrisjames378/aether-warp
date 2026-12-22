@@ -160,8 +160,14 @@ test('offline diagnostic channels respond at zero cost and fleet boot report cov
     'Return JSON verdict',
   );
   assert.equal(mockRes.costUsd, 0);
-  const parsed = JSON.parse(mockRes.text) as { approved: boolean };
-  assert.equal(parsed.approved, true);
+  const parsed = JSON.parse(mockRes.text) as {
+    approved: boolean;
+    risk_level: string;
+    note: string;
+  };
+  assert.equal(parsed.approved, false);
+  assert.equal(parsed.risk_level, 'HIGH');
+  assert.match(parsed.note, /NOT VERIFIED/i);
 
   const avail = await getAvailableHybridModels();
   assert.equal(avail.length, BASE_MODEL_CATALOG.length);
