@@ -291,4 +291,4 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - Replaced fixed `0.05` placeholder probabilities with a normalized four-tier distribution: the selected tier receives the classifier confidence and the remaining probability is shared equally across the other tiers.
 - Added regression coverage for all four task tiers, sum-to-one behavior, finite non-negative values and malformed confidence.
 - Commits: `e1a381cd1b4e0705d9c4669aae0394f75f7ed9cb` (router hardening) and `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce` (tests).
-- CI run `51001148948` is queued for the latest branch head; validation is pending. An earlier overlapping run was cancelled by workflow concurrency and is not a test failure.
+- GitHub Actions PR validation run `51001152571` completed successfully for commit `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce`: TypeScript validation passed, all 101 tests passed (0 failed), and the Vite production build passed. The overlapping push run was cancelled by concurrency; the PR run completed the full validation.
