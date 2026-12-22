@@ -1,4 +1,3 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { HybridModelId } from '../src/shared/warpTypes';
 import {
   getModelCostRate,
@@ -15,6 +14,8 @@ import {
 import { providerResilience } from './resilience';
 import { calculateModelCostUsd } from './modelPricing';
 import { callOpenAiResponses } from './openAiResponses';
+import { callGeminiInteraction } from './geminiInteractions';
+import { calculateGeminiModelCostUsd } from './geminiPricing';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
@@ -38,7 +39,10 @@ const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'anthropic-claude-sonnet',
   'mistral-large',
   'ollama-local',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-helium',
+  'gemini-4-neon',
+  'gemini-4-carbon',
   'gemini-4-hydrogen-low',
 ];
 
@@ -331,7 +335,7 @@ export async function streamSingleModel(
     }
   }
 
-  // Google Gemini streaming
+  // Google Gemini Interactions API streaming
   if (modelId.startsWith('gemini-')) {
     const apiKey = readValidEnvSecret('GEMINI_API_KEY');
     if (!apiKey) throw new HybridRouterError('GEMINI_API_KEY is unset.', 400);
@@ -340,50 +344,55 @@ export async function streamSingleModel(
     }
 
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const actualModel = cfg.targetModel ?? 'gemini-4-hydrogen';
-      const thinkingLevel =
-        modelId === 'gemini-3.1-flash-lite'
-          ? ThinkingLevel.MINIMAL
-          : modelId === 'gemini-4-hydrogen-low'
-            ? ThinkingLevel.LOW
-            : modelId === 'gemini-4-hydrogen-medium'
-              ? ThinkingLevel.MEDIUM
-              : modelId === 'gemini-4-hydrogen-xhigh'
-                ? ThinkingLevel.XHIGH
-                : ThinkingLevel.HIGH;
-
-      const streamResp = await ai.models.generateContentStream({
-        model: actualModel,
-        contents: prompt,
-        config: {
+      const response = await callGeminiInteraction(
+        {
+          apiKey,
+          modelId,
+          providerModelId: cfg.targetModel ?? 'gemini-helium',
+          prompt,
           systemInstruction,
-          thinkingConfig: { thinkingLevel },
         },
-      });
-
-      let fullText = '';
-      for await (const chunk of streamResp) {
-        const delta = chunk.text ?? '';
-        if (delta) {
-          fullText += delta;
-          onToken(delta);
-        }
-      }
-      const finalText = fullText.trim();
-      if (!finalText) throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
+        onToken,
+      );
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateGeminiModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        response.cachedInputTokens,
+        costRate,
+        tokens,
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
       providerResilience.recordSuccess('Google Gemini');
-      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
       return {
-        text: finalText,
+        text: `${response.text}${sourceBlock}`,
         modelId,
         provider: 'Google Gemini',
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedGoogleSearch,
+        googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
+        costNote: response.usedGoogleSearch
+          ? 'Google Search grounding charges are separate from token charges; observed visible queries may not equal billable queries.'
+          : undefined,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
-      providerResilience.recordFailure('Google Gemini', err instanceof Error ? err.message : 'Stream failure');
+      providerResilience.recordFailure(
+        'Google Gemini',
+        err instanceof Error ? err.message : 'Interactions API stream failure',
+      );
       throw err;
     }
   }
