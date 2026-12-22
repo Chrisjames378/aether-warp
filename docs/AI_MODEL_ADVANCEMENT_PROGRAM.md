@@ -258,3 +258,12 @@ Native tool execution now forwards metadata-only audit events into a process-loc
 The audit record contains only specialist role, tool name, outcome, duration and timestamp. It does not retain prompts, tool arguments or tool results. The observer remains best-effort and cannot change the result of a tool call.
 
 This is an in-process diagnostic trail, not durable storage: events are lost on process restart, are not shared across replicas, and are not yet exposed through a public API. Durable central storage and authenticated/role-limited inspection remain future work. The store is bounded by event count; retention is not yet time-based.
+
+
+## 12. Native-tool audit identity hardening — revision 0.6 (2026-12-22)
+
+- The bounded process-local native-tool audit store now validates agent-role metadata against the canonical `AGENT_ROLES` list before retaining an event.
+- Unknown or malformed role values are stored as `Unknown`, rather than being allowed to masquerade as a recognised specialist.
+- Added a regression test for unrecognised role sanitisation. Existing bounds remain: 500 retained metadata-only events, bounded snapshots, oldest-event eviction, and no prompt/argument/result retention.
+- CI was green on the preceding audit-store integration commit. A fresh CI run has been queued for this role-sanitisation change; its result is pending and must be checked before treating this revision as validated.
+- Limitations remain: process-local memory only, reset on restart, not shared across replicas, and no authenticated inspection endpoint.
