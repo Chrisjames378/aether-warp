@@ -55,25 +55,25 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
   'openai-gpt-6.3-astra': {
     provider: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
-    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    baseUrl: 'https://api.openai.com/v1/responses',
     targetModel: 'gpt-6.3-astra',
   },
   'openai-gpt-6.2-sol': {
     provider: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
-    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    baseUrl: 'https://api.openai.com/v1/responses',
     targetModel: 'gpt-6.2-sol',
   },
   'openai-gpt-6.1-terra': {
     provider: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
-    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    baseUrl: 'https://api.openai.com/v1/responses',
     targetModel: 'gpt-6.1-terra',
   },
   'openai-gpt-6-luna': {
     provider: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
-    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    baseUrl: 'https://api.openai.com/v1/responses',
     targetModel: 'gpt-6-luna',
   },
   'openai-gpt-4o-mini': {
