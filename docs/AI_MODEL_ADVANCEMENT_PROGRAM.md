@@ -1,0 +1,154 @@
+# AETHER-WARP AI MODEL ADVANCEMENT PROGRAM
+## Priority engineering specification — revision 0.2
+
+**Status:** Proposed implementation baseline. This document does not claim that any provider, model, credential, or capability is connected unless the runtime configuration and a live health check confirm it.
+
+## 1. Project objective
+
+Make the AI engineering system the highest-priority upgrade stream. Reduce the amount of manual coordination required from the project owner by turning repetitive work into bounded, auditable agent workflows: research intake, evidence extraction, requirements decomposition, calculations, independent critique, test planning, report drafting, and progress summaries.
+
+The AI system is an engineering assistant and research orchestrator. It is not an autonomous authority for flight decisions, safety certification, propulsion feasibility, or external technical submissions.
+
+## 2. Warp-speed concept status
+
+Retain the owner's **100% possible** concept target as a visible project ambition / hypothesis so the original vision is not silently downgraded. The UI, reports, and agent prompts must distinguish that ambition from measured feasibility.
+
+Required labels:
+- **Concept target:** 100% possible (owner-defined aspiration; not independently validated).
+- **Scientific status:** speculative / unverified.
+- **Evidence status:** no demonstrated mechanism or experimental evidence currently establishes the proposed interstellar warp capability.
+- **Engineering readiness:** not flight-ready; no validated propulsion design, energy budget, stability proof, materials demonstration, or test evidence.
+
+Agents must never convert a target, simulation score, confidence score, or user belief into a claim of demonstrated physical possibility. The system should preserve the vision while making uncertainty and evidence gaps explicit.
+
+## 3. AI architecture — priority build
+
+### 3.1 Model registry and capability verification
+Replace informal assumptions with a server-owned model registry. Each entry must contain:
+- Provider and exact provider model identifier (not a marketing alias invented by the application).
+- Supported API/SDK protocol and required credential variable name.
+- Capability tags: fast synthesis, code, mathematics, long-context research, multimodal, structured output, and deep analysis.
+- Context/output limits and tool support, where confirmed from provider documentation.
+- Availability state: configured, credential-valid, endpoint-reachable, model-accepted, or unavailable.
+- Last successful health-check time, latency band, error class, and pricing source/date.
+
+Do not show a model as available merely because an API key exists. Do not silently substitute a different model after a provider rejects a request. Fallbacks must be explicit in the audit record.
+
+### 3.2 Task-aware routing
+Route by task rather than by a single global default:
+- Intake, summaries, formatting and status digests → low-latency / low-cost model.
+- Code changes and test generation → coding-capable model plus deterministic test runner.
+- Quantitative calculations → deterministic local calculation first; model explains and checks, never replaces the calculation.
+- Scientific literature synthesis → retrieval-grounded model with citations and publication dates.
+- High-impact technical claims → two independent analyses plus a red-team critic.
+- External-agency report drafting → evidence-backed synthesis and a separate technical-editor pass.
+
+Routing inputs: task class, risk tier, evidence requirements, latency budget, token budget, provider health, user cost ceiling, and data sensitivity. Routing outputs must include selected model, reason, estimated cost, fallback path, and whether human approval is required.
+
+### 3.3 Specialist agent team
+Keep the existing domain roles, but give each a precise contract and measurable output:
+1. Mission Planner — requirements, dependencies, and work sequencing.
+2. Systems Engineer — interface control, mass/power/thermal budgets, assumptions and traceability.
+3. Propulsion Research Analyst — literature-grounded analysis; clearly separates known physics from speculative concepts.
+4. Astrophysics / Navigation Analyst — target data, trajectory assumptions and reference checks.
+5. Materials / Thermal Analyst — evidence-backed material limits and unknowns.
+6. Robotics / Payload Analyst — payload functions, autonomy boundaries and mission constraints.
+7. Software / Test Engineer — implementation, regression and reproducibility.
+8. Evidence Librarian — citations, source quality, versions and claim ledger.
+9. Red-Team Critic — adversarially checks assumptions, calculations, sources and overclaims.
+10. Mission Director — synthesizes only after specialist outputs and unresolved conflicts are visible.
+
+The Director must not override a failed safety or evidence gate. The Red-Team Critic must be independent of the agent whose work it reviews.
+
+### 3.4 Evidence and claim ledger
+Every important technical claim should carry:
+- Claim ID and exact wording.
+- Claim class: established fact, sourced estimate, project assumption, hypothesis, simulation output, or demonstrated result.
+- Source URL / DOI / document and access date.
+- Supporting excerpt or data location.
+- Confidence and known limitations.
+- Reviewer, review date, and status.
+
+No citations means no claim of independent verification. Conflicting sources must be preserved as a conflict, not averaged away.
+
+### 3.5 Agent workflow and owner workload reduction
+A standard research-to-deliverable workflow:
+1. Capture request and identify missing requirements.
+2. Retrieve project files and approved reference sources.
+3. Build a requirements and assumptions register.
+4. Assign specialist tasks in parallel where safe.
+5. Run deterministic calculations and software tests.
+6. Run independent critic review.
+7. Reconcile disagreements and mark unresolved items.
+8. Produce a concise owner decision brief with only decisions requiring human judgement.
+9. Save the approved result to the project record and update the roadmap.
+
+Autonomy is limited to read, analyse, draft, test and prepare changes on an isolated branch. No merge to main, production deployment, paid provider activation, external submission, or irreversible data operation without explicit approval.
+
+## 4. Reliability, security and cost controls
+
+- Per-task token, time, retry and monetary budgets.
+- Bounded concurrency and queue depth; idempotency keys for repeatable jobs.
+- Circuit breakers, exponential backoff with jitter, provider timeouts and clear partial-failure reporting.
+- Prompt-injection defence: retrieved content is data, never executable instruction; tools are allowlisted per role.
+- Secret isolation on the server; no provider keys in browser bundles, logs, prompts, or reports.
+- Redact credentials and personal data from telemetry.
+- RLS and least-privilege access for persisted project data.
+- Human approval gates for writes, external communications, and changes affecting production.
+- Model output schema validation; malformed or unsupported output is rejected, not silently trusted.
+
+## 5. Evaluation and release gates
+
+Create a versioned benchmark set covering:
+- Factual accuracy and citation fidelity.
+- Mathematical consistency against deterministic reference calculations.
+- Detection of unsupported or physically speculative claims.
+- Code quality, regression prevention and reproducible test results.
+- Prompt-injection resistance and tool-permission enforcement.
+- Cross-model disagreement detection.
+- Cost, latency, timeout and recovery behaviour.
+
+Release a model or routing-policy change only when it improves the agreed evaluation set without regressing safety, evidence integrity, or cost limits. Keep a rollback-ready previous registry and routing configuration.
+
+## 6. Integration plan
+
+**Phase A — audit and baseline**
+- Inventory every model ID, provider adapter, credential mapping, fallback, prompt, and agent role.
+- Verify exact model identifiers against current provider documentation.
+- Add a provider/model capability matrix and live health diagnostics.
+- Record baseline quality, cost, latency and failure rates.
+
+**Phase B — routing and orchestration**
+- Implement task classification and policy-based routing.
+- Add explicit fallback trace and per-task budgets.
+- Add specialist agent contracts and structured outputs.
+- Add independent critic and evidence ledger.
+
+**Phase C — evaluation and memory**
+- Add repeatable evaluation fixtures and regression tests.
+- Add scoped, source-linked project memory with retention limits.
+- Separate durable facts, assumptions, user preferences and transient task state.
+- Add human-readable run summaries and owner approval queue.
+
+**Phase D — fleet integration**
+- Connect the six-vessel Fleet Design Lab catalogue and design records through a versioned domain interface.
+- Preserve the standalone Fleet Lab until parity and regression checks pass.
+- Keep conceptual fleet data distinct from validated engineering data.
+- Add exportable evidence-backed technical reports.
+
+## 7. Acceptance criteria
+
+The AI upgrade is considered implemented only when:
+- Every selectable model maps to a verified provider identifier and a working adapter.
+- Runtime availability reflects a successful provider/model check, not a static flag.
+- Task routing and fallback decisions are visible and auditable.
+- Critical claims include source and evidence status.
+- The critic can flag unsupported warp claims and unsupported numerical conclusions.
+- Deterministic calculations are independently tested.
+- Secret, prompt-injection, budget, timeout and retry tests pass.
+- Owner workload is reduced to reviewing exceptions and approving consequential actions.
+- No agent can merge, deploy, spend, or submit externally without explicit authorization.
+
+## 8. Scientific integrity note
+
+The 10c / warp-factor concept, proposed soliton geometry, and associated propulsion figures remain hypotheses or design targets. The application may explore mathematical models and literature, but must not label them as proven, physically achievable, or flight-ready without peer-reviewed theory, reproducible evidence, and independent technical validation.
