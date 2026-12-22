@@ -1,4 +1,5 @@
 import { ENGINEERING_EVIDENCE_BOUNDARY } from '../src/shared/evidencePolicy';
+import { FLEET_REGISTRY } from '../src/shared/fleetRegistry';
 import {
   AgentMemoryItem,
   AgentRole,
@@ -249,6 +250,13 @@ export function buildAgentToolContext(params: {
       parts.push('[Tool:space_weather] source="NOAA SWPC" status=pending_or_unavailable');
     }
   }
+
+  const fleetContext = FLEET_REGISTRY.map((vessel) => {
+    const mass = vessel.massKg === null ? 'NOT DEFINED' : `${vessel.massKg} kg`;
+    const power = vessel.statedPowerGw === null ? 'NOT DEFINED' : `${vessel.statedPowerGw} GW (stated concept only)`;
+    return `${vessel.id}: ${vessel.name}; basis=${vessel.registryBasis}; evidence=${vessel.evidenceClass}; mass=${mass}; crew=${vessel.crewCount ?? 'NOT DEFINED'}; propulsion=${vessel.propulsion}; power=${power}; traceability=${vessel.sourceTraceability}`;
+  });
+  parts.push(`[Fleet registry — conceptual data, not a certified design]\n${fleetContext.join('\n')}`);
 
   return [ENGINEERING_EVIDENCE_BOUNDARY, ...parts].join('\n');
 }
