@@ -26,6 +26,7 @@ import { callOpenAiResponses } from './openAiResponses';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
+import type { NativeAgentToolBundle } from './nativeAgentTools';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1042,6 +1043,7 @@ export interface HybridCallResult {
   usedWebSearch?: boolean;
   googleSearchQueriesObserved?: number;
   costNote?: string;
+  toolCallsExecuted?: string[];
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -1146,12 +1148,23 @@ export async function invokeSingleModel(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
+  options: { nativeTools?: NativeAgentToolBundle } = {},
 ): Promise<HybridCallResult> {
   const started = Date.now();
   const costRate = getModelCostRate(modelId);
   const cfg = MODEL_PROVIDER_CONFIG[modelId];
   if (!cfg) {
     throw new HybridRouterError(`Unsupported hybrid model: ${modelId}`, 400);
+  }
+
+  if (options.nativeTools && !modelId.startsWith('openai-gpt-6') && ![
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-helium',
+    'gemini-4-neon',
+    'gemini-4-carbon',
+  ].includes(modelId)) {
+    throw new HybridRouterError('Native read-only agent tools require an OpenAI GPT-6 or current Gemini Interactions model.', 400);
   }
 
   // Deterministic key-free local diagnostic channels
@@ -1211,6 +1224,7 @@ export async function invokeSingleModel(
         apiKey,
         prompt,
         systemInstruction,
+        nativeTools: options.nativeTools,
       });
       const hasUsage =
         Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
@@ -1239,6 +1253,7 @@ export async function invokeSingleModel(
         costBasis: cost.basis,
         citations: response.citations,
         usedWebSearch: response.usedWebSearch,
+        toolCallsExecuted: response.toolCallsExecuted,
         latencyMs: Date.now() - started,
       };
     });
@@ -1345,6 +1360,7 @@ export async function invokeSingleModel(
           providerModelId: cfg.targetModel ?? 'gemini-helium',
           prompt,
           systemInstruction,
+          nativeTools: options.nativeTools,
         });
       } catch (err) {
         const formatted = formatUpstreamApiError(err);
@@ -1379,6 +1395,7 @@ export async function invokeSingleModel(
         citations: response.citations,
         usedWebSearch: response.usedGoogleSearch,
         googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
+        toolCallsExecuted: response.toolCallsExecuted,
         costNote: [
           response.usedGoogleSearch
             ? 'Google Search is billed per executed search query: the first 5,000 requests per month are shared free across Gemini 3+ models, then USD 14 per 1,000 requests. One prompt may trigger multiple queries, and visible query counts are not the billing count.'
@@ -1463,10 +1480,13 @@ export async function callHybridModelWithFallback(
   preferredModel: HybridModelId,
   prompt: string,
   systemInstruction: string,
-  options: { allowOfflineFallback?: boolean } = {},
+  options: { allowOfflineFallback?: boolean; nativeTools?: NativeAgentToolBundle } = {},
 ): Promise<HybridCallResult> {
-  // Direct diagnostic invocation always runs cleanly
+  // Direct diagnostic invocation never simulates native tool execution.
   if (preferredModel === 'local-echo' || preferredModel === 'mock-reasoner') {
+    if (options.nativeTools) {
+      throw new HybridRouterError('Offline diagnostic models cannot execute native agent tools.', 400);
+    }
     return invokeSingleModel(preferredModel, prompt, systemInstruction);
   }
 
@@ -1483,7 +1503,25 @@ export async function callHybridModelWithFallback(
     ordered.push('mock-reasoner', 'local-echo');
   }
 
-  const configuredCandidates = ordered.filter(isModelConfiguredInEnv);
+  const supportsNativeTools = (id: HybridModelId) =>
+    id.startsWith('openai-gpt-6') ||
+    [
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-helium',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+    ].includes(id);
+
+  const configuredCandidates = ordered
+    .filter(isModelConfiguredInEnv)
+    .filter((id) => !options.nativeTools || supportsNativeTools(id));
+  if (options.nativeTools && configuredCandidates.length === 0) {
+    throw new HybridRouterError(
+      'No configured OpenAI GPT-6 or current Gemini model is available for native agent tools. Configure a compatible provider key; no silent downgrade was made.',
+      400,
+    );
+  }
   if (configuredCandidates.length === 0) {
     throw new HybridRouterError(
       'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY (or an optional failover key) in Settings -> Secrets.',
@@ -1494,7 +1532,7 @@ export async function callHybridModelWithFallback(
   let firstUpstreamError: HybridRouterError | null = null;
   for (const candidate of configuredCandidates) {
     try {
-      return await invokeSingleModel(candidate, prompt, systemInstruction);
+      return await invokeSingleModel(candidate, prompt, systemInstruction, options);
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
       if (!firstUpstreamError) {
