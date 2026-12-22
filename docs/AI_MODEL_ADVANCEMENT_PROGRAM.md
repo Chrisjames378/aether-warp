@@ -249,3 +249,12 @@ Latest CI run for commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> p
 - Audit observer failures are isolated and cannot change the tool result or bypass role authorization.
 - Regression tests cover successful calls, role-denied calls, metadata minimization, and observer failure isolation.
 - Integration limitation: the observer is an instrumentation hook; a durable central audit store and cross-provider correlation are not yet wired. No persistent audit trail is claimed.
+
+
+## 11. Bounded native-tool audit trail — revision 0.5 (2026-12-22)
+
+Native tool execution now forwards metadata-only audit events into a process-local bounded event store. The store retains at most 500 events, evicts the oldest event on overflow, tracks the number dropped, and returns defensive snapshots with a bounded read limit. It sanitizes malformed tool names, durations and timestamps.
+
+The audit record contains only specialist role, tool name, outcome, duration and timestamp. It does not retain prompts, tool arguments or tool results. The observer remains best-effort and cannot change the result of a tool call.
+
+This is an in-process diagnostic trail, not durable storage: events are lost on process restart, are not shared across replicas, and are not yet exposed through a public API. Durable central storage and authenticated/role-limited inspection remain future work. The store is bounded by event count; retention is not yet time-based.
