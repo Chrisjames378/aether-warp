@@ -22,6 +22,7 @@ import {
 import { executeWithResilience, providerResilience } from './resilience';
 import { agentMemory, AGENT_TOOL_ALLOWLISTS } from './agentMemory';
 import { calculateModelCostUsd } from './modelPricing';
+import { callOpenAiResponses } from './openAiResponses';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -951,7 +952,9 @@ export interface HybridCallResult {
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
-  costBasis?: 'published-input-output-rates' | 'blended-fallback-estimate';
+  costBasis?: 'published-input-output-rates' | 'published-long-context-rates' | 'blended-fallback-estimate';
+  citations?: Array<{ title: string; url: string }>;
+  usedWebSearch?: boolean;
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -1100,6 +1103,52 @@ export async function invokeSingleModel(
       costUsd: 0,
       latencyMs: Date.now() - started,
     };
+  }
+
+  if (modelId.startsWith('openai-gpt-6')) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) {
+      throw new HybridRouterError('OPENAI_API_KEY is not configured in Settings -> Secrets on the server.', 400);
+    }
+
+    return executeWithResilience('OpenAI', async () => {
+      const response = await callOpenAiResponses({
+        modelId,
+        providerModelId: cfg.targetModel!,
+        apiKey,
+        prompt,
+        systemInstruction,
+      });
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        costRate,
+        hasUsage ? undefined : tokens,
+        { cachedInputTokens: response.cachedInputTokens },
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
+      return {
+        text: `${response.text}${sourceBlock}`,
+        modelId,
+        provider: 'OpenAI',
+        tokens,
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedWebSearch,
+        latencyMs: Date.now() - started,
+      };
+    });
   }
 
   if (
