@@ -1203,6 +1203,8 @@ export default function App() {
       'tokens',
       'costUsd',
       'latencyMs',
+      'toolsAvailable',
+      'nativeToolsExecuted',
       'message',
     ].join(',');
     const rows = filteredAgentLogs.map((log) =>
@@ -1214,6 +1216,8 @@ export default function App() {
         log.tokens ?? 0,
         Number(log.costUsd || 0).toFixed(6),
         log.latencyMs ?? 0,
+        esc((log.toolsAvailable ?? []).join('|')),
+        esc((log.nativeToolsExecuted ?? []).join('|')),
         esc(log.message),
       ].join(','),
     );
