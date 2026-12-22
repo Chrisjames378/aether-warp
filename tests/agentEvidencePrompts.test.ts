@@ -26,9 +26,9 @@ test('agent context includes the canonical fleet registry and labels unknowns', 
     dossier: { propulsion: 'conceptual', spacesuit: 'TBD', colony_payload: 'TBD', communications: 'TBD' },
   });
   assert.match(context, /Fleet registry — conceptual data, not a certified design/);
-  assert.match(context, /AETHER-WARP; basis=source-derived; evidence=hypothesis/);
+  assert.match(context, /warp: AETHER-WARP; mission=Interstellar R&D; basis=source-derived; evidence=hypothesis/);
   assert.match(context, /mass=NOT DEFINED/);
-  assert.match(context, /4\.8 GW \(stated concept only\)/);
+  assert.match(context, /4\.8 GW \(Stated concept parameter only; not independently validated\)/);
   assert.match(context, /Heavy Interstellar Carrier/);
   assert.match(context, /speed=NOT ESTIMATED/);
   assert.match(context, /performanceBasis=No physically validated cruise speed/);
