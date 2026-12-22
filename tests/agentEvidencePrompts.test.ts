@@ -30,4 +30,7 @@ test('agent context includes the canonical fleet registry and labels unknowns', 
   assert.match(context, /mass=NOT DEFINED/);
   assert.match(context, /4\.8 GW \(stated concept only\)/);
   assert.match(context, /Heavy Interstellar Carrier/);
+  assert.match(context, /speed=NOT ESTIMATED/);
+  assert.match(context, /performanceBasis=No physically validated cruise speed/);
+  assert.match(context, /planning range only/);
 });
