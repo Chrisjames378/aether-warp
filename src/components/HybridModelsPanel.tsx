@@ -71,29 +71,48 @@ const AUTO_ROUTE_PRESETS: Array<{
 }> = [
   {
     label: 'Simple Summary',
-    tierHint: 'GPT-4o Mini',
+    tierHint: 'GPT-6 Luna',
     prompt:
       'Summarize our current target star system distance and estimated transit time in one crisp sentence.',
   },
   {
     label: 'Coding Solver',
-    tierHint: 'o3-mini',
+    tierHint: 'GPT-6.2 Sol',
     prompt:
       'Write a clean TypeScript RK4 numerical integrator function that computes the Alcubierre-Lentz shift vector gradient along a radial grid from 0m to 100m.',
   },
   {
     label: 'Deep Proof',
-    tierHint: 'GPT-4o',
+    tierHint: 'GPT-6.3 Astra',
     prompt:
       'Provide a rigorous first-principles relativistic causality and thermal ablation architecture analysis for superluminal bow-shock mitigation during bubble collapse.',
   },
   {
     label: 'Standard Analysis',
-    tierHint: 'GPT-4.1 Mini',
+    tierHint: 'GPT-6.2 Sol',
     prompt:
       'Compare the internal Hawking bubble temperature and exotic fuel mass requirements at 10c versus 25c for our habitat ring shielding.',
   },
 ];
+
+function modelAvailabilityLabel(model: HybridModelDescriptor): string {
+  switch (model.availabilityState) {
+    case 'model-verified':
+      return '(Provider verified)';
+    case 'configured-unverified':
+      return '(Configured · not verified)';
+    case 'credential-missing':
+      return '(API key missing)';
+    case 'credential-rejected':
+      return '(API key rejected)';
+    case 'model-unavailable':
+      return '(Model unavailable)';
+    case 'offline':
+      return '(Offline diagnostic)';
+    default:
+      return model.available ? '(Configured)' : '(Fallback)';
+  }
+}
 
 const CONSENSUS_PRESETS = [
   'Evaluate Lentz positive-energy soliton stability and thermal bow-shock flux at current warp velocity.',
@@ -1193,7 +1212,7 @@ export function HybridModelsPanel({
                 >
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.label} {m.available ? '(Ready)' : '(Failover)'}
+                      {m.label} {modelAvailabilityLabel(m)}
                     </option>
                   ))}
                 </select>
@@ -1213,7 +1232,7 @@ export function HybridModelsPanel({
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.label} {m.available ? '(Ready)' : '(Fallback)'}
+                        {m.label} {modelAvailabilityLabel(m)}
                       </option>
                     ))}
                   </select>
