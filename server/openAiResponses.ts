@@ -84,6 +84,7 @@ function parseResponseBody(raw: unknown): {
     output_text?: string;
     output?: Array<{
       type?: string;
+      action?: { sources?: Array<{ title?: string; url?: string }> };
       content?: Array<{
         type?: string;
         text?: string;
@@ -112,6 +113,15 @@ function parseResponseBody(raw: unknown): {
           .trim();
 
   const citations = new Map<string, OpenAiResponseCitation>();
+  for (const item of body.output ?? []) {
+    for (const source of item.action?.sources ?? []) {
+      if (!source.url) continue;
+      citations.set(source.url, {
+        title: source.title?.trim() || source.url,
+        url: source.url,
+      });
+    }
+  }
   for (const block of contentBlocks) {
     for (const annotation of block.annotations ?? []) {
       if (annotation.type !== 'url_citation' || !annotation.url) continue;
