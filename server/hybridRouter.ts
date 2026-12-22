@@ -538,6 +538,58 @@ export const STRATEGY_AGENT_PRESETS: Record<
   },
 };
 
+export interface SpecialistRoutingRisk {
+  safetyCritical?: boolean;
+  securitySensitive?: boolean;
+  novelPhysics?: boolean;
+  lowConfidence?: boolean;
+  independentVerification?: boolean;
+}
+
+export interface SpecialistRoutingDecision {
+  selectedModel: HybridModelId;
+  baseModel: HybridModelId;
+  escalated: boolean;
+  escalationReasons: string[];
+  rationale: string;
+}
+
+/**
+ * Risk-aware specialist selection. This is a deterministic policy layer,
+ * not a claim that a model is available or that its output is correct.
+ */
+export function selectModelForSpecialist(
+  strategy: Exclude<HybridStrategy, 'custom'>,
+  role: AgentRole,
+  complexityTier: TaskComplexityTier,
+  complexityScore: number,
+  confidence: number,
+  risk: SpecialistRoutingRisk = {},
+): SpecialistRoutingDecision {
+  const baseModel = STRATEGY_AGENT_PRESETS[strategy][role];
+  const reasons: string[] = [];
+  if (risk.safetyCritical) reasons.push('safety-critical task');
+  if (risk.securitySensitive) reasons.push('security-sensitive task');
+  if (risk.novelPhysics) reasons.push('unvalidated or novel physics');
+  if (risk.lowConfidence || confidence < 0.65) reasons.push('low classifier confidence');
+  if (risk.independentVerification) reasons.push('independent verification requested');
+  if (complexityTier === 'deep_reasoning' || complexityScore >= 0.85) {
+    reasons.push('deep reasoning complexity');
+  }
+
+  const escalated = reasons.length > 0;
+  const selectedModel = escalated ? 'openai-gpt-6.3-astra' : baseModel;
+  return {
+    selectedModel,
+    baseModel,
+    escalated,
+    escalationReasons: reasons,
+    rationale: escalated
+      ? `Escalated ${role} from its ${strategy} preset to the frontier review model: ${reasons.join('; ')}.`
+      : `Retained ${role}'s ${strategy} preset; no configured escalation trigger was detected.`,
+  };
+}
+
 function getDecisionsClient(): GoogleGenAI | null {
   const apiKey = readValidEnvSecret('GEMINI_API_KEY');
   if (!apiKey) return null;
