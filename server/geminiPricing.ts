@@ -6,6 +6,7 @@ export interface GeminiPublishedPricing {
   cachedInputUsdPerMillion: number;
   source: string;
   verifiedAt: string;
+  effectiveFrom?: string;
 }
 
 export const GEMINI_PUBLISHED_PRICING: Partial<Record<HybridModelId, GeminiPublishedPricing>> = {
@@ -37,11 +38,42 @@ export const GEMINI_PUBLISHED_PRICING: Partial<Record<HybridModelId, GeminiPubli
     source: 'https://aistudio.google.com/docs/models/gemini-3.5-flash-lite',
     verifiedAt: '2026-12-22',
   },
+  'gemini-3.8-flash': {
+    inputUsdPerMillion: 0.75,
+    outputUsdPerMillion: 3.75,
+    cachedInputUsdPerMillion: 0.075,
+    source: 'https://aistudio.google.com/docs/models/gemini-3.8-flash',
+    verifiedAt: '2026-12-22',
+    effectiveFrom: '2026-12-22',
+  },
 };
 
 export interface GeminiModelCost {
   costUsd: number;
   basis: 'published-input-output-rates' | 'blended-fallback-estimate';
+  pricingEffectiveDate?: string;
+}
+
+export function getGeminiPublishedPricing(
+  modelId: HybridModelId,
+  asOf: Date = new Date(),
+): GeminiPublishedPricing | undefined {
+  const pricing = GEMINI_PUBLISHED_PRICING[modelId];
+  if (!pricing) return undefined;
+  if (modelId !== 'gemini-3.8-flash') return pricing;
+
+  // Google has announced a scheduled price step on 2027-01-01.
+  const dateKey = asOf.toISOString().slice(0, 10);
+  if (dateKey >= '2027-01-01') {
+    return {
+      ...pricing,
+      inputUsdPerMillion: 1.5,
+      outputUsdPerMillion: 7.5,
+      cachedInputUsdPerMillion: 0.15,
+      effectiveFrom: '2027-01-01',
+    };
+  }
+  return pricing;
 }
 
 export function calculateGeminiModelCostUsd(
@@ -51,8 +83,9 @@ export function calculateGeminiModelCostUsd(
   cachedInputTokens: number | undefined,
   fallbackCostPer1kUsd: number,
   estimatedTotalTokens: number,
+  asOf: Date = new Date(),
 ): GeminiModelCost {
-  const pricing = GEMINI_PUBLISHED_PRICING[modelId];
+  const pricing = getGeminiPublishedPricing(modelId, asOf);
   const validUsage =
     Number.isFinite(inputTokens) &&
     Number(inputTokens) >= 0 &&
@@ -77,6 +110,7 @@ export function calculateGeminiModelCostUsd(
     return {
       costUsd: Number(costUsd.toFixed(8)),
       basis: 'published-input-output-rates',
+      pricingEffectiveDate: pricing.effectiveFrom ?? pricing.verifiedAt,
     };
   }
 
