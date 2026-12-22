@@ -1622,6 +1622,8 @@ export async function runAgentEnsemble(params: {
       tokens: primary.tokens,
       latencyMs: primary.latencyMs,
       costUsd: primary.costUsd,
+      toolsAvailable: primary.toolsAvailable ?? [],
+      nativeToolsExecuted: primary.toolCallsExecuted ?? [],
     },
     verifier: {
       modelId: verifier.modelId,
