@@ -53,3 +53,9 @@ test('native tool audit sanitizes malformed metadata values', () => {
   assert.equal(stored.durationMs, 0);
   assert.ok(Number.isFinite(Date.parse(stored.occurredAt)));
 });
+
+test('native tool audit does not preserve unrecognized agent roles', () => {
+  resetNativeToolAuditForTests();
+  recordNativeToolAudit({ ...event(1), role: 'Untrusted Role' as NativeToolAuditEvent['role'] });
+  assert.equal(getNativeToolAuditSnapshot().events[0].role, 'Unknown');
+});
