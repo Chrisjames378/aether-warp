@@ -2506,6 +2506,8 @@ async function startServer() {
         {
           modelId: result.winner === 'verifier' ? result.verifier.modelId : result.primary.modelId,
           provider: result.winner === 'verifier' ? result.verifier.provider : result.primary.provider,
+          toolsAvailable: result.primary.toolsAvailable ?? [],
+          toolCallsExecuted: result.primary.toolCallsExecuted ?? [],
         },
       );
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
