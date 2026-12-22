@@ -69,13 +69,13 @@ function citationUrlKey(rawUrl: string): string | null {
       host.endsWith('.local') ||
       host === '127.0.0.1' ||
       host === '::1' ||
-      /^10\\./.test(host) ||
-      /^192\\.168\\./.test(host) ||
-      /^172\\.(1[6-9]|2[0-9]|3[0-1])\\./.test(host)
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
     ) return null;
     url.hash = '';
     url.hostname = host;
-    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, '');
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
     return url.toString();
   } catch {
     return null;
@@ -83,7 +83,7 @@ function citationUrlKey(rawUrl: string): string | null {
 }
 
 function isValidPublicationDate(value: string): boolean {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
