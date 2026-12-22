@@ -265,6 +265,8 @@ export interface AgentLogEntry {
   tokens: number;
   costUsd: number;
   costNzd: number;
+  toolsAvailable?: string[];
+  nativeToolsExecuted?: string[];
   error?: boolean;
 }
 
