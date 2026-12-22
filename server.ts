@@ -74,6 +74,7 @@ import {
 } from './server/agentMemory';
 import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
+import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -865,6 +866,21 @@ async function startServer() {
       autopilot24x7: missionState.autopilot24x7,
       totalCyclesCompleted: missionState.totalCyclesCompleted,
       skippedCycleNumbers: missionState.skippedCycleNumbers,
+      telemetryHistory: missionState.telemetryHistory,
+    });
+  }
+
+  function buildNativeToolsForAgent(role: AgentRole) {
+    return buildNativeAgentToolBundle({
+      role,
+      warpFactor: missionState.warpFactor,
+      distanceLy: missionState.targetDistanceLy,
+      spacecraftConfig: missionState.spacecraftConfig,
+      dossier: missionState.dossier,
+      scienceGrounding: missionState.scienceGrounding,
+      spaceWeather: missionState.spaceWeather,
+      dailySpendUsd: missionState.dailySpendUsd,
+      budgetUsd: missionState.budgetUsd,
       telemetryHistory: missionState.telemetryHistory,
     });
   }
@@ -2248,11 +2264,12 @@ async function startServer() {
     const fullPrompt = `Active Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c.\nDirective: ${prompt}\n${memoryCtx}\n${toolCtx}`;
 
     try {
+      const nativeTools = buildNativeToolsForAgent(role);
       const execRes = await callHybridModelWithFallback(
         overrideModel,
         fullPrompt,
         AGENT_SYSTEM_TEMPLATES[role],
-        { allowOfflineFallback },
+        { allowOfflineFallback, nativeTools },
       );
       agentMemory.record(role, execRes.text, execRes.modelId);
       const logEntry = await appendAgentLog(
@@ -2271,7 +2288,8 @@ async function startServer() {
         latencyMs: execRes.latencyMs,
         costUsd: execRes.costUsd,
         costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
-        toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+        toolsUsed: nativeTools.tools.map((tool) => tool.name),
+        nativeToolsExecuted: execRes.toolCallsExecuted ?? [],
         memoryDepth: agentMemory.depth(role),
         log: logEntry,
         timestamp: new Date().toISOString(),
@@ -2338,11 +2356,12 @@ async function startServer() {
         const memoryCtx = agentMemory.recallFormatted(role, 2);
         const prompt = `Council Objective: ${objective}\nTarget: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly | ${formatAstronomicalDistance(tel.distanceKm, 'km')} | ${formatAstronomicalDistance(tel.distanceMiles, 'mi')}) @ ${missionState.warpFactor.toFixed(1)}c (${formatWarpVelocityUnit(tel.apparentSpeedKph, 'kph')} | ${formatWarpVelocityUnit(tel.apparentSpeedMph, 'mph')}).\n${memoryCtx}\n${toolCtx}`;
 
+        const nativeTools = buildNativeToolsForAgent(role);
         const execRes = await callHybridModelWithFallback(
           modelId,
           prompt,
           AGENT_SYSTEM_TEMPLATES[role],
-          { allowOfflineFallback },
+          { allowOfflineFallback, nativeTools },
         );
         agentMemory.record(role, execRes.text, execRes.modelId);
         totalTokens += execRes.tokens;
@@ -2377,7 +2396,8 @@ async function startServer() {
           latencyMs: execRes.latencyMs,
           costUsd: execRes.costUsd,
           costNzd: Number((execRes.costUsd * USD_TO_NZD).toFixed(4)),
-          toolsUsed: AGENT_TOOL_ALLOWLISTS[role] ?? [],
+          toolsUsed: nativeTools.tools.map((tool) => tool.name),
+          nativeToolsExecuted: execRes.toolCallsExecuted ?? [],
           memoryDepth: agentMemory.depth(role),
           log: logEntry,
           timestamp: new Date().toISOString(),
