@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BASE_MODEL_CATALOG,
+  getAvailableHybridModels,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
@@ -105,5 +106,24 @@ test('every specialist preset uses the new GPT-6 model family', () => {
         `${strategy} preset for ${role} still uses a legacy model`,
       );
     }
+  }
+});
+
+
+test('configured credentials do not mark an unprobed provider model as available', async () => {
+  const original = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-placeholder-valid-shape';
+  try {
+    const models = await getAvailableHybridModels();
+    const gemini = models.find((model) => model.id === 'gemini-3.8-flash');
+    assert.ok(gemini);
+    assert.equal(gemini?.availabilityState, 'configured-unverified');
+    assert.equal(gemini?.available, false);
+    const offline = models.find((model) => model.id === 'local-echo');
+    assert.equal(offline?.availabilityState, 'offline');
+    assert.equal(offline?.available, true);
+  } finally {
+    if (original === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = original;
   }
 });
