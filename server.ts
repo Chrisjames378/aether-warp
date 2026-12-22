@@ -2182,7 +2182,7 @@ async function startServer() {
     });
   });
 
-  // Live Fleet Deploy & Circuit Breaker Report (26 models, 13 agents)
+  // Live Fleet Deploy & Circuit Breaker Report (registered models, 13 agents)
   app.get('/api/fleet/deploy', async (_req, res) => {
     try {
       const report = await buildFleetDeployReport(missionState.agentModelMap);
