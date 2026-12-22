@@ -23,6 +23,7 @@ import { executeWithResilience, providerResilience } from './resilience';
 import { agentMemory, AGENT_TOOL_ALLOWLISTS } from './agentMemory';
 import { calculateModelCostUsd } from './modelPricing';
 import { callOpenAiResponses } from './openAiResponses';
+import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1372,11 +1373,11 @@ export async function callHybridModelWithFallback(
     if (!ordered.includes(id)) ordered.push(id);
   }
 
-  const safetyReviewRequested =
-    /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
-      `${systemInstruction}\n${prompt}`,
-    );
-  if (options.allowOfflineFallback && !safetyReviewRequested) {
+  if (shouldAllowOfflineDiagnosticFallback(
+    Boolean(options.allowOfflineFallback),
+    systemInstruction,
+    prompt,
+  )) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
