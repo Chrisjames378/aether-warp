@@ -316,9 +316,11 @@ export function buildNativeAgentToolBundle(
           providers: snapshots.map((item) => ({
             provider: item.provider,
             state: item.state,
-            failureCount: item.failureCount,
+            failures: item.failures,
+            successes: item.successes,
             lastError: item.lastError,
-            openUntil: item.openUntil,
+            openedAt: item.openedAt,
+            cooldownRemainingMs: item.cooldownRemainingMs,
           })),
           canResetCircuits: false,
         });
