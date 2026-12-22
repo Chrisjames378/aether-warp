@@ -292,3 +292,13 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - Added regression coverage for all four task tiers, sum-to-one behavior, finite non-negative values and malformed confidence.
 - Commits: `e1a381cd1b4e0705d9c4669aae0394f75f7ed9cb` (router hardening) and `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce` (tests).
 - GitHub Actions PR validation run `51001152571` completed successfully for commit `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce`: TypeScript validation passed, all 101 tests passed (0 failed), and the Vite production build passed. The overlapping push run was cancelled by concurrency; the PR run completed the full validation.
+
+
+## Risk-aware specialist model escalation — revision 1.0 (2026-12-22)
+
+- Added a deterministic specialist-routing policy that starts from the configured strategy/role preset and escalates to the frontier review model when a task is safety-critical, security-sensitive, involves novel/unvalidated physics, requests independent verification, or has low/invalid classifier confidence.
+- Deep-reasoning tasks, very high complexity, and invalid complexity metrics also trigger escalation. Invalid metrics fail closed rather than silently retaining a lower-tier model.
+- The decision records the base model, selected model, escalation boolean, explicit reasons and rationale for auditability.
+- Regression tests cover each risk trigger, routine preset retention, and invalid confidence/complexity values.
+- Commits: `efde031f4887f1c4e18a76d115d2aa108e2db2dd`, `59390847803fd74c91a2796142b6e6067f699ced`, `2d961687c52ba4db18cf2cdf4079b433e75a84d4`.
+- This is a routing policy only. It does not prove provider availability, model correctness, or autonomous safety approval; human review remains required.
