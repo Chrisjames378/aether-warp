@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
   AGENT_ROLES,
   AgentRole,
@@ -24,6 +24,8 @@ import { agentMemory, AGENT_TOOL_ALLOWLISTS } from './agentMemory';
 import { calculateModelCostUsd } from './modelPricing';
 import { callOpenAiResponses } from './openAiResponses';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
+import { callGeminiInteraction } from './geminiInteractions';
+import { calculateGeminiModelCostUsd } from './geminiPricing';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -55,12 +57,13 @@ export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
   'xai-grok-3-mini',
   'cohere-command-r-plus',
   'together-mixtral-8x22b',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemini-4-hydrogen-low',
   'gemini-4-hydrogen-medium',
   'gemini-4-hydrogen-high',
   'gemini-4-hydrogen-xhigh',
   'gemini-4-neon',
+  'gemini-helium',
   'gemini-4-carbon',
   'gemini-4-argon',
   'ollama-local',
@@ -304,76 +307,130 @@ export const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
       'Open-weight MoE synthesis via api.together.xyz when TOGETHER_API_KEY is configured.',
   },
   {
-    id: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash Lite',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Google Gemini 3.5 Flash-Lite (High-Volume Multimodal)',
     provider: 'Google Gemini',
     tier: 'eco',
-    thinkingDepth: 'Minimal Latency',
-    costPer1kUsd: 0.0004,
-    description: 'Secondary lightweight failover when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Minimal / Low / Medium / High',
+    costPer1kUsd: 0.0014,
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 2.5,
+    cachedInputUsdPerMillion: 0.03,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-3.5-flash-lite',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['multimodal', 'document-parsing', 'function-calling', 'google-search', 'file-search', 'structured-output'],
+    lifecycle: 'current',
+    description: 'Current low-latency, low-cost subagent model for extraction, triage, routing and high-throughput multimodal tasks.',
   },
   {
     id: 'gemini-4-hydrogen-low',
-    label: 'Gemini 4 Hydrogen (Low)',
+    label: 'Gemini 4 Hydrogen (Legacy · Low)',
     provider: 'Google Gemini',
     tier: 'fast',
-    thinkingDepth: 'ThinkingLevel.LOW',
+    thinkingDepth: 'Legacy thinking level: low',
     costPer1kUsd: 0.0012,
-    description: 'Fast Gemini analytical tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-medium',
-    label: 'Gemini 4 Hydrogen (Medium)',
+    label: 'Gemini 4 Hydrogen (Legacy · Medium)',
     provider: 'Google Gemini',
     tier: 'fast',
-    thinkingDepth: 'ThinkingLevel.MEDIUM',
+    thinkingDepth: 'Legacy thinking level: medium',
     costPer1kUsd: 0.0026,
-    description: 'Balanced Gemini synthesis tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-high',
-    label: 'Gemini 4 Hydrogen (High)',
+    label: 'Gemini 4 Hydrogen (Legacy · High)',
     provider: 'Google Gemini',
     tier: 'reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
+    thinkingDepth: 'Legacy thinking level: high',
     costPer1kUsd: 0.0045,
-    description: 'High-reasoning Gemini tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-xhigh',
-    label: 'Gemini 4 Hydrogen (XHigh)',
+    label: 'Gemini 4 Hydrogen (Legacy · XHigh)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.XHIGH',
+    thinkingDepth: 'Legacy thinking level: xhigh',
     costPer1kUsd: 0.0085,
-    description: 'Extended Gemini synthesis tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon (Coding & STEM)',
+    label: 'Google Gemini 4 Neon (Frontier Coding & Science)',
     provider: 'Google Gemini',
     tier: 'reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
-    costPer1kUsd: 0.012,
-    description: 'Gemini coding/STEM model when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Low / Medium / High / XHigh',
+    costPer1kUsd: 0.009,
+    inputUsdPerMillion: 3,
+    outputUsdPerMillion: 15,
+    cachedInputUsdPerMillion: 0.15,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-4-neon',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['deep-reasoning', 'coding', 'mathematics', 'science', 'multimodal', 'function-calling', 'google-search', 'file-search', 'computer-use'],
+    lifecycle: 'current',
+    description: 'Frontier model for complex engineering, knowledge work and science with a 1M-token context window.',
+  },
+  {
+    id: 'gemini-helium',
+    label: 'Google Gemini Helium (Advanced Fast Agent)',
+    provider: 'Google Gemini',
+    tier: 'reasoning',
+    thinkingDepth: 'Minimal / Low / Medium / High / XHigh',
+    costPer1kUsd: 0.0045,
+    inputUsdPerMillion: 1.5,
+    outputUsdPerMillion: 7.5,
+    cachedInputUsdPerMillion: 0.075,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-helium',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['multimodal', 'parallel-subagents', 'function-calling', 'google-search', 'file-search', 'computer-use', 'structured-output'],
+    lifecycle: 'current',
+    description: 'Fast advanced model for high-volume workloads, parallel subagents and complex everyday tasks.',
   },
   {
     id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon (Deep Proofs)',
+    label: 'Google Gemini 4 Carbon (Deep Science & Engineering)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
-    costPer1kUsd: 0.022,
-    description: 'Gemini deep-proof model when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Low / Medium / High',
+    costPer1kUsd: 0.012,
+    inputUsdPerMillion: 4,
+    outputUsdPerMillion: 20,
+    cachedInputUsdPerMillion: 0.2,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-4-carbon',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['deep-reasoning', 'coding', 'mathematics', 'science', 'multimodal', 'function-calling', 'google-search', 'file-search', 'computer-use'],
+    lifecycle: 'current',
+    description: 'Google’s most capable reasoning model for demanding software engineering, mathematics and scientific problem solving.',
   },
   {
     id: 'gemini-4-argon',
-    label: 'Gemini 4 Argon (Frontier)',
+    label: 'Gemini 4 Argon (Legacy / Specialised)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
+    thinkingDepth: 'XHigh',
     costPer1kUsd: 0.026,
-    description: 'Gemini frontier model when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Specialised legacy long-decode model retained for compatibility; not a default routing target.',
   },
   {
     id: 'ollama-local',
@@ -459,19 +516,6 @@ export const STRATEGY_AGENT_PRESETS: Record<
     'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
 };
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = readValidEnvSecret('GEMINI_API_KEY');
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 function getDecisionsClient(): GoogleGenAI | null {
   const apiKey = readValidEnvSecret('GEMINI_API_KEY');
@@ -738,7 +782,7 @@ export function selectModelForClassification(
 
 const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
   'openai-gpt-6-luna',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
   'openai-gpt-4o-mini',
   'groq-llama-3.3-70b',
   'xai-grok-3-mini',
@@ -956,6 +1000,8 @@ export interface HybridCallResult {
   costBasis?: 'published-input-output-rates' | 'published-long-context-rates' | 'blended-fallback-estimate';
   citations?: Array<{ title: string; url: string }>;
   usedWebSearch?: boolean;
+  googleSearchQueriesObserved?: number;
+  costNote?: string;
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -1245,53 +1291,57 @@ export async function invokeSingleModel(
   }
 
   if (modelId.startsWith('gemini-')) {
-    const ai = getGeminiClient();
-    if (!ai) {
+    const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+    if (!apiKey) {
       throw new HybridRouterError('GEMINI_API_KEY is not configured on the server.', 400);
     }
-
-    const actualModel = cfg.targetModel ?? 'gemini-4-hydrogen';
-    const thinkingLevel =
-      modelId === 'gemini-3.1-flash-lite'
-        ? ThinkingLevel.MINIMAL
-        : modelId === 'gemini-4-hydrogen-low'
-          ? ThinkingLevel.LOW
-          : modelId === 'gemini-4-hydrogen-medium'
-            ? ThinkingLevel.MEDIUM
-            : modelId === 'gemini-4-hydrogen-xhigh'
-              ? ThinkingLevel.XHIGH
-              : ThinkingLevel.HIGH;
 
     return executeWithResilience('Google Gemini', async () => {
       let response;
       try {
-        response = await ai.models.generateContent({
-          model: actualModel,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel },
-          },
+        response = await callGeminiInteraction({
+          apiKey,
+          modelId,
+          providerModelId: cfg.targetModel ?? 'gemini-helium',
+          prompt,
+          systemInstruction,
         });
       } catch (err) {
         const formatted = formatUpstreamApiError(err);
         throw new HybridRouterError(formatted.message, formatted.statusCode);
       }
 
-      const text = (response.text ?? '').trim();
-      if (!text) {
-        throw new HybridRouterError(`Model ${modelId} returned an empty response.`, 502);
-      }
-
-      const tokens =
-        response.usageMetadata?.totalTokenCount ??
-        Math.max(120, Math.round((prompt.length + text.length) / 4));
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(120, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateGeminiModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        response.cachedInputTokens,
+        costRate,
+        tokens,
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
       return {
-        text,
+        text: `${response.text}${sourceBlock}`,
         modelId,
         provider: 'Google Gemini',
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedGoogleSearch,
+        googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
+        costNote: response.usedGoogleSearch
+          ? 'Google Search grounding charges are separate from token charges and depend on the account monthly quota; reconcile search usage against the provider invoice.'
+          : undefined,
         latencyMs: Date.now() - started,
       };
     });
@@ -1353,7 +1403,7 @@ const FAILOVER_ORDER: readonly HybridModelId[] = [
   'anthropic-claude-sonnet',
   'mistral-large',
   'ollama-local',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemini-4-hydrogen-low',
 ];
 
