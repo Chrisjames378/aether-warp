@@ -29,8 +29,17 @@ export type NativeToolSchema = {
   strict?: true;
 };
 
+export interface NativeToolAuditEvent {
+  role: AgentRole;
+  toolName: string;
+  outcome: 'success' | 'denied' | 'error';
+  durationMs: number;
+  occurredAt: string;
+}
+
 export interface NativeAgentToolContext {
   role: AgentRole;
+  onToolAudit?: (event: NativeToolAuditEvent) => void;
   warpFactor: number;
   distanceLy: number;
   spacecraftConfig: SpacecraftEngineeringConfig;
@@ -222,7 +231,7 @@ export function buildNativeAgentToolBundle(
   const allowedNames = [...roleTools].filter((name) => SAFE_NATIVE_TOOLS.has(name));
   const tools = allowedNames.map((name) => DEFINITIONS[name]);
 
-  const execute = async (name: string, argumentsValue: unknown): Promise<unknown> => {
+  const dispatch = async (name: string, argumentsValue: unknown): Promise<unknown> => {
     if (!allowedNames.includes(name)) {
       throw new Error(`Tool ${name} is not authorized for ${context.role}.`);
     }
@@ -373,6 +382,31 @@ export function buildNativeAgentToolBundle(
       }
       default:
         throw new Error(`No native tool dispatcher exists for ${name}.`);
+    }
+  };
+
+  const execute = async (name: string, argumentsValue: unknown): Promise<unknown> => {
+    const startedAt = Date.now();
+    let outcome: NativeToolAuditEvent['outcome'] = 'success';
+    try {
+      return await dispatch(name, argumentsValue);
+    } catch (error) {
+      outcome = error instanceof Error && /not authorized/i.test(error.message)
+        ? 'denied'
+        : 'error';
+      throw error;
+    } finally {
+      try {
+        context.onToolAudit?.({
+          role: context.role,
+          toolName: SAFE_NATIVE_TOOLS.has(name) ? name : 'unknown_tool',
+          outcome,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          occurredAt: new Date().toISOString(),
+        });
+      } catch {
+        // Audit observers must never change tool execution outcomes.
+      }
     }
   };
 
