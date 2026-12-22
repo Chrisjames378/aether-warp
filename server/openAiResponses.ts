@@ -197,12 +197,20 @@ async function executeToolWithTimeout(
 ): Promise<unknown> {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new Error('Native agent tool deadline exceeded.');
-  return Promise.race([
-    bundle.execute(name, args),
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`Native tool ${name} timed out.`)), Math.min(remaining, bundle.timeoutMs)),
-    ),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      bundle.execute(name, args),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Native tool ${name} timed out.`)),
+          Math.min(remaining, bundle.timeoutMs),
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function readFunctionCalls(raw: unknown): Array<{
