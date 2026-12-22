@@ -57,7 +57,7 @@ interface GeminiInteractionStep {
   content?: GeminiContentBlock[];
   id?: string;
   name?: string;
-  arguments?: { queries?: string[] } | Record<string, unknown>;
+  arguments?: Record<string, unknown> & { queries?: string[] };
 }
 
 interface GeminiInteractionResponse {
