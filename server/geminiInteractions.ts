@@ -111,7 +111,9 @@ export function buildGeminiInteractionRequest(params: {
     : params.systemInstruction;
   const tools: Array<Record<string, unknown>> = [];
   if (useSearch) tools.push({ type: 'google_search' });
-  if (params.nativeTools) tools.push(...params.nativeTools.tools);
+  if (params.nativeTools) {
+    tools.push(...params.nativeTools.tools.map(({ strict: _strict, ...schema }) => schema));
+  }
 
   return {
     model: params.providerModelId,
@@ -159,12 +161,20 @@ async function executeGeminiNativeTool(
 ): Promise<unknown> {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new Error('Gemini native tool loop exceeded its overall deadline.');
-  return Promise.race([
-    bundle.execute(name, args),
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`Native tool ${name} timed out.`)), Math.min(remaining, bundle.timeoutMs)),
-    ),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      bundle.execute(name, args),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Native tool ${name} timed out.`)),
+          Math.min(remaining, bundle.timeoutMs),
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function extractModelOutputText(steps: GeminiInteractionStep[]): string {
