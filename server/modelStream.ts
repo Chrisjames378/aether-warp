@@ -14,6 +14,7 @@ import {
 } from './providerConfig';
 import { providerResilience } from './resilience';
 import { calculateModelCostUsd } from './modelPricing';
+import { callOpenAiResponses } from './openAiResponses';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'openai-gpt-6.3-astra',
@@ -85,6 +86,63 @@ export async function streamSingleModel(
       await new Promise((r) => setTimeout(r, 12));
     }
     return { ...res, latencyMs: Date.now() - started };
+  }
+
+  if (modelId.startsWith('openai-gpt-6')) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) throw new HybridRouterError('OPENAI_API_KEY is unset.', 400);
+    if (!providerResilience.canExecute('OpenAI')) {
+      throw new HybridRouterError('Circuit breaker OPEN for OpenAI.', 503);
+    }
+
+    try {
+      const response = await callOpenAiResponses(
+        {
+          modelId,
+          providerModelId: cfg.targetModel!,
+          apiKey,
+          prompt,
+          systemInstruction,
+        },
+        onToken,
+      );
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        costRate,
+        hasUsage ? undefined : tokens,
+        { cachedInputTokens: response.cachedInputTokens },
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
+      providerResilience.recordSuccess('OpenAI');
+      return {
+        text: `${response.text}${sourceBlock}`,
+        modelId,
+        provider: 'OpenAI',
+        tokens,
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedWebSearch,
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      providerResilience.recordFailure(
+        'OpenAI',
+        err instanceof Error ? err.message : 'Responses API stream failed',
+      );
+      throw err;
+    }
   }
 
   // OpenAI-compatible SSE streaming (OpenAI, xAI, Cohere, Together AI, OpenRouter, Groq, DeepSeek, Mistral)
