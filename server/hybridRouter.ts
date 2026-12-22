@@ -738,7 +738,7 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
 
     // Credentials for non-OpenAI providers are configured but their model
     // catalogue/permission has not yet been probed; do not claim live verified access.
-    return { ...decorated, available: true, availabilityState: 'configured-unverified' as const };
+    return { ...decorated, available: false, availabilityState: 'configured-unverified' as const };
   }));
 }
 
