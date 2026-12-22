@@ -38,7 +38,7 @@ export interface GeminiInteractionResult {
   visibleGoogleSearchQueries: number;
 }
 
-interface GeminiInteractionsClient {
+export interface GeminiInteractionsClient {
   interactions: {
     create(request: GeminiInteractionRequest): Promise<unknown>;
   };
@@ -78,6 +78,7 @@ export function getGeminiThinkingLevel(
   const complex = deep || /engineering|propulsion|physics|quantum|debug|refactor|code|algorithm|quantitative/.test(task);
 
   if (modelId === 'gemini-3.5-flash-lite') return deep ? 'high' : 'minimal';
+  if (modelId === 'gemini-3.8-flash') return deep || complex ? 'high' : 'medium';
   if (modelId === 'gemini-helium') return deep ? 'xhigh' : complex ? 'high' : 'medium';
   if (modelId === 'gemini-4-neon') return deep ? 'xhigh' : complex ? 'high' : 'medium';
   if (modelId === 'gemini-4-carbon') return deep ? 'high' : complex ? 'medium' : 'low';
