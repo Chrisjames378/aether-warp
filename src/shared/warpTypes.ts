@@ -239,6 +239,12 @@ export interface HybridModelDescriptor {
     | 'credential-rejected';
   inputUsdPerMillion?: number;
   outputUsdPerMillion?: number;
+  cachedInputUsdPerMillion?: number;
+  longContextThresholdTokens?: number;
+  longInputUsdPerMillion?: number;
+  longOutputUsdPerMillion?: number;
+  longCachedInputUsdPerMillion?: number;
+  maxInputTokens?: number;
   pricingSource?: string;
   pricingVerifiedAt?: string;
   contextWindowTokens?: number;
