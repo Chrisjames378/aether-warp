@@ -84,3 +84,43 @@ Model benchmark scores alone are insufficient to choose a model for this project
 ### Decision rule
 
 A model is promoted to a default only after provider access is verified, task-specific quality improves on the fixed eval set, token cost and latency are measured, and evidence/safety scores do not regress. Model IDs, costs and capabilities must be rechecked before each release; this document is a dated research snapshot, not a permanent provider guarantee.
+
+
+### Gemini Interactions API and current Google model family (verified 2026-12-22)
+
+Google marks the Interactions API as generally available and the recommended interface for new projects. The prior `generateContent` API remains supported. AETHER-WARP has now moved Gemini standard and streaming model calls onto `client.interactions.create()`. The adapter uses `store: false` to keep each call stateless by default; it does not use Google-side `previous_interaction_id` storage. This is a deliberate privacy default, and it also means the app must supply its own conversation context on every call.
+
+| Current model ID | Intended AETHER-WARP role | Paid standard input / output price per 1M tokens | Context / output |
+|---|---|---:|---:|
+| `gemini-4-carbon` | Highest-rigor science, mathematics, demanding engineering | US$4 / US$20 | 1,048,576 / 65,536 |
+| `gemini-4-neon` | Frontier coding, STEM and complex knowledge work | US$3 / US$15 | 1,048,576 / 65,536 |
+| `gemini-helium` | Fast advanced generalist, parallel subagents and daily agent workloads | US$1.50 / US$7.50 | 1,048,576 / 65,536 |
+| `gemini-3.8-flash` | Long-horizon autonomous agents, software engineering and enterprise workflows | US$0.75 / US$3.75 through 2026-12-31; US$1.50 / US$7.50 from 2027-01-01 | 1,048,576 / 65,536 |
+| `gemini-3.5-flash-lite` | Low-latency intake, extraction, routing and high-volume multimodal work | US$0.30 / US$2.50 | 1,048,576 / 65,536 |
+
+Cached input is discounted at the model-specific published rate. For Gemini 3.8 Flash, that is US$0.075/1M through 2026-12-31 and US$0.15/1M from 2027-01-01. The catalogue calculates the correct date-effective rate at runtime and updates the displayed model pricing accordingly. Gemini 3.8 Flash supports low/medium/high thinking, not minimal; the router avoids sending the unsupported minimal setting. Carbon uses low/medium/high; Helium and Neon support stronger reasoning levels.
+
+Hydrogen options remain registered for compatibility but are marked `legacy`; Argon is retained as a legacy special-case ID and must not be treated as a current default. Carbon and Neon are not assumed available on every account. All Gemini entries with a configured key remain `configured-unverified` until a provider-specific model-access probe is implemented; configuration alone is not proof of entitlement or inference access.
+
+### Grounded research and cost governance
+
+Gemini research prompts now opt into the Interactions API's `google_search` tool. Explicit deep-research/literature-review prompts require search. The adapter extracts `url_citation` annotations, records visible `google_search_call` queries for trace diagnostics, and instructs the model to treat retrieved pages as untrusted evidence rather than instructions. Streaming and non-streaming calls both preserve the provider's final interaction output and available usage.
+
+Google Search grounding is billed separately from model tokens. Google publishes 5,000 free search requests per month shared across Gemini 3+ models, then US$14 per 1,000 requests, with a paid-tier default daily cap of 1,500. One prompt can execute multiple searches. The surfaced `google_search_call` query list is not the billing count: intermediate queries omitted from the response can still be billed. AETHER-WARP therefore shows observed query count as diagnostic telemetry only and emits a billing caveat; actual search charges must be reconciled against Google Cloud billing. The model-token estimate also does not include any separate cache-storage-duration charge that may apply.
+
+### Gemini implementation on the current integration branch
+
+- Migrated both normal and streamed Gemini model invocations from legacy `generateContent` calls to the Interactions API.
+- Set `store: false` on each model interaction by default.
+- Added Google Search grounding only for current/recent research prompts; classifier requests are explicitly excluded.
+- Added a thinking policy per model/task, avoiding unsupported minimal thinking on Gemini 3.8 Flash.
+- Added URL citation extraction, usage capture, visible search-call diagnostics, and explicit separate-search-billing notices.
+- Added Carbon, Neon, Helium, Gemini 3.8 Flash and Gemini 3.5 Flash-Lite model registration, plus dated paid-tier token pricing. Gemini 3.8 Flash's announced 2027-01-01 price increase is handled dynamically.
+- Moved current Gemini models ahead of legacy GPT-4/o3 and Hydrogen options in provider failover.
+
+### Remaining Gemini / multi-provider work
+
+- Provider-specific Gemini model-access probes remain to be implemented. Until then, a present `GEMINI_API_KEY` is configured-but-unverified, not live-verified.
+- First-party Gemini function tools (physics/fleet registry) and File Search/URL-context workflows are not yet wired into the app's tool executor.
+- The managed Gemini Deep Research agent is not yet invoked. It is a candidate follow-on for long-running multi-step investigations; background runs require stored server-side interactions, which must be an explicit opt-in because `store: false` is incompatible with background execution.
+- No live provider invocation, search-grounding billing test, or comparative model-quality benchmark has been performed as part of this code change.
