@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { FLEET_REGISTRY, getFleetVessel } from '../src/shared/fleetRegistry';
 
 test('fleet registry preserves all six catalogue hulls with unique stable IDs', () => {
@@ -37,4 +38,24 @@ test('warp concept figures are explicitly stated concept parameters, not validat
   assert.equal(warp?.massKg, null);
   assert.match(warp?.propulsion ?? '', /theoretical/i);
   assert.match(warp?.sourceTraceability ?? '', /No experimental validation/i);
+});
+
+test('Fleet Lab consumes the same canonical JSON registry as the typed app layer', () => {
+  const page = readFileSync(new URL('../public/fleet-lab/index.html', import.meta.url), 'utf8');
+  assert.match(page, /fetch\('\/fleet-lab\/fleet-registry\.json'\)/);
+  assert.doesNotMatch(page, /const ships=\[/);
+  assert.doesNotMatch(page, /const performanceModel=\{/);
+  assert.match(page, /registry\.vessels\.map/);
+});
+
+test('planning envelopes are clearly distinguished from validated vessel performance', () => {
+  const seed = getFleetVessel('seed');
+  const explorer = getFleetVessel('explorer');
+  const warp = getFleetVessel('warp');
+  assert.deepEqual(seed?.performance.speedKmS, [15, 25]);
+  assert.match(seed?.performance.basis ?? '', /not validated/i);
+  assert.deepEqual(explorer?.performance.costUsdBillions, [5, 15]);
+  assert.equal(warp?.performance.speedKmS, null);
+  assert.equal(warp?.performance.costUsdBillions, null);
+  assert.match(warp?.performance.basis ?? '', /No physically validated/i);
 });
