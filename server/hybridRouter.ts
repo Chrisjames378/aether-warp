@@ -1012,6 +1012,7 @@ export async function callOpenAiCompatibleProvider(params: {
       total_tokens?: number;
       prompt_tokens?: number;
       completion_tokens?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
     };
   };
   const text = (data.choices?.[0]?.message?.content ?? '').trim();
@@ -1036,6 +1037,7 @@ export async function callOpenAiCompatibleProvider(params: {
     hasUsageBreakdown ? outputTokens : undefined,
     params.costRate,
     hasUsageBreakdown ? undefined : tokens,
+    { cachedInputTokens: data.usage?.prompt_tokens_details?.cached_tokens },
   );
   return {
     text,
