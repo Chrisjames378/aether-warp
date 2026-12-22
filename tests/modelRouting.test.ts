@@ -7,6 +7,7 @@ import {
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
+  selectModelForSpecialist,
 } from '../server/hybridRouter';
 import { MODEL_PROVIDER_CONFIG } from '../server/providerConfig';
 import { AGENT_ROLES } from '../src/shared/warpTypes';
@@ -139,4 +140,37 @@ test('classifier tier probabilities are finite and sum to one', () => {
   }
   const invalid = buildTaskTierProbabilities('standard', Number.NaN);
   assert.deepEqual(invalid, { simple: 1/3, standard: 0, complex_coding: 1/3, deep_reasoning: 1/3 });
+});
+
+
+test('specialist routing escalates safety, security and novel-physics work', () => {
+  const cases = [
+    { safetyCritical: true },
+    { securitySensitive: true },
+    { novelPhysics: true },
+    { independentVerification: true },
+    { lowConfidence: true },
+  ] as const;
+  for (const risk of cases) {
+    const decision = selectModelForSpecialist('eco', 'Mission Planner', 'standard', 0.4, 0.9, risk);
+    assert.equal(decision.baseModel, 'openai-gpt-6-luna');
+    assert.equal(decision.selectedModel, 'openai-gpt-6.3-astra');
+    assert.equal(decision.escalated, true);
+    assert.ok(decision.escalationReasons.length > 0);
+  }
+});
+
+test('specialist routing retains presets for routine tasks and escalates invalid metrics', () => {
+  const routine = selectModelForSpecialist('balanced', 'Mission Planner', 'standard', 0.4, 0.9);
+  assert.equal(routine.baseModel, 'openai-gpt-6.2-sol');
+  assert.equal(routine.selectedModel, 'openai-gpt-6.2-sol');
+  assert.equal(routine.escalated, false);
+
+  const invalidConfidence = selectModelForSpecialist('balanced', 'Mission Planner', 'standard', 0.4, Number.NaN);
+  assert.equal(invalidConfidence.selectedModel, 'openai-gpt-6.3-astra');
+  assert.equal(invalidConfidence.escalated, true);
+
+  const invalidComplexity = selectModelForSpecialist('eco', 'Mission Planner', 'standard', Number.NaN, 0.9);
+  assert.equal(invalidComplexity.selectedModel, 'openai-gpt-6.3-astra');
+  assert.equal(invalidComplexity.escalated, true);
 });
