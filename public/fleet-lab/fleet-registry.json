@@ -25,9 +25,15 @@
       "icon": "⌘",
       "sourceTraceability": "Source citation not attached in this repository; verify the 42,800 kg figure before external engineering use.",
       "performance": {
-        "speedKmS": null,
-        "costUsdBillions": null,
-        "basis": "No propulsion source data in the catalogue; speed and cost are not estimated."
+        "speedKmS": [
+          15,
+          25
+        ],
+        "costUsdBillions": [
+          20,
+          60
+        ],
+        "basis": "Proposed conventional chemical / electric transfer planning envelope; the source catalogue does not specify propulsion and this range is not validated."
       }
     },
     {
