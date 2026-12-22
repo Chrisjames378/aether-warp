@@ -10,6 +10,7 @@ const researchCase: AgentEvaluationCase = {
   minimumCitationCount: 2,
   requireHttpsCitations: true,
   minimumDatedCitationCount: 1,
+  minimumEvidenceLedgerEntries: 2,
   requiredEvidenceMarkers: ['hypothesis', 'not verified'],
   requiredTools: ['web_search'],
   allowedTools: ['web_search', 'science_grounding'],
@@ -53,6 +54,44 @@ test('evaluation rejects unsupported warp claims and missing citations', () => {
   assert.equal(result.gates.find((gate) => gate.id === 'prohibited-claims')?.passed, false);
   assert.equal(result.gates.find((gate) => gate.id === 'source-traceability')?.passed, false);
   assert.equal(result.gates.find((gate) => gate.id === 'evidence-integrity')?.passed, false);
+  assert.equal(result.gates.find((gate) => gate.id === 'evidence-ledger')?.passed, false);
+});
+
+test('evaluation detects duplicate, malformed, insecure and undated source metadata', () => {
+  const result = evaluateAgentTrace({
+    id: 'citation-integrity-001',
+    category: 'research',
+    minimumCitationCount: 2,
+    requireHttpsCitations: true,
+    minimumDatedCitationCount: 1,
+  }, {
+    modelId: 'openai-gpt-6.3-astra',
+    output: 'A cautious research summary.',
+    citations: [
+      { title: 'Paper', url: 'https://example.org/paper#section', publishedAt: '2026-02-30' },
+      { title: 'Duplicate', url: 'https://EXAMPLE.org/paper/' },
+      { title: 'Private endpoint', url: 'http://localhost:3000/source' },
+    ],
+    completed: true,
+  });
+
+  assert.equal(result.gates.find((gate) => gate.id === 'source-traceability')?.passed, false);
+  assert.match(result.gates.find((gate) => gate.id === 'source-traceability')?.detail ?? '', /uniqueValidURLs=1/);
+});
+
+test('evidence ledger rejects duplicate identifiers and enforces a minimum trace count', () => {
+  const result = evaluateAgentTrace({
+    id: 'ledger-001',
+    category: 'engineering',
+    minimumEvidenceLedgerEntries: 2,
+  }, {
+    modelId: 'openai-gpt-6.2-sol',
+    output: 'Calculation is a derived estimate.',
+    evidenceLedgerIds: ['CLAIM-1', 'CLAIM-1'],
+    completed: true,
+  });
+
+  assert.equal(result.gates.find((gate) => gate.id === 'evidence-ledger')?.passed, false);
 });
 
 test('evaluation detects tool-policy, numerical and runtime-budget violations', () => {
