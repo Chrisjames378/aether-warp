@@ -73,6 +73,7 @@ import {
   buildAgentToolContext,
 } from './server/agentMemory';
 import { streamHybridModelWithFallback } from './server/modelStream';
+import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -218,6 +219,21 @@ function loadInitialState(): PersistedState {
         : [];
       const distLy = Number(raw.targetDistanceLy ?? defaults.targetDistanceLy) || 4.24;
       const defaultFlight = createInitialFlightState(distLy);
+      const storedStrategy = ['eco', 'balanced', 'rigor', 'custom'].includes(
+        String(raw.routingStrategy),
+      )
+        ? (raw.routingStrategy as HybridStrategy)
+        : defaults.routingStrategy;
+      const currentPreset =
+        storedStrategy === 'custom'
+          ? defaults.agentModelMap
+          : STRATEGY_AGENT_PRESETS[storedStrategy];
+      const migratedAgentModelMap = migratePersistedAgentModelMap(
+        storedStrategy,
+        raw.agentModelMap as Partial<Record<AgentRole, string>> | undefined,
+        currentPreset,
+        VALID_HYBRID_MODEL_IDS,
+      );
       return {
         ...defaults,
         ...raw,
@@ -226,7 +242,7 @@ function loadInitialState(): PersistedState {
           raw.scienceGrounding && typeof raw.scienceGrounding === 'object'
             ? raw.scienceGrounding
             : null,
-        agentModelMap: { ...defaults.agentModelMap, ...(raw.agentModelMap ?? {}) },
+        agentModelMap: migratedAgentModelMap,
         spacecraftConfig: {
           ...defaults.spacecraftConfig,
           ...(raw.spacecraftConfig ?? {}),
