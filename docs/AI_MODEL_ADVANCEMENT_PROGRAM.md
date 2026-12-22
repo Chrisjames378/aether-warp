@@ -167,12 +167,18 @@ Specialist presets now route to these models. Deep tasks escalate to Astra even 
 
 ### Pricing and verification
 
-The registry stores standard input and output prices independently, source URL, verification date, context window, output limit and capability tags. When provider usage reports prompt and completion tokens, the cost estimate uses the two published rates separately. If usage breakdown is missing, the app labels the result as a blended estimate.
+The registry stores standard, long-context and cached-input prices independently, with source URL, verification date, context window, maximum input/output limits and provider capability tags. Above 272,000 input tokens, long rates apply to the full request. When provider usage reports prompt, completion and cached-token counts, the estimate uses the matching published rates. If usage breakdown is missing, the app labels the result as a blended estimate.
 
 For these four GPT-6 models, runtime availability checks call the model-retrieval endpoint after confirming that the API key exists. A configured key alone does not mark these models as provider-verified. Other providers still need their own model-catalogue probes; configured-but-unverified must not be treated as a successful live health check.
 
+### Responses API and research adapter now implemented
+
+All four GPT-6 model calls now use the native Responses endpoint, including streaming. The app sets reasoning effort by model and task: Astra uses high or xhigh; Sol uses medium or high; Terra uses medium; Luna uses none for bounded tasks. Research prompts enable hosted `web_search` with high search context; explicit deep-research and literature-review requests require the search tool. The adapter keeps returned source citations and warns the model that retrieved content is untrusted data, not instruction.
+
 ### Integration gaps that remain
 
-The existing first-party OpenAI adapter still uses Chat Completions. A dedicated Responses API adapter is required to take advantage of the complete first-party tool surface. The Gemini adapter still uses the legacy generateContent interface; new agent workflows should migrate to the Interactions API after compatibility tests. These are explicit next milestones, not capabilities claimed complete.
+The Responses adapter currently enables hosted web search, but it does not yet expose internal physics/fleet/file tools as native function calls, and there is no connected File Search vector store. Existing AETHER-WARP specialist tools are still executed by the application and supplied as text context. Gemini still uses the legacy `generateContent` API and should migrate to Interactions after compatibility and streaming tests. Other providers need provider-specific live-model probes.
+
+These are explicit next milestones, not capabilities claimed complete.
 
 The dated model source, research findings, eval plan and links are in `docs/AI_MODEL_RESEARCH_2026-12.md`. No API credential or paid provider activation was added by this revision.
