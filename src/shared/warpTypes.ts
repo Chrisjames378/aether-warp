@@ -470,6 +470,7 @@ export type IntegrationHealthState =
   | 'missing-config'
   | 'configured-unverified'
   | 'healthy'
+  | 'stale'
   | 'degraded'
   | 'blocked';
 
