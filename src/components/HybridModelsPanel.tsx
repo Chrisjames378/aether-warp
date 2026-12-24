@@ -745,7 +745,7 @@ export function HybridModelsPanel({
           <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/15 p-2.5">
             <p className="text-[10px] text-slate-500">Provider verified</p>
             <p className="mt-1 text-xl font-display font-semibold text-emerald-300 tabular-nums">{providerVerifiedCount}</p>
-            <p className="text-[10px] text-slate-500">Successful access checks</p>
+            <p className="text-[10px] text-slate-500">Catalogue access checks · not inference</p>
           </div>
           <div className="rounded-xl border border-amber-500/20 bg-amber-950/10 p-2.5">
             <p className="text-[10px] text-slate-500">Configured, unverified</p>
