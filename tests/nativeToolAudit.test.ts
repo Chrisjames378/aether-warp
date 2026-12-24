@@ -54,6 +54,15 @@ test('native tool audit sanitizes malformed metadata values', () => {
   assert.ok(Number.isFinite(Date.parse(stored.occurredAt)));
 });
 
+test('native tool audit rejects unrecognized outcome values', () => {
+  resetNativeToolAuditForTests();
+  recordNativeToolAudit({
+    ...event(1),
+    outcome: 'unexpected' as NativeToolAuditEvent['outcome'],
+  });
+  assert.equal(getNativeToolAuditSnapshot().events[0].outcome, 'error');
+});
+
 test('native tool audit does not preserve unrecognized agent roles', () => {
   resetNativeToolAuditForTests();
   recordNativeToolAudit({ ...event(1), role: 'Untrusted Role' as NativeToolAuditEvent['role'] });
