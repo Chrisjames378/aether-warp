@@ -720,6 +720,7 @@ export function formatUpstreamApiError(err: unknown): {
   };
 }
 
+
 const OPENAI_FRONTIER_MODEL_IDS = new Set<HybridModelId>([
   'openai-gpt-6.3-astra',
   'openai-gpt-6.2-sol',
@@ -727,26 +728,66 @@ const OPENAI_FRONTIER_MODEL_IDS = new Set<HybridModelId>([
   'openai-gpt-6-luna',
 ]);
 
+const GEMINI_CURRENT_MODEL_IDS = new Set<HybridModelId>([
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-helium',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+]);
+
 const openAiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const geminiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+
+export function classifyProviderModelProbeStatus(status: number): HybridModelDescriptor['availabilityState'] {
+  if (status >= 200 && status < 300) return 'model-verified';
+  if (status === 401 || status === 403) return 'credential-rejected';
+  if (status === 404) return 'model-unavailable';
+  return 'configured-unverified';
+}
 
 async function verifyOpenAiModelAccess(modelId: string, apiKey: string): Promise<HybridModelDescriptor['availabilityState']> {
-  const cacheKey = `${modelId}:${apiKey.slice(-6)}`;
+  const cacheKey = modelId + ':' + apiKey.slice(-6);
   const cached = openAiModelProbeCache.get(cacheKey);
   if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
 
   let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
   try {
-    const response = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(modelId)}`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+    const response = await fetch('https://api.openai.com/v1/models/' + encodeURIComponent(modelId), {
+      headers: { Authorization: 'Bearer ' + apiKey },
       signal: AbortSignal.timeout(2_500),
     });
-    if (response.ok) state = 'model-verified';
-    else if (response.status === 401 || response.status === 403) state = 'credential-rejected';
-    else if (response.status === 404) state = 'model-unavailable';
+    state = classifyProviderModelProbeStatus(response.status);
   } catch {
     state = 'configured-unverified';
   }
   openAiModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+export async function verifyGeminiModelAccess(
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const cacheKey = modelId + ':' + apiKey.slice(-6);
+  const cached = geminiModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId),
+      {
+        headers: { 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(2_500),
+      },
+    );
+    state = classifyProviderModelProbeStatus(response.status);
+  } catch {
+    state = 'configured-unverified';
+  }
+  geminiModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
   return state;
 }
 
@@ -788,8 +829,20 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
       };
     }
 
-    // Credentials for non-OpenAI providers are configured but their model
-    // catalogue/permission has not yet been probed; do not claim live verified access.
+    if (GEMINI_CURRENT_MODEL_IDS.has(item.id) && item.provider === 'Google Gemini') {
+      const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+      const availabilityState = apiKey
+        ? await verifyGeminiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    // Other providers remain configured-but-unverified until their own
+    // provider-specific catalogue checks are implemented.
     return { ...decorated, available: false, availabilityState: 'configured-unverified' as const };
   }));
 }
