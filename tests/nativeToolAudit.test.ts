@@ -68,3 +68,21 @@ test('native tool audit does not preserve unrecognized agent roles', () => {
   recordNativeToolAudit({ ...event(1), role: 'Untrusted Role' as NativeToolAuditEvent['role'] });
   assert.equal(getNativeToolAuditSnapshot().events[0].role, 'Unknown');
 });
+
+test('native tool audit safely handles null and hostile runtime field types', () => {
+  resetNativeToolAuditForTests();
+  recordNativeToolAudit(null as unknown as NativeToolAuditEvent);
+  recordNativeToolAudit({
+    ...event(2),
+    toolName: Symbol('bad-name') as unknown as string,
+    occurredAt: Symbol('bad-date') as unknown as string,
+    durationMs: '12' as unknown as number,
+  });
+  const snapshot = getNativeToolAuditSnapshot();
+  assert.equal(snapshot.retained, 2);
+  assert.equal(snapshot.events[0].role, 'Unknown');
+  assert.equal(snapshot.events[0].toolName, 'unknown_tool');
+  assert.equal(snapshot.events[0].outcome, 'error');
+  assert.equal(snapshot.events[0].durationMs, 0);
+  assert.ok(Number.isFinite(Date.parse(snapshot.events[1].occurredAt)));
+});
