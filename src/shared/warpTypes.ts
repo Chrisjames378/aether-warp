@@ -465,13 +465,27 @@ export interface OutreachDispatchRecord {
   createdAt: string;
 }
 
+export type IntegrationHealthState =
+  | 'disabled'
+  | 'missing-config'
+  | 'configured-unverified'
+  | 'healthy'
+  | 'degraded'
+  | 'blocked';
+
+export type IntegrationVerification = 'not-run' | 'passed' | 'failed';
+
 export interface IntegrationStatusItem {
   id: string;
   name: string;
-  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet';
+  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet' | 'Platform';
   configured: boolean;
   mode: string;
   detail: string;
+  healthState?: IntegrationHealthState;
+  verification?: IntegrationVerification;
+  healthDetail?: string;
+  lastVerifiedAt?: string | null;
 }
 
 export interface ScheduledCycleSlot {
