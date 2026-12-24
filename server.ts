@@ -76,6 +76,7 @@ import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { recordNativeToolAudit } from './server/nativeToolAudit';
+import { resolveConnectorHealth } from './server/integrationHealth';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -2672,8 +2673,87 @@ async function startServer() {
         },
       ];
 
+      const checkedAt = new Date().toISOString();
+      const healthItems = items.map((item) => {
+        const verifiedAt =
+          item.id === 'ai_fleet' && readyProviders.length > 0
+            ? checkedAt
+            : item.id === 'noaa_space_weather' && sw?.sourceStatus === 'LIVE'
+              ? sw.fetchedAt
+              : item.id === 'science_feeds' && grounding
+                ? grounding.fetchedAt
+                : null;
+        const health = resolveConnectorHealth({
+          id: item.id,
+          provider: item.name,
+          capability: item.category,
+          enabled: true,
+          configured: item.configured,
+          checkedAt,
+          lastVerifiedAt: verifiedAt,
+        });
+        return {
+          ...item,
+          healthState: health.state,
+          verification: health.verification,
+          healthDetail: health.detail,
+          lastVerifiedAt: health.evidence.lastVerifiedAt,
+        };
+      });
+
+      const externalPlatforms = [
+        {
+          id: 'figma',
+          name: 'Figma Design Handoff',
+          category: 'Platform' as const,
+          configured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
+          mode: 'Design source · not wired to app runtime',
+          detail: 'Figma is not connected to this application runtime. A ChatGPT connector session does not grant the app server access.',
+        },
+        {
+          id: 'tinyfish',
+          name: 'TinyFish Research Intake',
+          category: 'Platform' as const,
+          configured: Boolean(process.env.TINYFISH_API_KEY?.trim()),
+          mode: 'Read-only research · not wired to app runtime',
+          detail: 'Bounded source intake is designed but no TinyFish runtime adapter is active. Retrieved content must remain untrusted evidence.',
+        },
+        {
+          id: 'supabase',
+          name: 'Supabase Data Platform',
+          category: 'Platform' as const,
+          configured: Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_ANON_KEY?.trim()),
+          mode: 'Database · not wired to app runtime',
+          detail: 'No Aether Warp Supabase client or migrations are active. Select a dedicated project and apply access-control tests before enabling persistence.',
+        },
+        {
+          id: 'neon',
+          name: 'Neon PostgreSQL',
+          category: 'Platform' as const,
+          configured: Boolean(process.env.NEON_DATABASE_URL?.trim()),
+          mode: 'Database · not wired to app runtime',
+          detail: 'No Aether Warp Neon client or migrations are active. Use an isolated development branch and least-privilege credentials before enabling persistence.',
+        },
+      ].map((item) => {
+        const health = resolveConnectorHealth({
+          id: item.id,
+          provider: item.name,
+          capability: item.category,
+          enabled: false,
+          configured: item.configured,
+          checkedAt,
+        });
+        return {
+          ...item,
+          healthState: health.state,
+          verification: health.verification,
+          healthDetail: health.detail,
+          lastVerifiedAt: null,
+        };
+      });
+
       res.json({
-        items,
+        items: [...healthItems, ...externalPlatforms],
         appUrl: process.env.APP_URL || '',
         outreachDispatches: missionState.outreachDispatches.slice(-15),
       });
