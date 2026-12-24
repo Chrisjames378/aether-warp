@@ -330,3 +330,12 @@ This is a local aggregation utility only. It does not call providers, persist us
 - PR #3 remains open and draft. No merge or deployment was performed.
 - The latest status query showed Vercel checks pending and no GitHub Actions run associated with the UI commit at the time checked. Local typecheck, unit tests and production build have not yet been run for this UI change.
 - Next release gate: obtain a clean TypeScript/test/build run; inspect any mergeability issue; then connect human-review annotations and persisted, privacy-scoped benchmark history. Live comparative model testing remains gated on explicit provider credential and spend approval.
+
+
+### Gemini catalogue verification — revision 0.6 (2026-12-25)
+
+- Added a Google Gemini model-resource probe for the current Gemini model IDs using the provider's model catalogue endpoint and the API key in the `x-goog-api-key` request header.
+- The probe uses a short 30-second cache, a 2.5-second timeout, and conservative result mapping: successful catalogue response → model resource verified; 401/403 → credential rejected; 404 → model unavailable; rate limits, server errors and network failures → configured but unverified.
+- Only current Gemini catalogue entries use this probe. Legacy and other third-party providers remain unverified until provider-specific checks are implemented.
+- This is a catalogue/resource access check, not an end-to-end Interactions API inference test, entitlement guarantee for every feature, or model-quality evaluation.
+- Added tests for status classification, secure header handling, successful model lookup and unavailable model handling. CI validation for this latest change is pending.
