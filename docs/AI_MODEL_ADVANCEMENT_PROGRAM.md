@@ -339,3 +339,11 @@ This is a local aggregation utility only. It does not call providers, persist us
 - Only current Gemini catalogue entries use this probe. Legacy and other third-party providers remain unverified until provider-specific checks are implemented.
 - This is a catalogue/resource access check, not an end-to-end Interactions API inference test, entitlement guarantee for every feature, or model-quality evaluation.
 - Added tests for status classification, secure header handling, successful model lookup and unavailable model handling. CI validation for this latest change is pending.
+
+## Native tool audit input hardening — 25 Dec 2026
+
+- Hardened `server/nativeToolAudit.ts` so runtime outcome values are allowlisted to `success`, `denied`, or `error`; malformed values are normalized to `error`.
+- Added a regression test for an unrecognized outcome value.
+- The audit remains bounded and process-local (500 metadata-only events). It does not accept or retain prompts, tool arguments, or tool results, and is not a durable audit store.
+- Commits: `6ddd7a1dc53d6915f7d4042ebdb2c00f8934f629` (runtime validation) and `8bd63e915ce531f3a4894411bfd64e78c31b30a3` (regression test).
+- CI run `51678252601` was queued at the latest check; validation is pending. PR #3 remains open and draft. No merge, production deployment, database change, or paid model inference was performed.
