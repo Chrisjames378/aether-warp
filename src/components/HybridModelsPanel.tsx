@@ -1674,6 +1674,23 @@ export function HybridModelsPanel({
                 <p className="text-xs text-slate-200 leading-relaxed">
                   {agentDispatchResult.output}
                 </p>
+                <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-slate-300">Tools permitted:</span>{' '}
+                    {agentDispatchResult.toolsUsed?.length
+                      ? agentDispatchResult.toolsUsed.join(' · ')
+                      : 'None reported'}
+                  </p>
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-emerald-300">Tools actually executed:</span>{' '}
+                    {agentDispatchResult.nativeToolsExecuted?.length
+                      ? agentDispatchResult.nativeToolsExecuted.join(' · ')
+                      : 'None reported'}
+                  </p>
+                  <p className="text-[9px] text-slate-500">
+                    Permission does not mean execution. This view reports returned dispatch metadata, not an independent safety certification.
+                  </p>
+                </div>
               </div>
             )}
 
