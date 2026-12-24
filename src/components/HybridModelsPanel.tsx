@@ -709,6 +709,17 @@ export function HybridModelsPanel({
   const currentModels = models.filter((model) => model.lifecycle === 'current' && !model.offline);
   const featuredModels = (currentModels.length ? currentModels : models.filter((model) => !model.offline)).slice(0, 4);
   const assignedModelIds = new Set(Object.values(agentModelMap));
+  const recentToolActivity = agentLogs
+    .filter((entry) => Array.isArray(entry.nativeToolsExecuted) && entry.nativeToolsExecuted.length > 0)
+    .slice(-6)
+    .reverse();
+  const executedToolCallCount = agentLogs.reduce(
+    (total, entry) => total + (Array.isArray(entry.nativeToolsExecuted) ? entry.nativeToolsExecuted.length : 0),
+    0,
+  );
+  const uniqueExecutedTools = new Set(
+    agentLogs.flatMap((entry) => Array.isArray(entry.nativeToolsExecuted) ? entry.nativeToolsExecuted : []),
+  );
 
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
@@ -793,6 +804,47 @@ export function HybridModelsPanel({
           </p>
           <span className="text-[9px] font-mono text-slate-500">ROUTING: {routingStrategy.toUpperCase()}</span>
         </div>
+      </section>
+
+      {/* Read-only native tool execution summary; never displays arguments or tool results. */}
+      <section className="rounded-xl border border-slate-800 bg-[#080e1a] p-3 space-y-2" aria-label="Native tool execution summary">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-cyan-300" />
+            <h3 className="text-[11px] font-semibold text-slate-200">Native Tool Activity</h3>
+          </div>
+          <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+            <span>{executedToolCallCount} logged calls</span>
+            <span className="text-slate-700">·</span>
+            <span>{uniqueExecutedTools.size} distinct tools</span>
+          </div>
+        </div>
+        {recentToolActivity.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {recentToolActivity.map((entry) => (
+              <div key={entry.id} className="min-w-0 rounded-lg border border-slate-800/80 bg-[#060913] px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="truncate font-medium text-cyan-200">{entry.agent}</span>
+                  <span className="shrink-0 font-mono text-slate-500">
+                    {Number.isFinite(Date.parse(entry.timestamp))
+                      ? new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : 'Time unavailable'}
+                  </span>
+                </div>
+                <p className="mt-1 break-words text-[10px] leading-relaxed text-slate-400">
+                  {entry.nativeToolsExecuted?.join(' · ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            No native tool calls are present in the current agent log window. Tool availability does not mean a tool was executed.
+          </p>
+        )}
+        <p className="text-[9px] leading-relaxed text-slate-600">
+          Summary uses agent execution logs only. Tool arguments and returned data are intentionally excluded; this is not a durable security audit log.
+        </p>
       </section>
 
       {/* Sub-navigation */}
