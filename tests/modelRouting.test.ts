@@ -4,6 +4,8 @@ import {
   BASE_MODEL_CATALOG,
   buildTaskTierProbabilities,
   getAvailableHybridModels,
+  classifyProviderModelProbeStatus,
+  verifyGeminiModelAccess,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
@@ -112,21 +114,32 @@ test('every specialist preset uses the new GPT-6 model family', () => {
 });
 
 
-test('configured credentials do not mark an unprobed provider model as available', async () => {
-  const original = process.env.GEMINI_API_KEY;
+test('configured Gemini credentials are verified against the model catalogue, not assumed available', async () => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'test-placeholder-valid-shape';
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith('/models/gemini-3.8-flash')) return new Response('{}', { status: 200 });
+    if (url.includes('/models/gemini-')) return new Response('{}', { status: 404 });
+    return new Response('{}', { status: 503 });
+  };
   try {
     const models = await getAvailableHybridModels();
     const gemini = models.find((model) => model.id === 'gemini-3.8-flash');
     assert.ok(gemini);
-    assert.equal(gemini?.availabilityState, 'configured-unverified');
-    assert.equal(gemini?.available, false);
+    assert.equal(gemini?.availabilityState, 'model-verified');
+    assert.equal(gemini?.available, true);
+    const unavailable = models.find((model) => model.id === 'gemini-4-carbon');
+    assert.equal(unavailable?.availabilityState, 'model-unavailable');
+    assert.equal(unavailable?.available, false);
     const offline = models.find((model) => model.id === 'local-echo');
     assert.equal(offline?.availabilityState, 'offline');
     assert.equal(offline?.available, true);
   } finally {
-    if (original === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = original;
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
   }
 });
 
@@ -173,4 +186,28 @@ test('specialist routing retains presets for routine tasks and escalates invalid
   const invalidComplexity = selectModelForSpecialist('eco', 'Mission Planner', 'standard', Number.NaN, 0.9);
   assert.equal(invalidComplexity.selectedModel, 'openai-gpt-6.3-astra');
   assert.equal(invalidComplexity.escalated, true);
+});
+
+
+test('provider model probe classifies auth, missing-model and transient responses conservatively', () => {
+  assert.equal(classifyProviderModelProbeStatus(200), 'model-verified');
+  assert.equal(classifyProviderModelProbeStatus(401), 'credential-rejected');
+  assert.equal(classifyProviderModelProbeStatus(403), 'credential-rejected');
+  assert.equal(classifyProviderModelProbeStatus(404), 'model-unavailable');
+  assert.equal(classifyProviderModelProbeStatus(429), 'configured-unverified');
+  assert.equal(classifyProviderModelProbeStatus(503), 'configured-unverified');
+});
+
+test('Gemini probe sends the API key in a header and does not leak it in the URL', async () => {
+  let requestedUrl = '';
+  let sentKey = '';
+  const state = await verifyGeminiModelAccess('gemini-test-probe', 'probe-key-unique-01', async (input, init) => {
+    requestedUrl = String(input);
+    sentKey = new Headers(init?.headers).get('x-goog-api-key') ?? '';
+    return new Response('{}', { status: 200 });
+  });
+  assert.equal(state, 'model-verified');
+  assert.equal(sentKey, 'probe-key-unique-01');
+  assert.equal(requestedUrl.includes('probe-key-unique-01'), false);
+  assert.equal(requestedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test-probe');
 });
