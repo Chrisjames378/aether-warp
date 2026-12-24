@@ -219,14 +219,41 @@ export function IntegrationsHubModal({
                       </span>
                       <span
                         className={`text-[11px] font-mono shrink-0 ${
-                          item.configured ? 'text-emerald-400' : 'text-amber-300'
+                          item.healthState === 'healthy'
+                            ? 'text-emerald-400'
+                            : item.healthState === 'degraded' || item.healthState === 'blocked'
+                              ? 'text-rose-300'
+                              : 'text-amber-300'
                         }`}
+                        title={item.healthDetail || item.detail}
                       >
-                        {item.configured ? '● Connected' : '○ Local Mode'}
+                        {item.healthState === 'healthy'
+                          ? '● Verified'
+                          : item.healthState === 'degraded'
+                            ? '● Degraded'
+                            : item.healthState === 'blocked'
+                              ? '● Blocked'
+                              : item.healthState === 'disabled'
+                                ? '○ Not wired'
+                                : item.healthState === 'configured-unverified'
+                                  ? '◌ Configured · unverified'
+                                  : item.healthState === 'missing-config'
+                                    ? '○ Setup required'
+                                    : item.configured
+                                      ? '● Configured'
+                                      : '○ Local Mode'}
                       </span>
                     </div>
                     <p className="text-[11px] font-mono text-cyan-400">{item.mode}</p>
                     <p className="text-xs text-slate-400 leading-snug">{item.detail}</p>
+                    {item.healthState && item.healthDetail && (
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        {item.healthDetail}
+                        {item.lastVerifiedAt
+                          ? ` Last verified: ${new Date(item.lastVerifiedAt).toLocaleString()}.`
+                          : ''}
+                      </p>
+                    )}
                   </div>
 
                   {item.id === 'notion_sync' && (
