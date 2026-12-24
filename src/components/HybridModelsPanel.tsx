@@ -704,8 +704,97 @@ export function HybridModelsPanel({
   ).length;
   const heavyCount = history.length - lightweightCount;
 
+  const providerVerifiedCount = models.filter((model) => model.availabilityState === 'model-verified').length;
+  const configuredUnverifiedCount = models.filter((model) => model.availabilityState === 'configured-unverified').length;
+  const currentModels = models.filter((model) => model.lifecycle === 'current' && !model.offline);
+  const featuredModels = (currentModels.length ? currentModels : models.filter((model) => !model.offline)).slice(0, 4);
+  const assignedModelIds = new Set(Object.values(agentModelMap));
+
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
+      {/* AI Model Intelligence Overview */}
+      <section className="rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-[#101b30] via-[#0b1120] to-[#080d18] p-3 sm:p-4 space-y-3 shadow-[0_12px_40px_rgba(8,145,178,0.08)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-cyan-300">
+              <Cpu className="w-4 h-4" />
+              <span className="text-[10px] font-mono uppercase tracking-[0.2em]">Aether Intelligence Layer</span>
+            </div>
+            <h2 className="mt-1 text-base sm:text-lg font-display font-semibold text-white">AI Model Command</h2>
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-400">
+              Task-aware model routing, specialist coverage and provider verification. Availability is not a quality score.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={probingStack}
+            onClick={() => void onRunLiveProbe()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw className={"h-3.5 w-3.5 " + (probingStack ? 'animate-spin' : '')} />
+            {probingStack ? 'Checking providers…' : 'Verify model access'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
+          <div className="rounded-xl border border-slate-800 bg-[#070d19]/80 p-2.5">
+            <p className="text-[10px] text-slate-500">Registered models</p>
+            <p className="mt-1 text-xl font-display font-semibold text-white tabular-nums">{models.length}</p>
+            <p className="text-[10px] text-slate-500">Catalogue entries</p>
+          </div>
+          <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/15 p-2.5">
+            <p className="text-[10px] text-slate-500">Provider verified</p>
+            <p className="mt-1 text-xl font-display font-semibold text-emerald-300 tabular-nums">{providerVerifiedCount}</p>
+            <p className="text-[10px] text-slate-500">Successful access checks</p>
+          </div>
+          <div className="rounded-xl border border-amber-500/20 bg-amber-950/10 p-2.5">
+            <p className="text-[10px] text-slate-500">Configured, unverified</p>
+            <p className="mt-1 text-xl font-display font-semibold text-amber-300 tabular-nums">{configuredUnverifiedCount}</p>
+            <p className="text-[10px] text-slate-500">Key presence is not proof</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#070d19]/80 p-2.5">
+            <p className="text-[10px] text-slate-500">Specialist coverage</p>
+            <p className="mt-1 text-xl font-display font-semibold text-cyan-300 tabular-nums">{AGENT_ROLES.length}</p>
+            <p className="text-[10px] text-slate-500">{assignedModelIds.size} models assigned</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {featuredModels.map((model) => {
+            const verified = model.availabilityState === 'model-verified';
+            const configured = model.availabilityState === 'configured-unverified';
+            const assignedCount = AGENT_ROLES.filter((role) => agentModelMap[role] === model.id).length;
+            return (
+              <div key={model.id} className="min-w-0 rounded-xl border border-slate-800/90 bg-[#070d19]/75 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-100">{model.label}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">{model.provider} · {model.tier}</p>
+                  </div>
+                  <span className={"shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-mono " + (verified ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : configured ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-slate-700 bg-slate-800/60 text-slate-400')}>
+                    {verified ? 'VERIFIED' : configured ? 'UNVERIFIED' : modelAvailabilityLabel(model).replace(/[()]/g, '')}
+                  </span>
+                </div>
+                <p className="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-400">{model.description}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-slate-800/80 px-1.5 py-1 text-[9px] text-slate-300">{assignedCount} specialist{assignedCount === 1 ? '' : 's'}</span>
+                  {model.contextWindowTokens ? <span className="rounded bg-slate-800/80 px-1.5 py-1 text-[9px] text-slate-400">{(model.contextWindowTokens / 1_000_000).toFixed(2)}M context</span> : null}
+                  {(model.capabilities ?? []).slice(0, 3).map((capability) => (
+                    <span key={capability} className="rounded bg-cyan-950/40 px-1.5 py-1 text-[9px] text-cyan-200/80">{capability.replace(/-/g, ' ')}</span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            Model quality remains unscored until repeatable runs and human-reviewed labels exist. No synthetic accuracy ratings are shown.
+          </p>
+          <span className="text-[9px] font-mono text-slate-500">ROUTING: {routingStrategy.toUpperCase()}</span>
+        </div>
+      </section>
+
       {/* Sub-navigation */}
       <div className="grid grid-cols-4 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
         <button
