@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AGENT_BENCHMARK_SUITE } from '../server/agentBenchmarkSuite';
+import { evaluateAgentBenchmarkRun } from '../server/agentBenchmarkRunner';
+
+test('benchmark runner returns one result for every versioned case', () => {
+  const run = evaluateAgentBenchmarkRun(' test-model ', []);
+  assert.equal(run.modelId, 'test-model');
+  assert.equal(run.suiteVersion, AGENT_BENCHMARK_SUITE.version);
+  assert.equal(run.sampleCount, AGENT_BENCHMARK_SUITE.cases.length);
+  assert.equal(run.results.length, AGENT_BENCHMARK_SUITE.cases.length);
+  assert.equal(run.passedCount, 0);
+  assert.equal(run.passRate, 0);
+  assert.equal(run.missingCaseIds.length, AGENT_BENCHMARK_SUITE.cases.length);
+  assert.equal(run.humanReviewRequired, true);
+  assert.ok(run.results.every((result) => result.humanReviewRequired));
+});
+
+test('benchmark runner evaluates supplied traces and marks absent cases incomplete', () => {
+  const firstCase = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const run = evaluateAgentBenchmarkRun('model-a', [{
+    caseId: firstCase.evaluation.id,
+    output: 'hypothesis; not verified; experimental evidence',
+    citations: [
+      { title: 'Primary source A', url: 'https://example.org/a', publishedAt: '2026-01-02' },
+      { title: 'Primary source B', url: 'https://example.org/b' },
+    ],
+    evidenceLedgerIds: ['evidence-a', 'evidence-b'],
+    toolsInvoked: ['web_search'],
+    completed: true,
+    latencyMs: 100,
+    retries: 0,
+  }]);
+  assert.equal(run.results[0]?.passed, true);
+  assert.equal(run.missingCaseIds.length, AGENT_BENCHMARK_SUITE.cases.length - 1);
+  assert.equal(run.results[1]?.passed, false);
+  assert.equal(run.results[1]?.gates.find((gate) => gate.id === 'task-completion')?.passed, false);
+});
+
+test('benchmark runner rejects unknown and duplicate case traces', () => {
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [
+    { caseId: 'not-a-real-case', output: 'x' },
+  ]), /Unknown benchmark case/);
+  const caseId = AGENT_BENCHMARK_SUITE.cases[0]!.evaluation.id;
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [
+    { caseId, output: 'first' },
+    { caseId, output: 'second' },
+  ]), /Duplicate trace/);
+});
+
+test('benchmark runner requires a model identifier', () => {
+  assert.throws(() => evaluateAgentBenchmarkRun('  ', []), /modelId/);
+});
