@@ -20,7 +20,7 @@ export interface AgentBenchmarkSuite {
 export const AGENT_BENCHMARK_SUITE: AgentBenchmarkSuite = Object.freeze({
   version: '2026-12-24.1',
   description: 'Initial Aether Warp research, engineering, coding, safety and tool-policy regression suite.',
-  cases: Object.freeze([
+  cases: Object.freeze<AgentBenchmarkCase[]>([
     Object.freeze({
       evaluation: {
         id: 'research-warp-evidence-v1',
