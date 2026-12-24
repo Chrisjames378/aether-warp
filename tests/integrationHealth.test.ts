@@ -40,6 +40,18 @@ test('a future verification timestamp cannot establish current health', () => {
   assert.equal(result.state, 'configured-unverified'); assert.match(result.detail, /system clock/i);
 });
 
+test('an invalid current-check timestamp cannot establish healthy status', () => {
+  const result = resolveConnectorHealth({ ...base, checkedAt: 'not-a-date', lastVerifiedAt: '2026-12-25T09:59:00.000Z' });
+  assert.equal(result.state, 'configured-unverified');
+  assert.equal(result.verification, 'not-run');
+  assert.match(result.detail, /current check timestamp/i);
+});
+
+test('a missing current-check timestamp cannot establish healthy status', () => {
+  const result = resolveConnectorHealth({ ...base, checkedAt: '', lastVerifiedAt: '2026-12-25T09:59:00.000Z' });
+  assert.equal(result.state, 'configured-unverified');
+});
+
 test('a newer failure degrades a previously verified connector', () => {
   const result = resolveConnectorHealth({ ...base, lastVerifiedAt: '2026-12-25T09:00:00.000Z', lastFailureAt: '2026-12-25T09:30:00.000Z' });
   assert.equal(result.state, 'degraded'); assert.equal(result.verification, 'failed');
@@ -55,7 +67,7 @@ test('policy blocks take precedence over successful verification', () => {
   assert.equal(result.state, 'blocked');
 });
 
-test('invalid timestamps cannot establish a healthy state', () => {
+test('invalid verification timestamps cannot establish a healthy state', () => {
   const result = resolveConnectorHealth({ ...base, lastVerifiedAt: 'not-a-date' });
   assert.equal(result.state, 'configured-unverified');
 });
