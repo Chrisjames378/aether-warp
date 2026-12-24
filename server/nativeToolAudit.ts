@@ -18,17 +18,32 @@ let dropped = 0;
  * metadata only; prompts, tool arguments and tool results are never accepted.
  */
 export function recordNativeToolAudit(event: NativeToolAuditEvent): void {
+  // Runtime callers can bypass TypeScript. Treat malformed payloads as an
+  // untrusted event rather than allowing a bad field to break tool execution.
+  const candidate = event && typeof event === 'object'
+    ? event as NativeToolAuditEvent
+    : null;
+  const role = candidate?.role;
+  const toolName = candidate?.toolName;
+  const outcome = candidate?.outcome;
+  const durationMs = candidate?.durationMs;
+  const occurredAt = candidate?.occurredAt;
+
   const safeEvent: NativeToolAuditEvent = {
-    role: event.role !== 'Unknown' && AGENT_ROLES.includes(event.role) ? event.role : 'Unknown',
-    toolName: /^[a-z][a-z0-9_]{0,63}$/.test(event.toolName) ? event.toolName : 'unknown_tool',
-    outcome: event.outcome === 'success' || event.outcome === 'denied' || event.outcome === 'error'
-      ? event.outcome
+    role: typeof role === 'string' && role !== 'Unknown' && AGENT_ROLES.includes(role as (typeof AGENT_ROLES)[number])
+      ? role as NativeToolAuditEvent['role']
+      : 'Unknown',
+    toolName: typeof toolName === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(toolName)
+      ? toolName
+      : 'unknown_tool',
+    outcome: outcome === 'success' || outcome === 'denied' || outcome === 'error'
+      ? outcome
       : 'error',
-    durationMs: Number.isFinite(event.durationMs)
-      ? Math.max(0, Math.min(300_000, Math.floor(event.durationMs)))
+    durationMs: typeof durationMs === 'number' && Number.isFinite(durationMs)
+      ? Math.max(0, Math.min(300_000, Math.floor(durationMs)))
       : 0,
-    occurredAt: Number.isFinite(Date.parse(event.occurredAt))
-      ? new Date(event.occurredAt).toISOString()
+    occurredAt: typeof occurredAt === 'string' && Number.isFinite(Date.parse(occurredAt))
+      ? new Date(occurredAt).toISOString()
       : new Date().toISOString(),
   };
 
