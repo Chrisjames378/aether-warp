@@ -69,6 +69,26 @@ test('benchmark runner rejects empty or missing suite case identifiers', () => {
   assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], emptyIdSuite), /non-empty evaluation id/);
 });
 
+test('benchmark runner rejects malformed runtime trace payloads before scoring', () => {
+  const caseId = AGENT_BENCHMARK_SUITE.cases[0]!.evaluation.id;
+  const malformedTraces: unknown[] = [
+    null,
+    { caseId, output: 42 },
+    { caseId, output: 'text', citations: [null] },
+    { caseId, output: 'text', toolsInvoked: ['web_search', 7] },
+    { caseId, output: 'text', evidenceLedgerIds: [false] },
+    { caseId, output: 'text', latencyMs: Number.NaN },
+    { caseId, output: 'text', retries: -1 },
+    { caseId, output: 'text', completed: 'yes' },
+  ];
+  for (const malformed of malformedTraces) {
+    assert.throws(
+      () => evaluateAgentBenchmarkRun('model-a', [malformed as never]),
+      /Trace/,
+    );
+  }
+});
+
 test('benchmark runner requires a model identifier', () => {
   assert.throws(() => evaluateAgentBenchmarkRun('  ', []), /modelId/);
 });
