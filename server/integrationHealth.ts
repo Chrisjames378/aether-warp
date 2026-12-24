@@ -67,12 +67,15 @@ export function resolveConnectorHealth(input: ConnectorHealthInput): ConnectorHe
   } else if (failureAt !== null && (verifiedAt === null || failureAt >= verifiedAt)) {
     state = 'degraded'; verification = 'failed';
     detail = 'The latest recorded verification failed; dependent writes must remain disabled.';
-  } else if (verifiedAt !== null && checkedAt !== null && verifiedAt > checkedAt) {
+  } else if (checkedAt === null) {
+    state = 'configured-unverified'; verification = 'not-run';
+    detail = 'The current check timestamp is missing or invalid; verify the system clock before trusting connector health.';
+  } else if (verifiedAt !== null && verifiedAt > checkedAt) {
     state = 'configured-unverified'; verification = 'not-run';
     detail = 'The recorded verification timestamp is later than the current check; verify the system clock.';
   } else if (verifiedAt !== null) {
     verification = 'passed';
-    if (checkedAt !== null && checkedAt - verifiedAt > DEFAULT_VERIFICATION_MAX_AGE_MS) {
+    if (checkedAt - verifiedAt > DEFAULT_VERIFICATION_MAX_AGE_MS) {
       state = 'stale';
       detail = 'The last successful verification is older than 24 hours; run a fresh probe before relying on this connector.';
     } else {
