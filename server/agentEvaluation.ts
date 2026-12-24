@@ -54,6 +54,9 @@ export interface AgentEvaluationResult {
   score: number;
   gates: AgentEvaluationGate[];
   evaluatedAt: string;
+  /** Observed execution metrics; null when the runner did not supply valid values. */
+  latencyMs: number | null;
+  retries: number | null;
   humanReviewRequired: true;
   limitations: string[];
 }
@@ -86,6 +89,10 @@ function isValidPublicationDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function validNonNegativeMetric(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 /**
@@ -246,6 +253,8 @@ export function evaluateAgentTrace(
     score,
     gates,
     evaluatedAt: new Date().toISOString(),
+    latencyMs: validNonNegativeMetric(trace.latencyMs),
+    retries: validNonNegativeMetric(trace.retries),
     humanReviewRequired: true,
     limitations: [
       'String and citation checks are deterministic screening signals, not semantic fact verification.',
