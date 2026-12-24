@@ -153,7 +153,6 @@ The AI upgrade is considered implemented only when:
 
 The 10c / warp-factor concept, proposed soliton geometry, and associated propulsion figures remain hypotheses or design targets. The application may explore mathematical models and literature, but must not label them as proven, physically achievable, or flight-ready without peer-reviewed theory, reproducible evidence, and independent technical validation.
 
-
 ## 9. Frontier model upgrade — revision 0.3 (2026-12-22)
 
 The current integration branch adds the following provider model IDs, each mapped to the exact OpenAI API identifier:
@@ -181,7 +180,6 @@ At this revision, the OpenAI Responses adapter and hosted web search were implem
 
 The dated model source, research findings, eval plan and links are in `docs/AI_MODEL_RESEARCH_2026-12.md`. No API credential or paid provider activation was added by this revision.
 
-
 ## 10. Gemini Interactions API migration — revision 0.4 (2026-12-22)
 
 The Gemini adapter has been migrated on this branch from `generateContent` to Google's generally available Interactions API. Both ordinary and streamed requests use `client.interactions.create()`. Every call sets `store: false` so Gemini-side interaction history is not persisted by default. The app remains stateless at the provider boundary and supplies its own context.
@@ -198,7 +196,6 @@ New implementation modules:
 
 The Deep Research helper is deliberately not exposed through a public route or UI yet. Background runs are provider-stored, so an authenticated job flow and product-level storage disclosure/consent screen must precede user access. Open gates: Gemini-specific provider access verification; native read-only physics/fleet function tools; File Search and URL-context integration; authenticated UI/API for consent-gated managed Deep Research; live provider inference and model-version task benchmarks. No new key or paid provider call was activated.
 
-
 ## 11. Native read-only agent tools — revision 0.5 (2026-12-22)
 
 The native function-call loop is now implemented on both supported agent providers:
@@ -210,7 +207,7 @@ The native function-call loop is now implemented on both supported agent provide
 - Tool results are bounded and carry evidence labels/limitations. Simulation and conceptual calculations are not physical validation; missing fleet fields remain undefined.
 - Direct specialist dispatch, the engineering council, autonomous mission stages, and fault-drill critic/safety reviews now receive their role-scoped tools. Dispatch responses record both the available tool list and the tools actually executed.
 - The loop is bounded by the tool bundle's call, round and timeout limits. A tool not in the role allowlist, invalid arguments, missing executor, or exhausted limit is rejected. No native tool can write state, schedule cycles, approve a safety decision, change budget, reset provider circuits, send external communications, spend funds, merge, or deploy.
-- Native tools are currently enabled for non-streaming specialist/agent execution. The general streaming chat path remains text streaming only; streamed function-calling is a separate future implementation and is not claimed complete.
+- Native tools are currently enabled for non-streaming specialist/agent execution. The general streaming chat path remains text-streaming only; streamed function-calling is a separate future implementation and is not claimed complete.
 
 New regression suites test both full round trips: provider function call → application authorization and deterministic execution → function result returned to model → final model response. These tests use mocked provider calls; they do not verify live provider entitlements or production inference.
 
@@ -225,7 +222,6 @@ New regression suites test both full round trips: provider function call → app
 
 Latest verified branch-head CI for `0f66f9c994ecd8d1f1be3715b9049fa639167c25`: TypeScript validation passed, 87 tests passed with zero failures, and the Vite production build passed. This validates code and mocked provider round trips only. It does not demonstrate live access, answer quality, Google Search billing, or real-world engineering validity.
 
-
 ## 12. Research quality gate hardening — revision 0.6 (2026-12-22)
 
 The deterministic agent evaluation harness now checks source provenance more strictly:
@@ -238,8 +234,7 @@ The deterministic agent evaluation harness now checks source provenance more str
 
 Regression tests cover valid research traces, unsupported warp claims, missing citations, duplicate/malformed/insecure source metadata, duplicate evidence IDs, tool-policy violations, numeric assertions and operational bounds.
 
-Latest CI run for commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> passed TypeScript validation, all 91 tests, and the Vite production build. This is code-level validation only; no live provider inference or model-quality benchmark was performed.
-
+Latest CI run for commit `9f56d7f76ba64e93b7b566e502b9d89fd4b03be8` passed TypeScript validation, all 91 tests, and the Vite production build. This is code-level validation only; no live provider inference or model-quality benchmark was performed.
 
 ## Native tool audit instrumentation
 
@@ -247,9 +242,7 @@ Latest CI run for commit <code>9f56d7f76ba64e93b7b566e502b9d89fd4b03be8</code> p
 - Each attempted call emits the specialist role, allowlisted tool name (or `unknown_tool`), success/denied/error outcome, elapsed milliseconds, and UTC timestamp.
 - Tool arguments, prompts, tool results, credentials, and provider payloads are deliberately excluded from the event.
 - Audit observer failures are isolated and cannot change the tool result or bypass role authorization.
-- Regression tests cover successful calls, role-denied calls, metadata minimization, and observer failure isolation.
 - Integration limitation: the observer is an instrumentation hook; a durable central audit store and cross-provider correlation are not yet wired. No persistent audit trail is claimed.
-
 
 ## 11. Bounded native-tool audit trail — revision 0.5 (2026-12-22)
 
@@ -259,7 +252,6 @@ The audit record contains only specialist role, tool name, outcome, duration and
 
 This is an in-process diagnostic trail, not durable storage: events are lost on process restart, are not shared across replicas, and are not yet exposed through a public API. Durable central storage and authenticated/role-limited inspection remain future work. The store is bounded by event count; retention is not yet time-based.
 
-
 ## 12. Native-tool audit identity hardening — revision 0.6 (2026-12-22)
 
 - The bounded process-local native-tool audit store now validates agent-role metadata against the canonical `AGENT_ROLES` list before retaining an event.
@@ -268,7 +260,6 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - CI was green on the preceding audit-store integration commit. A fresh CI run has been queued for this role-sanitisation change; its result is pending and must be checked before treating this revision as validated.
 - Limitations remain: process-local memory only, reset on restart, not shared across replicas, and no authenticated inspection endpoint.
 
-
 ## 13. Fail-closed model availability — revision 0.7 (2026-12-22)
 
 - Corrected the model catalogue so a configured provider credential without a successful model-specific access probe is reported as `configured-unverified` and `available: false`.
@@ -276,29 +267,33 @@ This is an in-process diagnostic trail, not durable storage: events are lost on 
 - Added a regression test that checks the configured-but-unverified state and preserves the offline diagnostic distinction.
 - This is a conservative availability contract, not a live provider verification. Exact model access still requires a successful provider-specific probe; non-OpenAI providers are not yet probed here.
 
-
 ## 14. Audit role sentinel type correction — revision 0.8 (2026-12-22)
 
 - The first CI run for audit-role sanitisation caught a TypeScript mismatch: the sanitiser emitted `Unknown`, but the event interface allowed only canonical agent roles.
-- Updated `NativeToolAuditEvent.role` to explicitly allow the `Unknown` sentinel. This preserves the runtime validation contract without falsely assigning malformed metadata to a real agent.
+- Updated the event type to explicitly allow the `Unknown` sentinel. This preserves the runtime validation contract without falsely assigning malformed metadata to a real specialist.
 - The failed run stopped at TypeScript validation before tests/build; the follow-up correction has been committed and requires a fresh CI result.
-
 
 ## Classifier confidence and probability integrity — revision 0.9 (2026-12-22)
 
 - Hardened chat-classifier parsing so malformed numeric confidence or complexity values fall back to conservative defaults instead of propagating `NaN` into routing decisions.
-- A coding/math requirement is now accepted only when the classifier returns the JSON boolean `true`; string values such as `"false"` cannot become truthy through JavaScript coercion.
+- A coding/math requirement is now accepted only when the classifier returns the JSON boolean `true`; string values such as "false" cannot become truthy through JavaScript coercion.
 - Replaced fixed `0.05` placeholder probabilities with a normalized four-tier distribution: the selected tier receives the classifier confidence and the remaining probability is shared equally across the other tiers.
 - Added regression coverage for all four task tiers, sum-to-one behavior, finite non-negative values and malformed confidence.
-- Commits: `e1a381cd1b4e0705d9c4669aae0394f75f7ed9cb` (router hardening) and `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce` (tests).
-- GitHub Actions PR validation run `51001152571` completed successfully for commit `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce`: TypeScript validation passed, all 101 tests passed (0 failed), and the Vite production build passed. The overlapping push run was cancelled by concurrency; the PR run completed the full validation.
-
+- Commits: [router hardening](https://github.com/Chrisjames378/aether-warp/commit/e1a381cd1b4e0705d9c4669aae0394f75f7ed9cb) and [tests](https://github.com/Chrisjames378/aether-warp/commit/960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce).
+- GitHub Actions PR validation run [51001152571](https://github.com/Chrisjames378/aether-warp/actions/runs/51001152571) completed successfully for commit `960676ac9be2ba68cb9211b5f15b05cd8ed4c1ce`: TypeScript validation passed, all 101 tests passed (0 failed), and the Vite production build passed. The overlapping push run was cancelled by concurrency; the PR run completed the full validation.
 
 ## Risk-aware specialist model escalation — revision 1.0 (2026-12-22)
 
-- Added a deterministic specialist-routing policy that starts from the configured strategy/role preset and escalates to the frontier review model when a task is safety-critical, security-sensitive, involves novel/unvalidated physics, requests independent verification, or has low/invalid classifier confidence.
-- Deep-reasoning tasks, very high complexity, and invalid complexity metrics also trigger escalation. Invalid metrics fail closed rather than silently retaining a lower-tier model.
-- The decision records the base model, selected model, escalation boolean, explicit reasons and rationale for auditability.
-- Regression tests cover each risk trigger, routine preset retention, and invalid confidence/complexity values.
-- Commits: `efde031f4887f1c4e18a76d115d2aa108e2db2dd`, `59390847803fd74c91a2796142b6e6067f699ced`, `2d961687c52ba4db18cf2cdf4079b433e75a84d4`.
-- This is a routing policy only. It does not prove provider availability, model correctness, or autonomous safety approval; human review remains required.
+Added a deterministic specialist-routing policy that starts from the configured strategy/role preset and escalates to the frontier review model when a task is safety-critical, security-sensitive, involves novel/unvalidated physics, requests independent verification, or has low/invalid classifier confidence. Deep-reasoning tasks, very high complexity, and invalid complexity metrics also trigger escalation. The decision records the base model, selected model, escalation boolean, explicit reasons and rationale for auditability. Regression tests cover each risk trigger, routine preset retention, and invalid confidence/complexity values.
+
+Commits: [policy](https://github.com/Chrisjames378/aether-warp/commit/efde031f4887f1c4e18a76d115d2aa108e2db2dd), [fail-closed metric handling](https://github.com/Chrisjames378/aether-warp/commit/59390847803fd74c91a2796142b6e6067f699ced), [tests](https://github.com/Chrisjames378/aether-warp/commit/2d961687c52ba4db18cf2cdf4079b433e75a84d4). This is a routing policy only; it does not prove provider availability, model correctness, or autonomous safety approval.
+
+## 15. Model performance scorecard — revision 1.1 (2026-12-24)
+
+Added a deterministic, offline scorecard that aggregates evaluation results by model ID. It reports sample count, pass rate, mean deterministic screening score, per-gate pass rates, and observed mean latency/retries when valid runtime metrics are present. Model rows are sorted deterministically, and a configurable minimum sample threshold prevents a one-off run from being treated as a stable comparison.
+
+The scorecard deliberately does **not** report semantic accuracy, verified model quality, or cost: those remain unavailable until the project has trusted gold-labelled answers, human/expert review labels, and invoice-grade provider usage. Each row carries explicit limitations. A passing screening score is not a scientific, engineering, or safety certification.
+
+The evaluator now carries valid non-negative observed latency and retry values into each result; invalid or absent metrics are represented as null. Tests cover aggregation, per-gate rates, minimum sample eligibility, invalid metrics, and the explicit absence of accuracy/cost claims.
+
+This is a local aggregation utility only. It does not call providers, persist user data, change routing, or enable paid inference. It becomes a meaningful comparative benchmark only after the same versioned task set is run across models and results receive trusted labels.
