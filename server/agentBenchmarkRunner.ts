@@ -35,16 +35,29 @@ export function evaluateAgentBenchmarkRun(
   traces: AgentBenchmarkTraceInput[],
   suite: AgentBenchmarkSuite = AGENT_BENCHMARK_SUITE,
 ): AgentBenchmarkRun {
+  if (typeof modelId !== 'string' || !modelId.trim()) {
+    throw new TypeError('modelId must be a non-empty string.');
+  }
   const normalizedModelId = modelId.trim();
-  if (!normalizedModelId) throw new TypeError('modelId must be a non-empty string.');
   if (!Array.isArray(traces)) throw new TypeError('traces must be an array.');
-  if (!suite.version.trim() || suite.cases.length === 0) {
+  if (!suite || typeof suite.version !== 'string' || !suite.version.trim()
+    || !Array.isArray(suite.cases) || suite.cases.length === 0) {
     throw new TypeError('Benchmark suite must have a version and at least one case.');
   }
 
-  const knownCases = new Map(suite.cases.map((item) => [item.evaluation.id, item]));
-  const traceByCase = new Map<string, AgentBenchmarkTraceInput>();
+  const knownCases = new Map<string, (typeof suite.cases)[number]>();
+  for (const benchmarkCase of suite.cases) {
+    const caseId = benchmarkCase?.evaluation?.id;
+    if (typeof caseId !== 'string' || !caseId.trim()) {
+      throw new TypeError('Every benchmark case must have a non-empty evaluation id.');
+    }
+    if (knownCases.has(caseId)) {
+      throw new TypeError(`Duplicate benchmark case definition: ${caseId}.`);
+    }
+    knownCases.set(caseId, benchmarkCase);
+  }
 
+  const traceByCase = new Map<string, AgentBenchmarkTraceInput>();
   for (const trace of traces) {
     if (!trace || typeof trace.caseId !== 'string' || !knownCases.has(trace.caseId)) {
       throw new TypeError(`Unknown benchmark case: ${trace?.caseId ?? 'undefined'}.`);
