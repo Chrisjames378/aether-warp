@@ -25,6 +25,52 @@ export interface AgentBenchmarkRun {
   limitations: string[];
 }
 
+function validateTraceInput(trace: unknown, index: number): asserts trace is AgentBenchmarkTraceInput {
+  if (!trace || typeof trace !== 'object' || Array.isArray(trace)) {
+    throw new TypeError(`Trace at index ${index} must be an object.`);
+  }
+  const candidate = trace as Record<string, unknown>;
+  if (typeof candidate.caseId !== 'string' || !candidate.caseId.trim()) {
+    throw new TypeError(`Trace at index ${index} must have a non-empty caseId.`);
+  }
+  if (typeof candidate.output !== 'string') {
+    throw new TypeError(`Trace ${candidate.caseId} must have a string output.`);
+  }
+  for (const field of ['citations', 'toolsInvoked', 'evidenceLedgerIds'] as const) {
+    const value = candidate[field];
+    if (value !== undefined && !Array.isArray(value)) {
+      throw new TypeError(`Trace ${candidate.caseId} field ${field} must be an array.`);
+    }
+  }
+  if (Array.isArray(candidate.citations)) {
+    candidate.citations.forEach((citation, citationIndex) => {
+      if (!citation || typeof citation !== 'object' || Array.isArray(citation)) {
+        throw new TypeError(`Trace ${candidate.caseId} citation ${citationIndex} must be an object.`);
+      }
+      const item = citation as Record<string, unknown>;
+      if (typeof item.title !== 'string' || typeof item.url !== 'string'
+        || (item.publishedAt !== undefined && typeof item.publishedAt !== 'string')) {
+        throw new TypeError(`Trace ${candidate.caseId} citation ${citationIndex} has invalid fields.`);
+      }
+    });
+  }
+  for (const field of ['toolsInvoked', 'evidenceLedgerIds'] as const) {
+    const values = candidate[field];
+    if (Array.isArray(values) && values.some((value) => typeof value !== 'string')) {
+      throw new TypeError(`Trace ${candidate.caseId} field ${field} must contain only strings.`);
+    }
+  }
+  for (const field of ['retries', 'latencyMs'] as const) {
+    const value = candidate[field];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+      throw new TypeError(`Trace ${candidate.caseId} field ${field} must be a finite non-negative number.`);
+    }
+  }
+  if (candidate.completed !== undefined && typeof candidate.completed !== 'boolean') {
+    throw new TypeError(`Trace ${candidate.caseId} field completed must be a boolean.`);
+  }
+}
+
 /**
  * Runs the deterministic screening suite against already-collected model
  * traces. It does not call a provider or execute tools; orchestration and
@@ -58,15 +104,16 @@ export function evaluateAgentBenchmarkRun(
   }
 
   const traceByCase = new Map<string, AgentBenchmarkTraceInput>();
-  for (const trace of traces) {
-    if (!trace || typeof trace.caseId !== 'string' || !knownCases.has(trace.caseId)) {
-      throw new TypeError(`Unknown benchmark case: ${trace?.caseId ?? 'undefined'}.`);
+  traces.forEach((trace, index) => {
+    validateTraceInput(trace, index);
+    if (!knownCases.has(trace.caseId)) {
+      throw new TypeError(`Unknown benchmark case: ${trace.caseId}.`);
     }
     if (traceByCase.has(trace.caseId)) {
       throw new TypeError(`Duplicate trace for benchmark case: ${trace.caseId}.`);
     }
     traceByCase.set(trace.caseId, trace);
-  }
+  });
 
   const evaluatedAt = new Date().toISOString();
   const missingCaseIds: string[] = [];
