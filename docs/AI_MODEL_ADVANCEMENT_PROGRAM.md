@@ -306,3 +306,27 @@ This is a local aggregation utility only. It does not call providers, persist us
 - The warp research case requires unique dated public HTTPS citations and evidence-ledger entries, and rejects configured unsupported-proof claims.
 - The fleet case anchors only the canonical seed-vessel reference mass (42,800 kg); it explicitly preserves unknown component values as undefined.
 - These are initial regression fixtures, not a complete gold-standard benchmark or live model comparison. Provider execution and expert-labelled accuracy evaluation remain gated on verified model access and approved budgets.
+
+
+## 11. Benchmark execution and AI command UI — revision 0.5 (2026-12-25)
+
+### Deterministic benchmark runner
+- Added `server/agentBenchmarkRunner.ts` to evaluate supplied model traces against every case in the versioned, provider-neutral suite.
+- Each run records the suite version, model identifier, timestamp, sample count, pass count/rate, per-case results and missing case IDs.
+- Missing traces are explicit incomplete failures; unknown and duplicate case IDs are rejected.
+- The runner is offline: it does not call providers, execute tools, trigger paid inference or alter routing.
+- Every run retains a mandatory human-review flag. Deterministic gates are screening signals, not semantic correctness, scientific accuracy or safety certification.
+- Added regression coverage in `tests/agentBenchmarkRunner.test.ts`. Validation of this runner is pending on the current integration head; do not claim a green CI result until a current run confirms it.
+
+### AI Model Command UI
+- Added an AI Model Command overview to the Hybrid Models panel.
+- The overview separates provider-verified models from configured-but-unverified entries, shows catalogue size and specialist coverage, and presents selected current model capabilities/context information.
+- Added a direct provider verification action using the existing live-probe workflow.
+- The interface explicitly states that availability is not a quality score and does not invent accuracy or benchmark ratings.
+- Current provider/model availability remains account-specific and must be confirmed by a successful runtime probe.
+
+### Current branch snapshot
+- UI commit: `a348166b83328af08015838e832d2421cd4599a3`.
+- PR #3 remains open and draft. No merge or deployment was performed.
+- The latest status query showed Vercel checks pending and no GitHub Actions run associated with the UI commit at the time checked. Local typecheck, unit tests and production build have not yet been run for this UI change.
+- Next release gate: obtain a clean TypeScript/test/build run; inspect any mergeability issue; then connect human-review annotations and persisted, privacy-scoped benchmark history. Live comparative model testing remains gated on explicit provider credential and spend approval.
