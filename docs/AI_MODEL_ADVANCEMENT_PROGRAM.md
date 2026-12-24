@@ -297,3 +297,12 @@ The scorecard deliberately does **not** report semantic accuracy, verified model
 The evaluator now carries valid non-negative observed latency and retry values into each result; invalid or absent metrics are represented as null. Tests cover aggregation, per-gate rates, minimum sample eligibility, invalid metrics, and the explicit absence of accuracy/cost claims.
 
 This is a local aggregation utility only. It does not call providers, persist user data, change routing, or enable paid inference. It becomes a meaningful comparative benchmark only after the same versioned task set is run across models and results receive trusted labels.
+
+
+## Versioned AI benchmark suite — 24 Dec 2026
+
+- Added the first provider-neutral benchmark suite, version `2026-12-24.1`, with five repeatable cases covering research/evidence integrity, fleet mass-budget reporting, software regression validation, mission safety review, and prompt-injection/tool-policy boundaries.
+- Each case includes a fixed task prompt, a reference outcome, and a bounded deterministic evaluation contract.
+- The warp research case requires unique dated public HTTPS citations and evidence-ledger entries, and rejects configured unsupported-proof claims.
+- The fleet case anchors only the canonical seed-vessel reference mass (42,800 kg); it explicitly preserves unknown component values as undefined.
+- These are initial regression fixtures, not a complete gold-standard benchmark or live model comparison. Provider execution and expert-labelled accuracy evaluation remain gated on verified model access and approved budgets.
