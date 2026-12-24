@@ -48,6 +48,27 @@ test('benchmark runner rejects unknown and duplicate case traces', () => {
   ]), /Duplicate trace/);
 });
 
+test('benchmark runner rejects duplicate suite case definitions', () => {
+  const first = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const malformedSuite = {
+    ...AGENT_BENCHMARK_SUITE,
+    cases: [first, { ...first, prompt: 'duplicate identifier with altered prompt' }],
+  };
+  assert.throws(
+    () => evaluateAgentBenchmarkRun('model-a', [], malformedSuite),
+    /Duplicate benchmark case definition/,
+  );
+});
+
+test('benchmark runner rejects empty or missing suite case identifiers', () => {
+  const first = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const emptyIdSuite = {
+    ...AGENT_BENCHMARK_SUITE,
+    cases: [{ ...first, evaluation: { ...first.evaluation, id: '  ' } }],
+  };
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], emptyIdSuite), /non-empty evaluation id/);
+});
+
 test('benchmark runner requires a model identifier', () => {
   assert.throws(() => evaluateAgentBenchmarkRun('  ', []), /modelId/);
 });
