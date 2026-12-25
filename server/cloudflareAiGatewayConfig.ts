@@ -6,6 +6,7 @@ export interface AiGatewayEnvironment {
   gatewayId?: string;
   token?: string;
   baseUrl?: string;
+  billingModeConfirmed?: string;
 }
 
 export interface AiGatewayRuntimeConfig {
@@ -63,6 +64,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
   const gatewayId = env.gatewayId?.trim() || null;
   const url = readBaseUrl(env.baseUrl);
   const baseHost = url?.hostname ?? null;
+  const billingModeConfirmed = env.billingModeConfirmed?.trim().toLowerCase() ?? '';
 
   if (!enabled) {
     return {
@@ -78,7 +80,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
     };
   }
 
-  const missing = !env.accountId?.trim() || !gatewayId || !env.token?.trim() || !env.baseUrl?.trim();
+  const missing = !env.accountId?.trim() || !gatewayId || !env.token?.trim() || !env.baseUrl?.trim() || !billingModeConfirmed;
   if (missing) {
     return {
       config: null,
@@ -86,7 +88,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
         state: 'missing-config',
         enabled: true,
         configured: false,
-        detail: 'One or more required server-only gateway settings are missing.',
+        detail: 'One or more required server-only gateway settings are missing, including explicit BYOK-only billing confirmation.',
         gatewayId,
         baseHost,
       },
@@ -106,6 +108,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
     !GATEWAY_ID_PATTERN.test(gatewayId) ||
     token !== env.token ||
     token.length < MIN_TOKEN_LENGTH ||
+    billingModeConfirmed !== 'byok-only' ||
     !url ||
     normalizedBaseUrl !== expectedBaseUrl
   ) {
@@ -115,7 +118,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
         state: 'invalid-config',
         enabled: true,
         configured: false,
-        detail: 'Gateway settings failed validation; routing remains unavailable.',
+        detail: 'Gateway settings failed validation or BYOK-only billing mode was not explicitly confirmed; routing remains unavailable.',
         gatewayId: GATEWAY_ID_PATTERN.test(gatewayId) ? gatewayId : null,
         baseHost,
       },
@@ -144,5 +147,6 @@ export function readAiGatewayEnvironment(
     gatewayId: env.CF_AIG_GATEWAY_ID,
     token: env.CF_AIG_TOKEN,
     baseUrl: env.CF_AIG_BASE_URL,
+    billingModeConfirmed: env.CF_AIG_BILLING_MODE_CONFIRMED,
   };
 }
