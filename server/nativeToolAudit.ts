@@ -16,15 +16,19 @@ export function isNativeToolAuditAuthorized(
   if (
     typeof expectedToken !== 'string' ||
     expectedToken.length < MIN_AUDIT_TOKEN_LENGTH ||
+    /\s/.test(expectedToken) ||
     typeof authorization !== 'string' ||
-    !authorization.startsWith('Bearer ')
+    authorization.trim() !== authorization
   ) {
     return false;
   }
 
-  const suppliedToken = authorization.slice('Bearer '.length);
-  if (!suppliedToken || /\\s/.test(suppliedToken)) return false;
+  // HTTP authentication schemes are case-insensitive. Require exactly one
+  // non-whitespace credential and reject extra fields or control characters.
+  const match = /^Bearer ([^\s]+)$/i.exec(authorization);
+  if (!match) return false;
 
+  const suppliedToken = match[1];
   const expectedDigest = createHash('sha256').update(expectedToken).digest();
   const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
   return timingSafeEqual(suppliedDigest, expectedDigest);
