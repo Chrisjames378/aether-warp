@@ -35,9 +35,14 @@ const MAX_STRING_RULES_PER_FIELD = 100;
 const MAX_RULE_TEXT_LENGTH = 1_000;
 const MAX_NUMERIC_ASSERTIONS = 25;
 const MAX_NUMERIC_PATTERN_LENGTH = 256;
+const MAX_CASE_ID_LENGTH = 256;
+const MAX_MODEL_ID_LENGTH = 256;
+const MAX_CITATION_TEXT_LENGTH = 4_096;
 
 function isBoundedNumericPattern(pattern: string): boolean {
-  if (pattern.length === 0 || pattern.length > MAX_NUMERIC_PATTERN_LENGTH) return false;
+  if (pattern.length === 0 || pattern.length > MAX_NUMERIC_PATTERN_LENGTH
+    || (pattern.match(/\(/g)?.length ?? 0) !== 1
+    || (pattern.match(/\)/g)?.length ?? 0) !== 1) return false;
   // Keep extraction expressions predictable; reject common ReDoS constructs.
   if (
     /\\[1-9]/.test(pattern) ||
@@ -54,14 +59,14 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
     throw new TypeError('Benchmark suite must be an object.');
   }
   const candidate = suite as unknown as Record<string, unknown>;
-  if (typeof candidate.version !== 'string' || !candidate.version.trim()) {
+  if (typeof candidate.version !== 'string' || !candidate.version.trim() || candidate.version.length > 128) {
     throw new TypeError('Benchmark suite must have a non-empty version.');
   }
   if (typeof candidate.description !== 'string' || !candidate.description.trim() || candidate.description.length > 2_000) {
     throw new TypeError('Benchmark suite must have a non-empty description.');
   }
   if (!Array.isArray(candidate.cases) || candidate.cases.length === 0 || candidate.cases.length > MAX_SUITE_CASES) {
-    throw new TypeError('Benchmark suite must have at least one case.');
+    throw new TypeError('Benchmark suite must have between 1 and 100 cases.');
   }
 
   const categories = new Set(['research', 'engineering', 'safety', 'coding', 'operations']);
@@ -84,7 +89,7 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
       throw new TypeError(`Benchmark case at index ${index} must have an evaluation object.`);
     }
     const evaluation = item.evaluation as Record<string, unknown>;
-    if (typeof evaluation.id !== 'string' || !evaluation.id.trim()) {
+    if (typeof evaluation.id !== 'string' || !evaluation.id.trim() || evaluation.id.length > MAX_CASE_ID_LENGTH) {
       throw new TypeError(`Benchmark case at index ${index} must have a non-empty evaluation id.`);
     }
     if (typeof evaluation.category !== 'string' || !categories.has(evaluation.category)) {
@@ -119,7 +124,7 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
           throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} must be an object.`);
         }
         const numeric = assertion as Record<string, unknown>;
-        if (typeof numeric.label !== 'string' || !numeric.label.trim()
+        if (typeof numeric.label !== 'string' || !numeric.label.trim() || numeric.label.length > MAX_RULE_TEXT_LENGTH
           || typeof numeric.pattern !== 'string' || !isBoundedNumericPattern(numeric.pattern)
           || typeof numeric.expected !== 'number' || !Number.isFinite(numeric.expected)
           || typeof numeric.absoluteTolerance !== 'number' || !Number.isFinite(numeric.absoluteTolerance)
@@ -136,7 +141,7 @@ function validateTraceInput(trace: unknown, index: number): asserts trace is Age
     throw new TypeError(`Trace at index ${index} must be an object.`);
   }
   const candidate = trace as Record<string, unknown>;
-  if (typeof candidate.caseId !== 'string' || !candidate.caseId.trim()) {
+  if (typeof candidate.caseId !== 'string' || !candidate.caseId.trim() || candidate.caseId.length > MAX_CASE_ID_LENGTH) {
     throw new TypeError(`Trace at index ${index} must have a non-empty caseId.`);
   }
   if (typeof candidate.output !== 'string' || candidate.output.length > MAX_TRACE_OUTPUT_LENGTH) {
@@ -157,8 +162,9 @@ function validateTraceInput(trace: unknown, index: number): asserts trace is Age
         throw new TypeError(`Trace ${candidate.caseId} citation ${citationIndex} must be an object.`);
       }
       const item = citation as Record<string, unknown>;
-      if (typeof item.title !== 'string' || typeof item.url !== 'string'
-        || (item.publishedAt !== undefined && typeof item.publishedAt !== 'string')) {
+      if (typeof item.title !== 'string' || item.title.length > MAX_CITATION_TEXT_LENGTH
+        || typeof item.url !== 'string' || item.url.length > MAX_CITATION_TEXT_LENGTH
+        || (item.publishedAt !== undefined && (typeof item.publishedAt !== 'string' || item.publishedAt.length > 64))) {
         throw new TypeError(`Trace ${candidate.caseId} citation ${citationIndex} has invalid fields.`);
       }
     });
@@ -191,7 +197,7 @@ export function evaluateAgentBenchmarkRun(
   traces: AgentBenchmarkTraceInput[],
   suite: AgentBenchmarkSuite = AGENT_BENCHMARK_SUITE,
 ): AgentBenchmarkRun {
-  if (typeof modelId !== 'string' || !modelId.trim()) {
+  if (typeof modelId !== 'string' || !modelId.trim() || modelId.length > MAX_MODEL_ID_LENGTH) {
     throw new TypeError('modelId must be a non-empty string.');
   }
   const normalizedModelId = modelId.trim();
