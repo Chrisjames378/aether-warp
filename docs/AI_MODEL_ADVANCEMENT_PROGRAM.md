@@ -402,6 +402,8 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 
 ## Benchmark review export integrity — 25 Dec 2026
 
+- CI follow-up: the first workflow run reached TypeScript success but failed one tampering-test assertion because the test changed the model ID and therefore triggered run-identity validation before digest validation. The test now changes the review rationale to exercise the digest mismatch directly. Correction commit: [c7985b2](https://github.com/Chrisjames378/aether-warp/commit/c7985b2b6ea67201a6df57b75a88f273f0d67586). Re-run validation is pending; do not count the first run as a pass.
+
 - Advanced new human-review exports to schema version 2 with a SHA-256 digest over the canonical serialized review object.
 - Import verifies the digest before accepting the review, using a constant-time digest comparison, then revalidates the exact benchmark run binding and evidence references.
 - Schema version 1 remains importable for backwards compatibility; legacy v1 exports have no integrity digest and therefore do not receive the v2 tamper-detection check.
