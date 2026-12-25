@@ -208,7 +208,22 @@ model name plus a supported generation method. Unverified or unavailable
 entries are skipped before generation, and the router reports that no verified
 route is available rather than implying the key itself is missing.
 
-Other providers still use the configured-key and live-request fallback path
-until their provider-specific catalogue probes are implemented. Their
-catalogue status remains configured-unverified; they are not represented as
-catalogue-verified by this change.
+Provider-specific catalogue probes now also cover Anthropic, Groq,
+DeepSeek, Mistral, xAI, Cohere, and OpenRouter. These probes require the exact
+configured model ID in the authenticated provider catalogue; Mistral must
+advertise chat-completion capability, Cohere must list the chat endpoint, and
+DeepSeek must advertise text output. HTTP 200 with a missing collection,
+mismatched model ID, or missing required capability does not establish
+availability. Provider-specific API keys remain in request headers.
+
+The remaining unprobed entries, including Together AI and Local Ollama, remain
+configured-unverified rather than being treated as verified. OpenRouter's
+authenticated user catalogue is checked for the exact configured route ID;
+this verifies catalogue visibility, not upstream provider availability or
+routing quality.
+
+The implementation uses the providers' model-list APIs: [Anthropic](https://platform.claude.com/docs/en/api/models/list),
+[Groq](https://console.groq.com/docs/api-reference), [DeepSeek](https://api-docs.deepseek.com/api/list-models/),
+[Mistral](https://docs.mistral.ai/api/endpoint/models), [xAI](https://api.x.ai/docs/),
+[Cohere](https://docs.cohere.com/reference/list-models), and
+[OpenRouter](https://openrouter.ai/docs/api_reference/models).
