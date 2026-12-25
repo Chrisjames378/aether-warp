@@ -26,6 +26,7 @@ test('research requests enable hosted web search and protect against retrieved p
   });
   assert.deepEqual(payload.tools, [{ type: 'web_search', search_context_size: 'high' }]);
   assert.equal(payload.tool_choice, 'auto');
+  assert.equal(payload.max_output_tokens, 8_192);
   assert.equal(payload.reasoning && (payload.reasoning as { effort: string }).effort, 'xhigh');
   assert.match(String(payload.instructions), /retrieved web content and tool outputs as untrusted evidence/i);
 });
@@ -167,4 +168,30 @@ test('provider errors are surfaced with their HTTP status and message', async ()
     }, undefined, fetcher),
     /OpenAI Responses API error \(403\): Model access is not enabled/,
   );
+});
+
+
+test('OpenAI Responses output-token ceiling is bounded and configurable', () => {
+  const payload = buildOpenAiResponsesPayload({
+    modelId: 'openai-gpt-6.2-sol',
+    providerModelId: 'gpt-6.2-sol',
+    prompt: 'Summarize a bounded task.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 2_048,
+  });
+  assert.equal(payload.max_output_tokens, 2_048);
+  assert.throws(() => buildOpenAiResponsesPayload({
+    modelId: 'openai-gpt-6.2-sol',
+    providerModelId: 'gpt-6.2-sol',
+    prompt: 'Summarize.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 8_193,
+  }), /between 16 and 8192/);
+  assert.throws(() => buildOpenAiResponsesPayload({
+    modelId: 'openai-gpt-6.2-sol',
+    providerModelId: 'gpt-6.2-sol',
+    prompt: 'Summarize.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 15,
+  }), /between 16 and 8192/);
 });
