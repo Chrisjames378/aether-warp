@@ -7,7 +7,7 @@ const valid = {
   accountId: 'be2e4e2839fd6468826697924d025767',
   gatewayId: 'aether-warp-core',
   token: 'x'.repeat(48),
-  baseUrl: 'https://gateway.example.net/v1/account/gateway',
+  baseUrl: 'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai',
 };
 
 test('gateway remains disabled unless the explicit enable flag is true', () => {
@@ -45,10 +45,10 @@ test('invalid account identifiers, gateway IDs and short tokens are rejected', (
 
 test('non-HTTPS, credential-bearing and query-bearing base URLs are rejected', () => {
   for (const baseUrl of [
-    'http://gateway.example.net/v1',
-    'https://user:password@gateway.example.net/v1',
-    'https://gateway.example.net/v1?token=leak',
-    'https://gateway.example.net/v1#fragment',
+    'http://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai',
+    'https://user:password@gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai',
+    'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai?token=leak',
+    'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai#fragment',
     'not a URL',
   ]) {
     assert.equal(resolveAiGatewayConfig({ ...valid, baseUrl }).status.state, 'invalid-config');
@@ -63,4 +63,21 @@ test('whitespace around secrets and identifiers is rejected instead of normalize
 test('trailing slash is normalized without changing the configured origin or path', () => {
   const result = resolveAiGatewayConfig({ ...valid, baseUrl: `${valid.baseUrl}/` });
   assert.equal(result.config?.baseUrl, valid.baseUrl);
+});
+
+test('gateway URL must match the exact configured Cloudflare account and gateway', () => {
+  assert.equal(
+    resolveAiGatewayConfig({
+      ...valid,
+      baseUrl: 'https://gateway.ai.cloudflare.com/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/another-gateway/openai',
+    }).status.state,
+    'invalid-config',
+  );
+  assert.equal(
+    resolveAiGatewayConfig({
+      ...valid,
+      baseUrl: 'https://attacker.example/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai',
+    }).status.state,
+    'invalid-config',
+  );
 });
