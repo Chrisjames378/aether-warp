@@ -741,6 +741,132 @@ const GEMINI_CURRENT_MODEL_IDS = new Set<HybridModelId>([
 
 const openAiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
 const geminiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const catalogueModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+
+type CatalogueProvider = 'Anthropic' | 'Groq' | 'DeepSeek' | 'Mistral' | 'xAI' | 'Cohere' | 'OpenRouter';
+
+const CATALOGUE_PROBES: Record<CatalogueProvider, {
+  url: string;
+  collection: 'data' | 'models';
+  idField: 'id' | 'name';
+  capabilityField?: 'endpoints' | 'capabilities' | 'output_modalities';
+  requiredCapability?: string;
+  anthropicVersion?: string;
+}> = {
+  Anthropic: {
+    url: 'https://api.anthropic.com/v1/models?limit=100',
+    collection: 'data',
+    idField: 'id',
+    anthropicVersion: '2023-06-01',
+  },
+  Groq: { url: 'https://api.groq.com/openai/v1/models', collection: 'data', idField: 'id' },
+  DeepSeek: {
+    url: 'https://api.deepseek.com/models',
+    collection: 'data',
+    idField: 'id',
+    capabilityField: 'output_modalities',
+    requiredCapability: 'text',
+  },
+  Mistral: {
+    url: 'https://api.mistral.ai/v1/models',
+    collection: 'data',
+    idField: 'id',
+    capabilityField: 'capabilities',
+    requiredCapability: 'completion_chat',
+  },
+  xAI: { url: 'https://api.x.ai/v1/models', collection: 'data', idField: 'id' },
+  Cohere: {
+    url: 'https://api.cohere.com/v1/models',
+    collection: 'models',
+    idField: 'name',
+    capabilityField: 'endpoints',
+    requiredCapability: 'chat',
+  },
+  OpenRouter: {
+    url: 'https://openrouter.ai/api/v1/models/user',
+    collection: 'data',
+    idField: 'id',
+  },
+};
+
+const CATALOGUE_PROVIDER_MODELS = new Set<HybridModelId>([
+  'openrouter-auto',
+  'groq-llama-3.3-70b',
+  'groq-deepseek-r1',
+  'anthropic-claude-haiku',
+  'anthropic-claude-sonnet',
+  'deepseek-chat',
+  'deepseek-reasoner',
+  'mistral-large',
+  'xai-grok-3-mini',
+  'cohere-command-r-plus',
+]);
+
+function readNestedStringArray(value: unknown, field: string): string[] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const candidate = (value as Record<string, unknown>)[field];
+  if (!Array.isArray(candidate) || !candidate.every((entry) => typeof entry === 'string')) return null;
+  return candidate as string[];
+}
+
+/** Verify exact provider catalogue identity; never infer availability from HTTP 200 alone. */
+export async function verifyProviderModelAccess(
+  provider: CatalogueProvider,
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = provider + ':' + modelId + ':' + credentialFingerprint;
+  const cached = catalogueModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  const probe = CATALOGUE_PROBES[provider];
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(probe.url, {
+      headers: {
+        Authorization: 'Bearer ' + apiKey,
+        ...(provider === 'Anthropic'
+          ? { 'anthropic-version': probe.anthropicVersion ?? '2023-06-01' }
+          : {}),
+        ...(provider === 'Anthropic' ? { 'x-api-key': apiKey } : {}),
+      },
+      signal: AbortSignal.timeout(3_000),
+    });
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const root = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : null;
+      const records = root?.[probe.collection];
+      if (!Array.isArray(records)) {
+        state = 'configured-unverified';
+      } else {
+        const exact = records.find((entry) =>
+          Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)
+            && (entry as Record<string, unknown>)[probe.idField] === modelId),
+        );
+        if (!exact || typeof exact !== 'object' || Array.isArray(exact)) {
+          state = 'model-unavailable';
+        } else if (probe.capabilityField) {
+          const fieldValue = (exact as Record<string, unknown>)[probe.capabilityField];
+          const supportsCapability = Array.isArray(fieldValue)
+            ? fieldValue.includes(probe.requiredCapability)
+            : Boolean(fieldValue && typeof fieldValue === 'object'
+              && !Array.isArray(fieldValue)
+              && (fieldValue as Record<string, unknown>)[probe.requiredCapability ?? ''] === true);
+          if (!supportsCapability) state = 'model-unavailable';
+        }
+      }
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  catalogueModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
 
 export function classifyProviderModelProbeStatus(status: number): HybridModelDescriptor['availabilityState'] {
   if (status >= 200 && status < 300) return 'model-verified';
@@ -846,6 +972,17 @@ export async function isModelRouteEligible(modelId: HybridModelId): Promise<bool
     )) === 'model-verified';
   }
 
+  if (CATALOGUE_PROVIDER_MODELS.has(modelId)) {
+    const provider = MODEL_PROVIDER_CONFIG[modelId].provider as CatalogueProvider;
+    const apiKey = readValidEnvSecret(MODEL_PROVIDER_CONFIG[modelId].envKey);
+    if (!apiKey) return false;
+    return (await verifyProviderModelAccess(
+      provider,
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
   return true;
 }
 
@@ -899,8 +1036,24 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
       };
     }
 
-    // Other providers remain configured-but-unverified until their own
-    // provider-specific catalogue checks are implemented.
+    if (CATALOGUE_PROVIDER_MODELS.has(item.id)) {
+      const cfg = MODEL_PROVIDER_CONFIG[item.id];
+      const apiKey = readValidEnvSecret(cfg.envKey);
+      const availabilityState = apiKey
+        ? await verifyProviderModelAccess(
+            cfg.provider as CatalogueProvider,
+            cfg.targetModel ?? '',
+            apiKey,
+          )
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    // Providers without an implemented catalogue probe remain configured-unverified.
     return { ...decorated, available: false, availabilityState: 'configured-unverified' as const };
   }));
 }
