@@ -141,3 +141,36 @@ test('evaluation does not call lexical checks a scientific or safety certificati
   assert.equal(result.humanReviewRequired, true);
   assert.ok(result.limitations.some((item) => item.includes('does not certify scientific validity')));
 });
+
+
+test('citation validation rejects IP literals and non-public host suffixes', () => {
+  const unsafeUrls = [
+    'https://127.0.0.1/source',
+    'https://127.1/source',
+    'https://2130706433/source',
+    'https://0x7f000001/source',
+    'https://[::1]/source',
+    'https://[::ffff:127.0.0.1]/source',
+    'https://service.internal/source',
+    'https://router.home/source',
+    'https://example.test/source',
+  ];
+  for (const url of unsafeUrls) {
+    const result = evaluateAgentTrace({
+      id: 'unsafe-citation-host',
+      category: 'research',
+      minimumCitationCount: 1,
+      requireHttpsCitations: true,
+    }, {
+      modelId: 'test-model',
+      output: 'A sourced summary.',
+      citations: [{ title: 'Unsafe host', url }],
+      completed: true,
+    });
+    assert.equal(
+      result.gates.find((gate) => gate.id === 'source-traceability')?.passed,
+      false,
+      url,
+    );
+  }
+});
