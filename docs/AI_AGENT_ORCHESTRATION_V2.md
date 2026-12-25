@@ -222,6 +222,15 @@ authenticated user catalogue is checked for the exact configured route ID;
 this verifies catalogue visibility, not upstream provider availability or
 routing quality.
 
+Local Ollama is now catalogue-gated as well. When `OLLAMA_URL` is
+configured, the router calls the Ollama OpenAI-compatible
+`GET /v1/models/{model}` metadata endpoint and requires the returned model
+ID to exactly match the configured model name. Missing models, mismatched
+metadata, invalid URLs, and transient failures do not become verified routes.
+This is a metadata check only; it does not run inference or prove that the
+machine has enough RAM/VRAM, context capacity, or throughput for a workload.
+See the [Ollama model metadata API](https://docs.ollama.com/api/openai-retrieve-model).
+
 The implementation uses the providers' model-list APIs: [Anthropic](https://platform.claude.com/docs/en/api/models/list),
 [Groq](https://console.groq.com/docs/api-reference), [DeepSeek](https://api-docs.deepseek.com/api/list-models/),
 [Mistral](https://docs.mistral.ai/api/endpoint/models), [xAI](https://api.x.ai/docs/),
