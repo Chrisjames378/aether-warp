@@ -25,9 +25,16 @@ The existing per-response output-token ceiling remains a separate control. Aggre
 ## Current integration status
 
 - Direct specialist dispatch: integrated with one workflow-scoped reservation and provider-reported settlement.
-- Primary/verifier/critic concurrency within a shared workflow: not yet integrated.
-- Council stages, autonomous cycles, streaming, retries, fallback calls, and native-tool rounds: not yet integrated as one aggregate workflow.
+- Council stages: integrated with one shared in-memory ledger across the sequential specialist stages. Each stage reserves token/tool/cost capacity before inference, settles with reported usage, and stops later stages when a reservation is exceeded or aggregate capacity is exhausted.
+- Primary/verifier/critic concurrency within a shared workflow: not yet integrated as a parallel shared-budget workflow.
+- Autonomous cycles, streaming, retries, fallback calls, and per-native-tool-round accounting: not yet integrated as one aggregate workflow.
 - Budget snapshots are returned with direct-dispatch responses; they are ephemeral and do not persist after the request.
+
+
+
+### Council workflow details
+
+The council route creates one ledger for the entire request, with a 100,000-token ceiling, the sum of configured role tool-call ceilings, and the remaining daily USD allowance. Before each sequential specialist call it reserves up to 25,000 tokens, that role's native-tool ceiling, and an equal share of the remaining cost allowance. Provider-reported usage is settled after each call. A reservation overrun halts subsequent council stages even when the aggregate limit has not yet been crossed; exhausted capacity also prevents the next stage from starting. The returned `workflowBudget` is an ephemeral snapshot, not durable accounting. The safety verdict remains independently fail-closed and is not replaced by budget status.
 
 ## Integration acceptance criteria
 
