@@ -75,7 +75,7 @@ import {
 import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
-import { recordNativeToolAudit } from './server/nativeToolAudit';
+import { getNativeToolAuditSnapshot, recordNativeToolAudit } from './server/nativeToolAudit';
 import { resolveConnectorHealth } from './server/integrationHealth';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
@@ -1367,6 +1367,18 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Live system probe failed.',
       });
     }
+  });
+
+  // Bounded, metadata-only native tool audit; never exposes prompts, arguments or results.
+  app.get('/api/agents/tools/audit', (req, res) => {
+    const requestedLimit = Number(req.query.limit ?? 100);
+    const limit = Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 100;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      status: 'ok',
+      generatedAt: new Date().toISOString(),
+      ...getNativeToolAuditSnapshot(limit),
+    });
   });
 
   // Status
