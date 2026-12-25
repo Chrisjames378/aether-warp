@@ -1722,13 +1722,13 @@ export async function callHybridModelWithFallback(
     .filter((id) => !options.nativeTools || supportsNativeTools(id));
   if (options.nativeTools && configuredCandidates.length === 0) {
     throw new HybridRouterError(
-      'No configured OpenAI GPT-6 or current Gemini model is available for native agent tools. Configure a compatible provider key; no silent downgrade was made.',
+      'No verified OpenAI GPT-6 or current Gemini model is available for native agent tools. Check the provider key, exact model ID, and generation access; no silent downgrade was made.',
       400,
     );
   }
   if (configuredCandidates.length === 0) {
     throw new HybridRouterError(
-      'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY (or an optional failover key) in Settings -> Secrets.',
+      'No configured and verified provider model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
       400,
     );
   }
