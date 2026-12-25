@@ -42,6 +42,8 @@ export default defineConfig(() => {
               {
                 name: 'chart-vendor',
                 test: /node_modules[\\/](recharts|d3-[^\\/]+)[\\/]/,
+                minSize: 80 * 1024,
+                maxSize: 400 * 1024,
               },
               {
                 name: 'motion-vendor',
@@ -50,6 +52,8 @@ export default defineConfig(() => {
               {
                 name: 'three-core',
                 test: /node_modules[\\/]three[\\/]/,
+                minSize: 80 * 1024,
+                maxSize: 400 * 1024,
               },
               {
                 name: 'react-three-runtime',
