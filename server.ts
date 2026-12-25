@@ -75,7 +75,7 @@ import {
 import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
-import { getNativeToolAuditSnapshot, recordNativeToolAudit } from './server/nativeToolAudit';
+import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { resolveConnectorHealth } from './server/integrationHealth';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
@@ -1369,11 +1369,22 @@ async function startServer() {
     }
   });
 
-  // Bounded, metadata-only native tool audit; never exposes prompts, arguments or results.
+  // Bounded, metadata-only native tool audit. Disabled unless a strong dedicated token is configured.
   app.get('/api/agents/tools/audit', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const auditToken = process.env.NATIVE_TOOL_AUDIT_TOKEN;
+    if (!auditToken || auditToken.length < 32) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    if (!isNativeToolAuditAuthorized(req.get('authorization'), auditToken)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+
     const requestedLimit = Number(req.query.limit ?? 100);
     const limit = Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 100;
-    res.setHeader('Cache-Control', 'no-store');
     res.json({
       status: 'ok',
       generatedAt: new Date().toISOString(),
