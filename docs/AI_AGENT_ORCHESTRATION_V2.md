@@ -1,0 +1,90 @@
+# Aether Warp AI Agent Orchestration — V2
+
+**Status:** Architecture and acceptance contract. This document does not claim that the future workflow is already implemented or that any provider is live.
+
+## Objectives
+
+Build a provider-neutral, evidence-first agent system that can coordinate the 13 specialist roles without allowing model output to become an engineering approval, physical measurement, or mission command.
+
+## Existing foundation
+
+The integration branch already contains:
+- 13 specialist role prompts and role-to-model routing.
+- OpenAI Responses and Gemini Interactions adapters.
+- Role-scoped, read-only native tools with authorization rechecked at execution.
+- Bounded tool rounds, calls, output size, and timeouts.
+- Deterministic physics and planning utilities.
+- Evidence classes: MEASURED, DERIVED, SIMULATED, and HYPOTHESIS.
+- Trace evaluation and human-review contracts.
+- A metadata-only native-tool audit buffer (process-local, capped at 500 events).
+
+Provider catalogue entries are not proof of live availability. A model is usable only after its exact provider ID, credentials, quota, and health probe are verified.
+
+## Target orchestration graph
+
+1. **Director / Mission Planner** — translate a request into bounded subtasks, required evidence, cost ceiling, and acceptance criteria.
+2. **Specialist execution** — delegate only the relevant domain work to Propulsion Physicist, Naval CAD, Exo-Suit BioMed, Astrophysics Nav, Colony Robotics, Quantum Metrologist, Materials Scientist, Flight Ops Surgeon, or Interstellar Diplomat.
+3. **Evidence normalisation** — attach source references, retrieval time, claim scope, units, uncertainty, and one of the four evidence classes to each material claim.
+4. **Deterministic verification** — run numeric calculations, unit checks, mass/power/time budgets, schema validation, and reproducible tests in code rather than asking an LLM to certify arithmetic.
+5. **Independent challenge** — Red-Team Critic receives the task, claims, evidence and calculation outputs, but not the original agent's conclusion as an instruction. It must identify counter-evidence, unsupported leaps, missing assumptions, and falsification tests.
+6. **Safety review** — Fleet Safety Officer checks hazards, mitigations, uncertainty, evidence sufficiency, and prohibited actions. It can flag or recommend; it cannot execute an irreversible action or self-approve a release.
+7. **Human decision** — a named human reviewer accepts, rejects, or requests revision for consequential engineering, safety, spending, provider, database, merge, deployment, or external-submission actions.
+
+## Required result envelope
+
+Every future orchestrated run should emit:
+- runId, request hash, start/end timestamps, and workflow version.
+- Task graph, role, selected model ID, provider verification state, and retry count.
+- Claims with evidence class, source references, retrieval timestamp, uncertainty, and affected subsystem.
+- Deterministic calculation/test identifiers and pass/fail results.
+- Independent challenge findings and unresolved objections.
+- Safety findings, hazard references, and human decision state.
+- Token/cost accounting, timeout/limit outcomes, and redacted audit metadata.
+
+Never put provider tokens, credentials, private prompts, or raw sensitive tool arguments in the user-visible audit view.
+
+## Execution and safety limits
+
+- Keep provider credentials server-side only; never send secrets to browser code or logs.
+- Keep the Cloudflare AI Gateway feature flag off until its adapter, scoped token, provider route, and tests are verified.
+- Apply per-run token, time, tool-call, retry, and dollar budgets before dispatch; stop safely when a budget is exhausted.
+- Permit read-only research and deterministic analysis by default. Mutations require explicit capability grants and human confirmation.
+- Do not let agent-generated text change mission state, approve safety, reset circuit breakers, alter budgets, purchase credits, merge, deploy, or submit external material.
+- Treat warp/FTL performance and propulsion values as hypotheses or simulation inputs unless independently supported by measured evidence.
+
+## Delivery sequence
+
+### Phase A — contract and observability
+- Version the run envelope and validate every field.
+- Add correlation IDs across coordinator, specialist calls, tool calls, and audit events.
+- Redact provider errors and secrets before persistence or display.
+- Add tests for malformed traces, duplicate tasks, missing evidence, budget exhaustion, timeout, and role-policy bypass attempts.
+
+### Phase B — independent challenge
+- Add a distinct challenge stage with separate model selection and isolated context.
+- Require each challenge finding to point to a claim or calculation identifier.
+- Require explicit disposition for each high-severity objection.
+- Prevent the challenged agent from silently editing or dismissing its own review.
+
+### Phase C — review history and access control
+- Persist review records only after an approved storage choice and isolated development environment.
+- Authenticate reviewer identity; bind decisions to immutable run/version hashes.
+- Keep append-only review history and record superseding decisions rather than overwriting them.
+
+### Phase D — verified model routing
+- Probe exact provider model IDs and capabilities.
+- Route by task risk, context size, latency, and approved budget.
+- Compare models on fixed, versioned evaluation suites; keep human review mandatory.
+- Add streaming tool execution only after equivalent authorization, bounds, and audit coverage exist.
+
+## Acceptance criteria
+
+A release candidate is not complete until:
+- All 13 role contracts have regression coverage.
+- Every tool call is authorised against the active role and bounded by policy.
+- A failed or absent challenge cannot be represented as a passed review.
+- Every high-impact claim is traceable to evidence or explicitly marked NOT VERIFIED.
+- Deterministic tests and calculations are reproducible.
+- Costs, timeouts, retries, and secret redaction are tested.
+- Human approval is required for every consequential action.
+- CI passes on the exact commit; preview behavior is verified separately from production.
