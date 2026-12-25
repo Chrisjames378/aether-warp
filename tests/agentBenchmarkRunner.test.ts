@@ -125,3 +125,30 @@ test('benchmark runner rejects malformed runtime trace payloads before scoring',
 test('benchmark runner requires a model identifier', () => {
   assert.throws(() => evaluateAgentBenchmarkRun('  ', []), /modelId/);
 });
+test('benchmark runner bounds suite size, trace payloads and regex complexity', () => {
+  const first = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const tooManyCases = {
+    ...AGENT_BENCHMARK_SUITE,
+    cases: Array.from({ length: 101 }, (_, index) => ({
+      ...first,
+      evaluation: { ...first.evaluation, id: 'case-' + index },
+    })),
+  };
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], tooManyCases), /100/);
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [{
+    caseId: first.evaluation.id, output: 'x'.repeat(100_001),
+  }]), /output/);
+  const unsafePatterns = ['(a+)+$', '(a|aa)+$', '.*secret', '(?=secret)([0-9]+)', '(value)\\1', 'x'.repeat(257)];
+  for (const pattern of unsafePatterns) {
+    const suite = {
+      ...AGENT_BENCHMARK_SUITE,
+      cases: [{
+        ...first,
+        evaluation: { ...first.evaluation, numericAssertions: [{
+          label: 'bounded extraction', pattern, expected: 1, absoluteTolerance: 0,
+        }] },
+      }],
+    };
+    assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], suite), /invalid fields/, pattern);
+  }
+});
