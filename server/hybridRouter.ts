@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import {
   AGENT_ROLES,
@@ -747,18 +748,30 @@ export function classifyProviderModelProbeStatus(status: number): HybridModelDes
   return 'configured-unverified';
 }
 
-async function verifyOpenAiModelAccess(modelId: string, apiKey: string): Promise<HybridModelDescriptor['availabilityState']> {
-  const cacheKey = modelId + ':' + apiKey.slice(-6);
+export async function verifyOpenAiModelAccess(
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = modelId + ':' + credentialFingerprint;
   const cached = openAiModelProbeCache.get(cacheKey);
   if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
 
   let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
   try {
-    const response = await fetch('https://api.openai.com/v1/models/' + encodeURIComponent(modelId), {
+    const response = await fetcher('https://api.openai.com/v1/models/' + encodeURIComponent(modelId), {
       headers: { Authorization: 'Bearer ' + apiKey },
       signal: AbortSignal.timeout(2_500),
     });
     state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const returnedId = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).id
+        : undefined;
+      if (returnedId !== modelId) state = 'model-unavailable';
+    }
   } catch {
     state = 'configured-unverified';
   }
@@ -771,7 +784,8 @@ export async function verifyGeminiModelAccess(
   apiKey: string,
   fetcher: typeof fetch = fetch,
 ): Promise<HybridModelDescriptor['availabilityState']> {
-  const cacheKey = modelId + ':' + apiKey.slice(-6);
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = modelId + ':' + credentialFingerprint;
   const cached = geminiModelProbeCache.get(cacheKey);
   if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
 
@@ -785,6 +799,18 @@ export async function verifyGeminiModelAccess(
       },
     );
     state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const model = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : null;
+      const returnedName = model?.name;
+      const methods = model?.supportedGenerationMethods;
+      const exactName = returnedName === 'models/' + modelId;
+      const canGenerate = Array.isArray(methods)
+        && methods.some((method) => method === 'generateContent' || method === 'streamGenerateContent');
+      if (!exactName || !canGenerate) state = 'model-unavailable';
+    }
   } catch {
     state = 'configured-unverified';
   }
