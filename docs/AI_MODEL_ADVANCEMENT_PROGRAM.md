@@ -417,3 +417,11 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 - A forged run key or a false human-review marker is rejected rather than silently replaced with newly derived values.
 - Added regression tests for both tampering cases. This strengthens input consistency but does not authenticate reviewer identity, create a signature, or persist a trusted audit record.
 - Code commit: 290ecde3b8e5054e9bb6c96e223a5cdc7e732809; test commit: 9e5868cb2ae8d946c20ebd0dac2eafc1dfa2d09a. CI validation is pending.
+
+
+## Strict benchmark review export schemas — 25 Dec 2026
+
+- The review import parser now rejects unknown fields at both the envelope and review-object levels rather than silently discarding unrecognized data.
+- Schema v2 permits only its version, review, and SHA-256 integrity envelope fields; schema v1 remains importable with its legacy two-field shape.
+- Added regression coverage for unknown envelope and review properties. This is strict schema validation, not reviewer authentication, a digital signature, persistence, or a trusted audit chain.
+- Corrected the TypeScript type for optional derived metadata checks after CI identified the mismatch. Latest code commit: d3659402ad13d2dc9ad750820dc43c2b49faad94; latest test commit: 7bf9661c755356e5a3a6e26e417d52ec9bc91d89. CI pending.
