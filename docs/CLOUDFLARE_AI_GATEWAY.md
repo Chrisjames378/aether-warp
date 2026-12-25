@@ -35,7 +35,7 @@ The current application already has:
 - 13 specialist agent roles, role-scoped tool allowlists, bounded native tool loops and a metadata-only audit buffer.
 - Existing provider fallback, circuit-breaker and token-cost accounting.
 
-The gateway should become the central, optional provider transport for supported cloud models, not a replacement for the agent orchestration or safety controls.
+The gateway is now an optional, server-side transport for OpenAI Responses calls, not a replacement for agent orchestration or safety controls. Its feature flag remains off by default.
 
 Implementation order:
 1. Add a server-only Cloudflare gateway adapter and configuration validation.
@@ -46,7 +46,7 @@ Implementation order:
 6. Add deterministic tests for missing configuration, malformed URLs, authentication header handling, model mapping, timeout/error handling, failover and secret redaction.
 7. Run comparative live evaluations only after explicit provider credential and spend-limit approval.
 
-## Required server-only configuration (planned)
+## Required server-only configuration
 
 ```dotenv
 CLOUDFLARE_ACCOUNT_ID=
@@ -76,4 +76,4 @@ All agent work remains subject to role-scoped tools, explicit budgets, bounded r
 
 ## Current boundary
 
-Creating the gateway did not connect live inference, add provider credentials, configure a custom domain, enable paid billing, change production deployment, or modify a database. The integration remains planned until the application adapter is implemented and verified.
+Creating the gateway did not connect live inference, add provider credentials, configure a custom domain, enable paid billing, change production deployment, or modify a database. The application adapter is implemented and covered by deterministic tests, but the live route remains disabled and unverified until a dedicated gateway-scoped token is configured and approved. No live provider request has been made through this integration.
