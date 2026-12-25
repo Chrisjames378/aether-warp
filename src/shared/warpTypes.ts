@@ -596,6 +596,25 @@ export interface FleetDeployReport {
   warnings: string[];
 }
 
+export interface AgentWorkflowBudgetUsage {
+  totalTokens: number;
+  toolCalls: number;
+  costUsd: number;
+}
+
+export interface AgentWorkflowBudgetSnapshot {
+  limits: {
+    maxTotalTokens: number;
+    maxToolCalls: number;
+    maxCostUsd: number;
+  };
+  committed: AgentWorkflowBudgetUsage;
+  reserved: AgentWorkflowBudgetUsage;
+  remaining: AgentWorkflowBudgetUsage;
+  exhausted: boolean;
+  activeReservations: number;
+}
+
 export interface EnsembleRunResult {
   role: AgentRole;
   prompt: string;
@@ -624,6 +643,7 @@ export interface EnsembleRunResult {
   totalCostUsd: number;
   totalCostNzd: number;
   timestamp: string;
+  workflowBudget?: AgentWorkflowBudgetSnapshot;
 }
 
 export interface AgentDispatchResult {
