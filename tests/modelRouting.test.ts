@@ -14,6 +14,7 @@ import {
   selectModelForSpecialist,
   runAgentEnsemble,
   verifyProviderModelAccess,
+  verifyOllamaModelAccess,
 } from '../server/hybridRouter';
 import { MODEL_PROVIDER_CONFIG } from '../server/providerConfig';
 import { AGENT_ROLES } from '../src/shared/warpTypes';
@@ -450,6 +451,47 @@ test('Groq model routes require exact catalogue visibility before inference', as
   }
 });
 
+
+test('Ollama model probe requires exact model metadata and rejects malformed or missing models', async () => {
+  let requestedUrl = '';
+  const exact = await verifyOllamaModelAccess('http://127.0.0.1:11434', 'llama3:latest', async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ id: 'llama3:latest', object: 'model' }), { status: 200 });
+  });
+  assert.equal(exact, 'model-verified');
+  assert.equal(requestedUrl, 'http://127.0.0.1:11434/v1/models/llama3%3Alatest');
+
+  const mismatch = await verifyOllamaModelAccess('http://127.0.0.1:11435', 'llama3', async () =>
+    new Response(JSON.stringify({ id: 'another-model' }), { status: 200 }));
+  assert.equal(mismatch, 'model-unavailable');
+
+  const missing = await verifyOllamaModelAccess('http://127.0.0.1:11436', 'llama3', async () =>
+    new Response(JSON.stringify({ error: 'model not found' }), { status: 404 }));
+  assert.equal(missing, 'model-unavailable');
+
+  const malformed = await verifyOllamaModelAccess('not-a-url', 'llama3', async () => {
+    throw new Error('must not be called');
+  });
+  assert.equal(malformed, 'configured-unverified');
+});
+
+test('Ollama routes remain ineligible until the configured local model is verified', async () => {
+  const oldUrl = process.env.OLLAMA_URL;
+  const oldFetch = globalThis.fetch;
+  process.env.OLLAMA_URL = 'http://127.0.0.1:11437';
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ id: 'wrong-model' }), { status: 200 });
+    assert.equal(await isModelRouteEligible('ollama-local'), false);
+
+    process.env.OLLAMA_URL = 'http://127.0.0.1:11438';
+    globalThis.fetch = async () => new Response(JSON.stringify({ id: 'llama3' }), { status: 200 });
+    assert.equal(await isModelRouteEligible('ollama-local'), true);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldUrl === undefined) delete process.env.OLLAMA_URL;
+    else process.env.OLLAMA_URL = oldUrl;
+  }
+});
 
 test('Mistral catalogue probe accepts a documented alias only when chat capability is present', async () => {
   const state = await verifyProviderModelAccess(
