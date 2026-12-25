@@ -104,8 +104,8 @@ test('native tool audit authorization rejects whitespace and malformed bearer cr
   const token = 'b'.repeat(48);
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token} extra`, token), false);
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token} `, token), false);
-  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\\n`, token), false);
-  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\\tmore`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\n`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\tmore`, token), false);
   assert.equal(isNativeToolAuditAuthorized(`Bearer bad token`, token), false);
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, ` ${token}`), false);
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, `bad token${'b'.repeat(39)}`), false);
