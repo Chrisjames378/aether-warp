@@ -388,3 +388,13 @@ This is a local aggregation utility only. It does not call providers, persist us
 - These are input/resource guards for the offline evaluator, not a guarantee against every possible hostile runtime input. Human review remains mandatory.
 - Changes are committed to `integration/aether-space-systems`; CI/preview validation is pending.
 Additional input checks also cap model/case identifiers and citation metadata, and require a single capture group for numeric extraction patterns.
+
+## Native tool audit endpoint access control — 25 Dec 2026
+
+- Hardened `GET /api/agents/tools/audit`: the route now returns not-found unless a dedicated `NATIVE_TOOL_AUDIT_TOKEN` of at least 32 characters is configured.
+- When enabled, requests must provide `Authorization: Bearer <token>`. Token digests are compared with Node's constant-time `timingSafeEqual`; prompts, tool arguments and tool results remain excluded.
+- Added regression coverage for missing, malformed, incorrect, weakly configured and valid bearer credentials.
+- Operators must provision the token through their deployment secret manager; never commit it, put it in a browser bundle, or reuse a provider/database credential. No token was generated, stored or activated by this change.
+- Commit: [6e94d0c](https://github.com/Chrisjames378/aether-warp/commit/6e94d0c5540ba0f69b4b4c385a6aec9a1591983c).
+- Validation: no GitHub Actions run was returned for this head at the latest query. Both Vercel checks report the platform build-rate limit, not a code result. TypeScript, tests and production build remain unverified for this increment.
+- The audit is still an in-memory diagnostic snapshot, not persistent or identity-bound reviewer history. PR #3 remains open, draft and unmerged; no production deployment, database mutation, token activation or paid model inference was performed.
