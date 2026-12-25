@@ -1280,16 +1280,6 @@ async function startServer() {
         nextCycleTimestampMs = Date.now() + backoffMs;
       }
     } finally {
-      const finalBudget = cycleBudget.snapshot();
-      if (finalBudget.committed.totalTokens > 0 || finalBudget.committed.toolCalls > 0) {
-        await appendAgentLog(
-          'Director',
-          `Cycle budget summary · started ${cycleStartedAt} · committed ${finalBudget.committed.totalTokens} tokens / ${finalBudget.committed.toolCalls} tool calls / ${finalBudget.committed.costUsd.toFixed(4)} USD · remaining ${finalBudget.remaining.totalTokens} tokens / ${finalBudget.remaining.toolCalls} tool calls / ${finalBudget.remaining.costUsd.toFixed(4)} USD`,
-          0,
-          0,
-          { error: cycleBudgetHalted },
-        );
-      }
       cycleInProgress = false;
       activeCycleStage = null;
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
