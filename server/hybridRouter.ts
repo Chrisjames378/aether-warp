@@ -742,6 +742,7 @@ const GEMINI_CURRENT_MODEL_IDS = new Set<HybridModelId>([
 const openAiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
 const geminiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
 const catalogueModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const ollamaModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
 
 type CatalogueProvider = 'Anthropic' | 'Groq' | 'DeepSeek' | 'Mistral' | 'xAI' | 'Cohere' | 'OpenRouter';
 
@@ -807,6 +808,51 @@ function readNestedStringArray(value: unknown, field: string): string[] | null {
   const candidate = (value as Record<string, unknown>)[field];
   if (!Array.isArray(candidate) || !candidate.every((entry) => typeof entry === 'string')) return null;
   return candidate as string[];
+}
+
+/**
+ * Verify a Local Ollama model through its OpenAI-compatible model metadata
+ * endpoint. A successful HTTP status is insufficient: the returned ID must
+ * exactly match the configured model name.
+ */
+export async function verifyOllamaModelAccess(
+  baseUrl: string,
+  modelId: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(baseUrl);
+    if (!isSafeProviderUrl(baseUrl) || endpoint.username || endpoint.password
+      || endpoint.search || endpoint.hash || !modelId.trim()) {
+      return 'configured-unverified';
+    }
+    endpoint.pathname = '/v1/models/' + encodeURIComponent(modelId);
+  } catch {
+    return 'configured-unverified';
+  }
+
+  const requestUrl = endpoint.toString();
+  const cacheKey = createHash('sha256').update(requestUrl).digest('hex');
+  const cached = ollamaModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(requestUrl, { signal: AbortSignal.timeout(3_000) });
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const returnedId = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).id
+        : undefined;
+      if (returnedId !== modelId) state = 'model-unavailable';
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  ollamaModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
 }
 
 /** Verify exact provider catalogue identity; never infer availability from HTTP 200 alone. */
@@ -976,6 +1022,13 @@ export async function isModelRouteEligible(modelId: HybridModelId): Promise<bool
     )) === 'model-verified';
   }
 
+  if (modelId === 'ollama-local') {
+    const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
+    const targetModel = MODEL_PROVIDER_CONFIG[modelId].targetModel;
+    if (!ollamaUrl || !targetModel) return false;
+    return (await verifyOllamaModelAccess(ollamaUrl, targetModel)) === 'model-verified';
+  }
+
   if (CATALOGUE_PROVIDER_MODELS.has(modelId)) {
     const provider = MODEL_PROVIDER_CONFIG[modelId].provider as CatalogueProvider;
     const apiKey = readValidEnvSecret(MODEL_PROVIDER_CONFIG[modelId].envKey);
@@ -1032,6 +1085,19 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
       const apiKey = readValidEnvSecret('GEMINI_API_KEY');
       const availabilityState = apiKey
         ? await verifyGeminiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    if (item.id === 'ollama-local') {
+      const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
+      const targetModel = MODEL_PROVIDER_CONFIG[item.id].targetModel;
+      const availabilityState = ollamaUrl && targetModel
+        ? await verifyOllamaModelAccess(ollamaUrl, targetModel)
         : 'credential-missing';
       return {
         ...decorated,
