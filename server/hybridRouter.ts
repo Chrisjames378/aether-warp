@@ -1712,29 +1712,15 @@ export async function callHybridModelWithFallback(
       'gemini-4-carbon',
     ].includes(id);
 
-  const routeEligibility = await Promise.all(ordered.map(async (id) => ({
-    id,
-    eligible: await isModelRouteEligible(id),
-  })));
-  const configuredCandidates = routeEligibility
-    .filter((candidate) => candidate.eligible)
-    .map((candidate) => candidate.id)
-    .filter((id) => !options.nativeTools || supportsNativeTools(id));
-  if (options.nativeTools && configuredCandidates.length === 0) {
-    throw new HybridRouterError(
-      'No verified OpenAI GPT-6 or current Gemini model is available for native agent tools. Check the provider key, exact model ID, and generation access; no silent downgrade was made.',
-      400,
-    );
-  }
-  if (configuredCandidates.length === 0) {
-    throw new HybridRouterError(
-      'No configured and verified provider model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
-      400,
-    );
-  }
-
+  let hasEligibleCandidate = false;
   let firstUpstreamError: HybridRouterError | null = null;
-  for (const candidate of configuredCandidates) {
+  for (const candidate of ordered) {
+    if (options.nativeTools && !supportsNativeTools(candidate)) continue;
+    // Verify each candidate just before use instead of probing every configured
+    // provider concurrently. This preserves fallback order and avoids a burst
+    // of unnecessary catalogue requests when the preferred route is healthy.
+    if (!(await isModelRouteEligible(candidate))) continue;
+    hasEligibleCandidate = true;
     try {
       return await invokeSingleModel(candidate, prompt, systemInstruction, options);
     } catch (err) {
@@ -1748,10 +1734,20 @@ export async function callHybridModelWithFallback(
     }
   }
 
-  throw (
-    firstUpstreamError ??
-    new HybridRouterError('All configured hybrid model routes failed.', 502)
-  );
+  if (!hasEligibleCandidate && options.nativeTools) {
+    throw new HybridRouterError(
+      'No verified OpenAI GPT-6 or current Gemini model is available for native agent tools. Check the provider key, exact model ID, and generation access; no silent downgrade was made.',
+      400,
+    );
+  }
+  if (!hasEligibleCandidate) {
+    throw new HybridRouterError(
+      'No configured and verified provider model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
+      400,
+    );
+  }
+
+  throw firstUpstreamError ?? new HybridRouterError('All configured hybrid model routes failed.', 502);
 }
 
 function tokenJaccardSimilarity(a: string, b: string): number {
