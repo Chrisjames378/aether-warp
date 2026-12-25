@@ -2487,6 +2487,10 @@ async function startServer() {
         const tokenEstimate = Math.min(25_000, budgetSnapshot.remaining.totalTokens);
         const toolEstimate = Math.min(nativeTools.maxCalls, budgetSnapshot.remaining.toolCalls);
         const costEstimate = budgetSnapshot.remaining.costUsd / stagesRemaining;
+        if (tokenEstimate < 1 || costEstimate <= 0 || budgetSnapshot.exhausted) {
+          budgetHalted = true;
+          break;
+        }
         councilBudget.reserve(reservationId, {
           totalTokens: tokenEstimate,
           toolCalls: toolEstimate,
