@@ -409,3 +409,11 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 - Schema version 1 remains importable for backwards compatibility; legacy v1 exports have no integrity digest and therefore do not receive the v2 tamper-detection check.
 - This digest detects accidental or unsophisticated content changes. It is not a digital signature, does not authenticate the reviewer, and can be recomputed by anyone able to edit the file. It does not provide persistence or a trusted audit chain.
 - Added tests for v2 digest generation, modified review content, malformed digests and v1 import compatibility. CI validation is pending.
+
+
+## Benchmark review derived-field validation — 25 Dec 2026
+
+- Review export now revalidates the derived runKey and humanReview marker when an already-created review object is supplied for export.
+- A forged run key or a false human-review marker is rejected rather than silently replaced with newly derived values.
+- Added regression tests for both tampering cases. This strengthens input consistency but does not authenticate reviewer identity, create a signature, or persist a trusted audit record.
+- Code commit: 290ecde3b8e5054e9bb6c96e223a5cdc7e732809; test commit: 9e5868cb2ae8d946c20ebd0dac2eafc1dfa2d09a. CI validation is pending.
