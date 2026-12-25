@@ -174,3 +174,25 @@ This verifies catalogue identity and the advertised generation capability; it
 does not perform a paid generation call or prove quota, latency, output
 quality, or continuous availability. Provider-specific live inference smoke
 tests and price/quota reconciliation remain separate release checks.
+
+
+## Provider-enforced output ceilings
+
+OpenAI Responses and Gemini Interactions requests now explicitly set
+`max_output_tokens` to 8,192 by default. Both adapters validate caller-supplied
+overrides as safe integers from 16 through 8,192 before sending the request.
+The ceiling includes generated reasoning/output tokens where the provider
+defines it that way; it is a per-provider-response cap, not a whole-workflow
+token reservation or a dollar spend guarantee.
+
+This is materially safer than relying on a provider's much larger default
+output budget. It does not yet bound aggregate output across every tool-loop
+round, across multiple specialist agents, or across concurrent server
+instances. The daily dispatch admission lock and provider output cap are
+separate safeguards and must not be described as a universal hard spend limit.
+
+Provider references:
+- OpenAI Responses API output token parameter:
+  https://developers.openai.com/api/reference/java/resources/responses/methods/create
+- Gemini Interactions API generation configuration:
+  https://docs.cloud.google.com/gemini/platform/models/capabilities/control-generated-output
