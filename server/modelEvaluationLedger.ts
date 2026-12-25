@@ -67,7 +67,7 @@ function validateLimits(value: unknown): ModelEvaluationInput['limits'] {
 
 export function evaluateAndRecordModels(input: ModelEvaluationInput): ModelEvaluationRecord {
   if (!isPlainRecord(input) || !hasOnlyKeys(input, INPUT_KEYS)) {
-    throw new Error('Evaluation payload must be an object containing only supported fields.');
+    throw new Error('Evaluation payload contains unsupported fields or is not a plain object.');
   }
   if (!Object.hasOwn(input, 'candidateModel') || !Object.hasOwn(input, 'baselineModel') ||
       !Object.hasOwn(input, 'candidateSamples') || !Object.hasOwn(input, 'baselineSamples')) {
