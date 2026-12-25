@@ -77,6 +77,7 @@ import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
+import { parseSafetyVerdict } from './server/agentSafetyVerdict';
 import { resolveConnectorHealth } from './server/integrationHealth';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './server/cloudflareAiGatewayConfig';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
@@ -1121,22 +1122,9 @@ async function startServer() {
         'Fleet Safety Officer',
         `Evaluate full 12-stage cycle: Propulsion="${physRes.text}", Critic="${criticRes.text}", Materials="${matRes.text}", SimIntegrity=${telemetry.viability.simConfidencePct}%. Return JSON verdict.`,
       );
-      let safetyApproved = true;
-      let safetyDisplay = safetyRes.text;
-      const verdictMatch = safetyRes.text.match(/\{[\s\S]*\}/);
-      if (verdictMatch) {
-        try {
-          const verdict = JSON.parse(verdictMatch[0]) as {
-            approved?: boolean;
-            risk_level?: string;
-            note?: string;
-          };
-          safetyApproved = verdict.approved !== false;
-          safetyDisplay = `[${safetyApproved ? 'APPROVED' : 'HOLD'} · Risk ${String(verdict.risk_level || 'MODERATE').toUpperCase()}] ${verdict.note || safetyRes.text}`;
-        } catch {
-          // Keep raw response if non-JSON
-        }
-      }
+      const safetyVerdict = parseSafetyVerdict(safetyRes.text);
+      const safetyApproved = safetyVerdict.approved;
+      const safetyDisplay = `[${safetyApproved ? 'APPROVED' : 'HOLD'} · Risk ${safetyVerdict.riskLevel}] ${safetyVerdict.note}`;
       await appendAgentLog('Fleet Safety Officer', safetyDisplay, safetyRes.tokens, safetyRes.costUsd, {
         ...safetyRes,
         error: !safetyApproved,
@@ -1151,43 +1139,47 @@ async function startServer() {
         );
       }
 
+      // A completed cycle may be counted for operations, but a safety HOLD
+      // must never advance research progress or trigger completion milestones.
       missionState.totalCyclesCompleted += 1;
-      missionState.progress = Math.min(
-        100,
-        Number((missionState.progress + 5.0).toFixed(1)),
-      );
-      if (missionState.progress >= 75) {
-        missionState.phase =
-          'Phase 4: Orbital Assembly & Autonomous Seed-Ship Telemetry Lock';
-      } else if (missionState.progress >= 50) {
-        missionState.phase =
-          'Phase 3: Alcubierre-Lentz Soliton & Cryo-Suit Validation';
-      } else if (missionState.progress >= 25) {
-        missionState.phase =
-          'Phase 2: Thermal Deflector & Metric Stability Convergence';
-      } else {
-        missionState.phase =
-          'Phase 1: Initial Positive-Energy Soliton Baseline Verification';
-      }
+      if (safetyApproved) {
+        missionState.progress = Math.min(
+          100,
+          Number((missionState.progress + 5.0).toFixed(1)),
+        );
+        if (missionState.progress >= 75) {
+          missionState.phase =
+            'Phase 4: Orbital Assembly & Autonomous Seed-Ship Telemetry Lock';
+        } else if (missionState.progress >= 50) {
+          missionState.phase =
+            'Phase 3: Alcubierre-Lentz Soliton & Cryo-Suit Validation';
+        } else if (missionState.progress >= 25) {
+          missionState.phase =
+            'Phase 2: Thermal Deflector & Metric Stability Convergence';
+        } else {
+          missionState.phase =
+            'Phase 1: Initial Positive-Energy Soliton Baseline Verification';
+        }
 
-      for (const milestone of [25, 50, 75, 100]) {
-        if (
-          missionState.progress >= milestone &&
-          !missionState.triggeredMilestones.includes(milestone)
-        ) {
-          missionState.triggeredMilestones.push(milestone);
-          pushAlert(
-            'info',
-            'Autonomous Scheduler',
-            `Milestone ${milestone}% Reached`,
-            `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
-            true,
-          );
-          await pushTermuxWebhook(
-            `Milestone ${milestone}% Reached`,
-            `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
-            milestone,
-          );
+        for (const milestone of [25, 50, 75, 100]) {
+          if (
+            missionState.progress >= milestone &&
+            !missionState.triggeredMilestones.includes(milestone)
+          ) {
+            missionState.triggeredMilestones.push(milestone);
+            pushAlert(
+              'info',
+              'Autonomous Scheduler',
+              `Milestone ${milestone}% Reached`,
+              `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
+              true,
+            );
+            await pushTermuxWebhook(
+              `Milestone ${milestone}% Reached`,
+              `AETHER-WARP completed ${milestone}% (${missionState.phase})`,
+              milestone,
+            );
+          }
         }
       }
 
