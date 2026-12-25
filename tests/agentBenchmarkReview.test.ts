@@ -106,7 +106,7 @@ test('human benchmark review import rejects tampering, unsupported schemas and o
   const review = createAgentBenchmarkReview(validReview, run);
   const serialized = serializeAgentBenchmarkReview(review, run);
   const envelope = JSON.parse(serialized) as { schemaVersion: number; review: Record<string, unknown>; integrity: { algorithm: string; digest: string } };
-  envelope.review.modelId = 'different-model';
+  envelope.review.rationale = 'Changed after export';
   assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(envelope), run), /integrity check failed/);
   assert.throws(() => parseAgentBenchmarkReview(JSON.stringify({ schemaVersion: 3, review }), run), /unsupported or malformed/);
   assert.throws(() => parseAgentBenchmarkReview('{broken json', run), /valid JSON/);
