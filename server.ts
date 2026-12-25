@@ -2454,25 +2454,64 @@ async function startServer() {
       missionState.spacecraftConfig.shieldThicknessCm,
     );
 
+    const remainingDailyUsd = Math.max(0, missionState.budgetUsd - missionState.dailySpendUsd);
+    const councilBudget = new AgentWorkflowBudget({
+      maxTotalTokens: 100_000,
+      maxToolCalls: councilRoles.reduce(
+        (total, role) => total + buildNativeToolsForAgent(role).maxCalls,
+        0,
+      ),
+      maxCostUsd: remainingDailyUsd,
+    });
+    const councilStartedAt = new Date().toISOString();
+
     try {
       const briefings: AgentDispatchResult[] = [];
       let totalTokens = 0;
       let totalCostUsd = 0;
       let safetyApproved = true;
+      let budgetHalted = false;
 
-      for (const role of councilRoles) {
+      for (let stageIndex = 0; stageIndex < councilRoles.length; stageIndex += 1) {
+        const role = councilRoles[stageIndex];
+        if (budgetHalted) break;
         const modelId = modelOverride ?? missionState.agentModelMap[role];
         const toolCtx = buildFullToolContext(role);
         const memoryCtx = agentMemory.recallFormatted(role, 2);
         const prompt = `Council Objective: ${objective}\nTarget: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly | ${formatAstronomicalDistance(tel.distanceKm, 'km')} | ${formatAstronomicalDistance(tel.distanceMiles, 'mi')}) @ ${missionState.warpFactor.toFixed(1)}c (${formatWarpVelocityUnit(tel.apparentSpeedKph, 'kph')} | ${formatWarpVelocityUnit(tel.apparentSpeedMph, 'mph')}).\n${memoryCtx}\n${toolCtx}`;
 
         const nativeTools = buildNativeToolsForAgent(role);
-        const execRes = await callHybridModelWithFallback(
-          modelId,
-          prompt,
-          AGENT_SYSTEM_TEMPLATES[role],
-          { allowOfflineFallback, nativeTools },
-        );
+        const stagesRemaining = councilRoles.length - stageIndex;
+        const budgetSnapshot = councilBudget.snapshot();
+        const reservationId = `council-stage-${stageIndex + 1}-${role.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+        const tokenEstimate = Math.min(25_000, budgetSnapshot.remaining.totalTokens);
+        const toolEstimate = Math.min(nativeTools.maxCalls, budgetSnapshot.remaining.toolCalls);
+        const costEstimate = budgetSnapshot.remaining.costUsd / stagesRemaining;
+        councilBudget.reserve(reservationId, {
+          totalTokens: tokenEstimate,
+          toolCalls: toolEstimate,
+          costUsd: costEstimate,
+        });
+        let execRes;
+        try {
+          execRes = await callHybridModelWithFallback(
+            modelId,
+            prompt,
+            AGENT_SYSTEM_TEMPLATES[role],
+            { allowOfflineFallback, nativeTools },
+          );
+          const settlement = councilBudget.settle(reservationId, {
+            totalTokens: execRes.tokens,
+            toolCalls: (execRes.toolCallsExecuted ?? []).length,
+            costUsd: execRes.costUsd,
+          });
+          if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
+            budgetHalted = true;
+          }
+        } catch (stageError) {
+          councilBudget.release(reservationId);
+          throw stageError;
+        }
         agentMemory.record(role, execRes.text, execRes.modelId);
         totalTokens += execRes.tokens;
         totalCostUsd += execRes.costUsd;
@@ -2518,6 +2557,7 @@ async function startServer() {
         .map((b) => `${b.role} (${b.modelId}): ${b.output}`)
         .join(' | ');
 
+      const councilBudgetSnapshot = councilBudget.snapshot();
       const payload: CouncilRunResult = {
         objective,
         targetSystem: missionState.targetSystem,
@@ -2534,9 +2574,18 @@ async function startServer() {
         totalCostNzd: Number((totalCostUsd * USD_TO_NZD).toFixed(4)),
         timestamp: new Date().toISOString(),
       };
+      const workflowBudget = {
+        startedAt: councilStartedAt,
+        limits: councilBudgetSnapshot.limits,
+        committed: councilBudgetSnapshot.committed,
+        remaining: councilBudgetSnapshot.remaining,
+        exhausted: councilBudgetSnapshot.exhausted,
+        activeReservations: councilBudgetSnapshot.activeReservations,
+        haltedAfterBudgetOverrun: budgetHalted,
+      };
       persistState();
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
-      res.json(payload);
+      res.json({ ...payload, workflowBudget });
     } catch (err) {
       const formatted =
         err instanceof HybridRouterError
