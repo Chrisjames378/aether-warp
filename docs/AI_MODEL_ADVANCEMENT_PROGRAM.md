@@ -347,3 +347,16 @@ This is a local aggregation utility only. It does not call providers, persist us
 - The audit remains bounded and process-local (500 metadata-only events). It does not accept or retain prompts, tool arguments, or tool results, and is not a durable audit store.
 - Commits: `6ddd7a1dc53d6915f7d4042ebdb2c00f8934f629` (runtime validation) and `8bd63e915ce531f3a4894411bfd64e78c31b30a3` (regression test).
 - CI run `51678252601` was queued at the latest check; validation is pending. PR #3 remains open and draft. No merge, production deployment, database change, or paid model inference was performed.
+
+
+## Human benchmark review contract — 25 Dec 2026
+
+- Added `server/agentBenchmarkReview.ts` with a structured review record for accepted, rejected or needs-revision decisions.
+- Each review is bound to the exact benchmark suite version, model ID and run timestamp; mismatched run identity is rejected.
+- Review records require a non-empty rationale, an opaque reviewer identifier (not a name or email), a strict UTC timestamp, and 1–20 unique evidence references.
+- Evidence references are restricted to opaque IDs or public HTTPS URLs; credential-bearing and private-network URLs are rejected.
+- Returned records and evidence-reference arrays are frozen to prevent accidental mutation.
+- Added regression tests for run binding, invalid decisions, missing rationale, reviewer identifiers, timestamps, duplicate/missing evidence and unsafe URLs.
+- This is a validation/data contract only. It does not persist records, authenticate reviewers, prove reviewer independence, or approve engineering/safety decisions.
+- Commits: [review contract](https://github.com/Chrisjames378/aether-warp/commit/50c65665bda79f0784f547ab1ee1d20ad79976c3) and [tests](https://github.com/Chrisjames378/aether-warp/commit/00d1c4f23458f0328cf89df853fd24ae1866e371).
+- CI and preview checks for the latest commits must complete before this milestone is considered validated.
