@@ -77,6 +77,7 @@ import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
+import { DailyBudgetAdmissionLedger } from './server/dailyBudgetAdmission';
 import { parseSafetyVerdict } from './server/agentSafetyVerdict';
 import { parseAgentChallenge } from './server/agentChallenge';
 import { resolveConnectorHealth } from './server/integrationHealth';
@@ -460,6 +461,8 @@ function getStatusSnapshot(): MissionSnapshot {
     routePlan: missionState.routePlan,
   };
 }
+
+const directDispatchBudgetLedger = new DailyBudgetAdmissionLedger();
 
 function checkBudget(): boolean {
   const today = utcDateKey();
@@ -2305,6 +2308,18 @@ async function startServer() {
     const memoryCtx = agentMemory.recallFormatted(role, 3);
     const fullPrompt = `Active Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c.\nDirective: ${prompt}\n${memoryCtx}\n${toolCtx}`;
 
+    const budgetReservation = directDispatchBudgetLedger.reserve({
+      dayKey: utcDateKey(),
+      budgetUsd: missionState.budgetUsd,
+      spentUsd: missionState.dailySpendUsd,
+    });
+    if (!budgetReservation) {
+      res.status(429).json({
+        error: 'Another direct specialist dispatch is already using the remaining daily budget. Retry after it finishes.',
+      });
+      return;
+    }
+
     try {
       const runStartedAt = new Date();
       const nativeTools = buildNativeToolsForAgent(role);
@@ -2366,6 +2381,8 @@ async function startServer() {
           ? { statusCode: err.statusCode, message: err.message }
           : formatUpstreamApiError(err);
       res.status(formatted.statusCode).json({ error: formatted.message });
+    } finally {
+      budgetReservation.release();
     }
   });
 
