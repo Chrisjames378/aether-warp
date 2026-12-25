@@ -148,7 +148,7 @@ export function serializeAgentBenchmarkReview(
   run: Pick<AgentBenchmarkRun, 'suiteVersion' | 'modelId' | 'evaluatedAt'>,
 ): string {
   const validated = createAgentBenchmarkReview(
-    review as AgentBenchmarkReviewInput,
+    { ...review, evidenceRefs: [...review.evidenceRefs] },
     run,
   );
   return JSON.stringify({ schemaVersion: 1, review: validated });
