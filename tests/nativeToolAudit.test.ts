@@ -99,3 +99,20 @@ test('native tool audit authorization requires a strong configured bearer token'
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, 'short'), false);
   assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, token), true);
 });
+
+test('native tool audit authorization rejects whitespace and malformed bearer credentials', () => {
+  const token = 'b'.repeat(48);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token} extra`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token} `, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\\n`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}\\tmore`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer bad token`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, ` ${token}`), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, `bad token${'b'.repeat(39)}`), false);
+});
+
+test('native tool audit authorization accepts case-insensitive bearer scheme', () => {
+  const token = 'c'.repeat(48);
+  assert.equal(isNativeToolAuditAuthorized(`bearer ${token}`, token), true);
+  assert.equal(isNativeToolAuditAuthorized(`BEARER ${token}`, token), true);
+});
