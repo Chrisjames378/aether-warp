@@ -1,4 +1,5 @@
 import type { AgentBenchmarkRun } from './agentBenchmarkRunner';
+import { isIP } from 'node:net';
 
 export type AgentBenchmarkReviewDecision = 'accepted' | 'rejected' | 'needs_revision';
 
@@ -14,7 +15,7 @@ export interface AgentBenchmarkReviewInput {
   runEvaluatedAt: string;
 }
 
-export interface AgentBenchmarkReview extends AgentBenchmarkReviewInput {
+export interface AgentBenchmarkReview extends Omit<AgentBenchmarkReviewInput, 'evidenceRefs'> {
   runKey: string;
   evidenceRefs: readonly string[];
   humanReview: true;
@@ -59,11 +60,14 @@ function validateEvidenceRef(value: unknown, index: number): string {
     if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
       throw new TypeError(`Benchmark review evidence reference ${index} must be a public HTTPS URL.`);
     }
-    const host = url.hostname.toLowerCase();
-    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
-      || host === '127.0.0.1' || host === '::1' || /^10\./.test(host)
-      || /^192\.168\./.test(host) || /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)) {
-      throw new TypeError(`Benchmark review evidence reference ${index} must not target a private host.`);
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    // Reject IP literals entirely to avoid private, loopback, link-local,
+    // IPv4-mapped IPv6 and alternate numeric IPv4 representations.
+    if (isIP(host) !== 0 || host === 'localhost' || host.endsWith('.localhost')
+      || host.endsWith('.local') || host.endsWith('.internal')
+      || host.endsWith('.lan') || host.endsWith('.home')
+      || host.endsWith('.test') || host.endsWith('.invalid')) {
+      throw new TypeError(`Benchmark review evidence reference ${index} must not target a private or non-public host.`);
     }
     return url.toString();
   }
