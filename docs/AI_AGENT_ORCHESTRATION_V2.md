@@ -94,3 +94,22 @@ A release candidate is not complete until:
 - Costs, timeouts, retries, and secret redaction are tested.
 - Human approval is required for every consequential action.
 - CI passes on the exact commit; preview behavior is verified separately from production.
+
+## Fail-closed autonomous safety verdict
+
+The autonomous-cycle Fleet Safety Officer response is now parsed by
+`server/agentSafetyVerdict.ts` rather than permissive inline JSON extraction.
+
+- Approval requires a valid JSON object with an explicit boolean `approved`, a
+  recognised `risk_level` (`LOW`, `MODERATE`, `HIGH`, or `CRITICAL`), and a
+  non-empty `note`.
+- Empty, oversized, malformed, incomplete, or unknown-risk responses become
+  `HOLD`; `HIGH` and `CRITICAL` risks also hold even if the model says approved.
+- A held cycle can be counted as an operationally completed run, but it cannot
+  advance research progress or trigger progress milestones.
+- Regression tests cover explicit approval, rejection, severe risk, malformed
+  output, missing fields, oversized output, and fenced JSON.
+
+This remains an automated model-generated screening gate, not authenticated
+human safety approval, a formal hazard analysis, or evidence of flight readiness.
+Human review and independent engineering verification remain required.
