@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getNativeToolAuditSnapshot,
+  isNativeToolAuditAuthorized,
   recordNativeToolAudit,
   resetNativeToolAuditForTests,
 } from '../server/nativeToolAudit';
@@ -85,4 +86,16 @@ test('native tool audit safely handles null and hostile runtime field types', ()
   assert.equal(snapshot.events[0].outcome, 'error');
   assert.equal(snapshot.events[0].durationMs, 0);
   assert.ok(Number.isFinite(Date.parse(snapshot.events[1].occurredAt)));
+});
+
+test('native tool audit authorization requires a strong configured bearer token', () => {
+  const token = 'a'.repeat(48);
+  assert.equal(isNativeToolAuditAuthorized(undefined, token), false);
+  assert.equal(isNativeToolAuditAuthorized('Basic abc', token), false);
+  assert.equal(isNativeToolAuditAuthorized('Bearer ', token), false);
+  assert.equal(isNativeToolAuditAuthorized('Bearer wrong-token', token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token} extra`, token), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, undefined), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, 'short'), false);
+  assert.equal(isNativeToolAuditAuthorized(`Bearer ${token}`, token), true);
 });
