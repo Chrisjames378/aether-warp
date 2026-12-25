@@ -52,7 +52,7 @@ test('workflow budget releases failed stages and rejects duplicate or unknown se
 });
 
 test('workflow budget validates limits, estimates and provider usage strictly', () => {
-  assert.throws(() => new AgentWorkflowBudget({ ...limits(), maxToolCalls: 1.5 }), /safe integer/);
+  assert.throws(() => new AgentWorkflowBudget({ ...limits(), maxToolCalls: 1.5 }), /finite non-negative integer/);
   const budget = new AgentWorkflowBudget(limits());
   assert.throws(() => budget.reserve('bad id', usage()), /opaque identifier/);
   assert.throws(() => budget.reserve('stage-primary-01', usage(-1, 1, 0.1)), /non-negative integer/);
