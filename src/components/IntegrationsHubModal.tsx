@@ -56,6 +56,7 @@ export function IntegrationsHubModal({
 }: IntegrationsHubModalProps) {
   const [items, setItems] = useState<IntegrationStatusItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [milestonePct, setMilestonePct] = useState(50);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -80,6 +81,7 @@ export function IntegrationsHubModal({
       const data = await res.json();
       if (res.ok && Array.isArray(data.items)) {
         setItems(data.items);
+        setLastRefreshedAt(new Date().toISOString());
       }
     } catch {
       // Non-blocking
@@ -89,9 +91,12 @@ export function IntegrationsHubModal({
   };
 
   useEffect(() => {
-    if (isOpen) {
-      void loadStatuses();
-    }
+    if (!isOpen) return;
+    void loadStatuses();
+    const refreshTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadStatuses();
+    }, 30_000);
+    return () => window.clearInterval(refreshTimer);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -235,9 +240,15 @@ export function IntegrationsHubModal({
           {/* Live Integration Actions & Diagnostics */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
-                Integration Agent Roster &amp; Live Diagnostics
-              </h3>
+              <div>
+                <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                  Integration Agent Roster &amp; Live Diagnostics
+                </h3>
+                <p className="mt-1 text-[10px] font-mono text-slate-500">
+                  App-side status refreshes every 30 seconds while this panel is open
+                  {lastRefreshedAt ? ` · last checked ${new Date(lastRefreshedAt).toLocaleTimeString()}` : ''}
+                </p>
+              </div>
               <button
                 type="button"
                 disabled={loading}
