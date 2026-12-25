@@ -135,3 +135,16 @@ test('human benchmark review import retains backwards compatibility with schema 
   const legacy = JSON.stringify({ schemaVersion: 1, review });
   assert.deepEqual(parseAgentBenchmarkReview(legacy, run), review);
 });
+
+
+test('human benchmark review revalidates supplied derived metadata instead of normalizing it', () => {
+  const review = createAgentBenchmarkReview(validReview, run);
+  assert.throws(() => serializeAgentBenchmarkReview({
+    ...review,
+    runKey: 'different-suite:different-model:2026-12-25T12:00:00.000Z',
+  }, run), /run key does not match/);
+  assert.throws(() => serializeAgentBenchmarkReview({
+    ...review,
+    humanReview: false as true,
+  }, run), /human-review marker is invalid/);
+});
