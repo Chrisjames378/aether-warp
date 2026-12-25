@@ -95,6 +95,6 @@ The integration-agent registry, status API and Integration Hub UI are covered by
 - Full test suite: **214 passed, 0 failed**.
 - Vite production build passed.
 
-The build still emits a chunk-size warning for the Three.js bundle (approximately 567 kB minified). This is a non-failing optimisation item; fresh Vercel preview deployment is still constrained by the account's deployment-rate limit.
+A follow-up build optimisation added Rolldown `maxSize: 400 * 1024` splitting for Three.js and chart vendor groups. Exact GitHub Actions run [51765090348](https://github.com/Chrisjames378/aether-warp/actions/runs/51765090348) passed TypeScript validation, **214 tests / 0 failures**, and Vite production build. The largest emitted JavaScript chunk is now approximately 374.5 kB (Three.js); the former >500 kB warning is gone. Fresh Vercel preview deployment remains constrained by the account's deployment-rate limit.
 
 No merge, production deployment, external provider credential activation, database mutation, DNS change, paid inference or domain purchase was performed.
