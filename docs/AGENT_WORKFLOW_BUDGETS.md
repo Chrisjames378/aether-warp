@@ -16,11 +16,18 @@ The AgentWorkflowBudget utility provides a workflow-scoped admission ledger for 
 
 ## Important limitations
 
-This is currently a tested accounting primitive, not yet wired into every agent route, council stage, autonomous cycle, streaming dispatch, or native-tool round. Existing route-specific safeguards remain separate until each workflow is migrated and covered by integration tests.
+The ledger is now wired into the direct specialist-dispatch route as a first integration: the route reserves its 100,000-token ceiling, native-tool call ceiling, and remaining daily USD allowance before inference, then settles using the provider-reported token count, executed tool-call count, and cost. The response exposes committed usage, remaining capacity, and whether the reservation or aggregate limits were exceeded. The existing daily admission ledger remains a separate concurrency safeguard. This first integration is per direct dispatch; it does not yet share one ledger across a multi-stage council or autonomous cycle.
 
 The ledger is in-memory and scoped to the object instance. It is not durable across process restarts, shared across multiple server instances, a provider-enforced spend cap, a billing source of truth, or a guarantee that a provider will stop generation at the reserved amount. Provider-reported token and cost values may be unavailable or approximate; callers must preserve unknown values as unknown rather than inventing usage.
 
 The existing per-response output-token ceiling remains a separate control. Aggregate token/cost limits require explicit reservation estimates and settlement from the caller.
+
+## Current integration status
+
+- Direct specialist dispatch: integrated with one workflow-scoped reservation and provider-reported settlement.
+- Primary/verifier/critic concurrency within a shared workflow: not yet integrated.
+- Council stages, autonomous cycles, streaming, retries, fallback calls, and native-tool rounds: not yet integrated as one aggregate workflow.
+- Budget snapshots are returned with direct-dispatch responses; they are ephemeral and do not persist after the request.
 
 ## Integration acceptance criteria
 
