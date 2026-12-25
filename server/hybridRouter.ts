@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import {
   AGENT_ROLES,
@@ -2032,6 +2032,9 @@ export async function runAgentEnsemble(params: {
   workflowBudget?: AgentWorkflowBudget;
 }): Promise<EnsembleRunResult> {
   const tolerance = Math.max(0, Math.min(1, params.divergenceTolerance ?? 0.35));
+  // One unique scope per ensemble prevents concurrent runs sharing a budget
+  // from colliding on otherwise identical primary/verifier reservation IDs.
+  const workflowRunId = randomUUID();
   const runStage = async (
     stage: 'primary' | 'verifier',
     invoke: () => Promise<HybridCallResult>,
@@ -2039,7 +2042,7 @@ export async function runAgentEnsemble(params: {
   ): Promise<HybridCallResult> => {
     if (!params.workflowBudget) return invoke();
     const snapshot = params.workflowBudget.snapshot();
-    const reservationId = `ensemble-${stage}-001`;
+    const reservationId = `ensemble-${workflowRunId}-${stage}`;
     const tokenEstimate = Math.min(25_000, snapshot.remaining.totalTokens);
     const costEstimate = snapshot.remaining.costUsd / (stage === 'primary' ? 2 : 1);
     const toolEstimate = Math.min(toolCallCeiling, snapshot.remaining.toolCalls);
