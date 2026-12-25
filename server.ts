@@ -2773,7 +2773,7 @@ async function startServer() {
           id: item.id,
           provider: item.name,
           capability: item.category,
-          enabled: item.id === 'cloudflare_ai_gateway' ? item.enabled : false,
+          enabled: item.id === 'cloudflare_ai_gateway' ? Boolean(item.enabled) : false,
           configured: item.configured,
           checkedAt,
         });
