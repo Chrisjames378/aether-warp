@@ -71,3 +71,23 @@ test('workflow budget snapshot is immutable and reports no fake actual usage', (
   assert.equal(snapshot.committed.totalTokens, 0);
   assert.equal(snapshot.reserved.totalTokens, 2_000);
 });
+
+test('workflow budget bounds the number of concurrent reservations', () => {
+  const budget = new AgentWorkflowBudget({
+    maxTotalTokens: 100_000,
+    maxToolCalls: 1_000,
+    maxCostUsd: 100,
+  });
+  for (let index = 0; index < 256; index += 1) {
+    budget.reserve(`stage-reservation-${String(index).padStart(3, '0')}`, usage(1, 1, 0.001));
+  }
+  assert.equal(budget.snapshot().activeReservations, 256);
+  assert.throws(
+    () => budget.reserve('stage-reservation-overflow', usage(1, 1, 0.001)),
+    /active reservation limit of 256 reached/,
+  );
+  assert.equal(budget.snapshot().activeReservations, 256);
+  assert.equal(budget.release('stage-reservation-000'), true);
+  budget.reserve('stage-reservation-recovered', usage(1, 1, 0.001));
+  assert.equal(budget.snapshot().activeReservations, 256);
+});
