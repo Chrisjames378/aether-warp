@@ -154,3 +154,23 @@ other inference paths. It is process-local and does not coordinate multiple
 server instances. Provider-enforced output limits, cross-route accounting,
 durable distributed reservations, and reconciliation for provider failures
 without usage metadata remain future work.
+
+
+## Provider model identity verification
+
+The model catalogue's OpenAI and Gemini access probes now require more than a
+successful HTTP status. OpenAI responses must return the exact requested model
+ID. Gemini responses must return the exact `models/{id}` name and advertise
+`generateContent` or `streamGenerateContent`. A mismatched, incomplete, or
+non-generation response is classified as unavailable rather than being shown
+as verified.
+
+Probe caches are keyed by a SHA-256 fingerprint of the complete credential,
+not a short suffix, so key rotations that happen to share trailing characters
+cannot reuse another credential's cached access result. Credentials remain in
+request headers and are never placed in probe URLs.
+
+This verifies catalogue identity and the advertised generation capability; it
+does not perform a paid generation call or prove quota, latency, output
+quality, or continuous availability. Provider-specific live inference smoke
+tests and price/quota reconciliation remain separate release checks.
