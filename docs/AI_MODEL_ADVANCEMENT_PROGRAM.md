@@ -360,3 +360,14 @@ This is a local aggregation utility only. It does not call providers, persist us
 - This is a validation/data contract only. It does not persist records, authenticate reviewers, prove reviewer independence, or approve engineering/safety decisions.
 - Commits: [review contract](https://github.com/Chrisjames378/aether-warp/commit/50c65665bda79f0784f547ab1ee1d20ad79976c3) and [tests](https://github.com/Chrisjames378/aether-warp/commit/00d1c4f23458f0328cf89df853fd24ae1866e371).
 - CI and preview checks for the latest commits must complete before this milestone is considered validated.
+
+
+## Benchmark review export and revalidation — 25 Dec 2026
+
+- Added versioned JSON export/import helpers for human benchmark review annotations (schemaVersion 1).
+- Export revalidates the review against the supplied benchmark run before serializing it; import validates JSON shape, schema version, payload size and exact suite/model/run timestamp binding before returning a frozen record.
+- Added regression coverage for deterministic repeat serialization, successful round-trip, tampered model identity, unsupported schema versions, malformed JSON and oversized payloads.
+- This is a portable serialization contract only. It does not authenticate reviewers, provide cryptographic signatures, persist history, or establish a trusted audit chain.
+- Commits: [review export](https://github.com/Chrisjames378/aether-warp/commit/2c6bb966efdf553a1dee191cfabc49efabe18ba2), [immutability/type correction](https://github.com/Chrisjames378/aether-warp/commit/5730908d3f31406971905777ad26853a4d990a03), [round-trip tests](https://github.com/Chrisjames378/aether-warp/commit/079363a7f07e5af45b4e60d601ad1ece183fbd7e).
+- CI and Vercel checks for the latest head are pending; do not treat this increment as validated until both GitHub Actions and preview checks complete.
+- PR #3 remains open and draft. No merge, production deployment, database mutation, provider credential activation, paid inference or external submission was performed.
