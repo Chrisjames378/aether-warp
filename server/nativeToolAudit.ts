@@ -1,7 +1,34 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { AGENT_ROLES } from '../src/shared/warpTypes';
 import type { NativeToolAuditEvent } from './nativeAgentTools';
 
 const MAX_EVENTS = 500;
+const MIN_AUDIT_TOKEN_LENGTH = 32;
+
+/**
+ * Verify a dedicated bearer token without a content-dependent comparison.
+ * The audit endpoint remains disabled unless a strong token is configured.
+ */
+export function isNativeToolAuditAuthorized(
+  authorization: string | undefined,
+  expectedToken: string | undefined,
+): boolean {
+  if (
+    typeof expectedToken !== 'string' ||
+    expectedToken.length < MIN_AUDIT_TOKEN_LENGTH ||
+    typeof authorization !== 'string' ||
+    !authorization.startsWith('Bearer ')
+  ) {
+    return false;
+  }
+
+  const suppliedToken = authorization.slice('Bearer '.length);
+  if (!suppliedToken || /\\s/.test(suppliedToken)) return false;
+
+  const expectedDigest = createHash('sha256').update(expectedToken).digest();
+  const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
+  return timingSafeEqual(suppliedDigest, expectedDigest);
+}
 const events: NativeToolAuditEvent[] = [];
 
 export interface NativeToolAuditSnapshot {
