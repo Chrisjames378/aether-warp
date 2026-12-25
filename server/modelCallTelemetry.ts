@@ -86,7 +86,7 @@ export function getModelCallTelemetry(limit = 100): {
     capacity: MAX_EVENTS,
     retained: events.length,
     dropped: droppedEvents,
-    events: events.slice(-bounded).map((event) => ({ ...event })),
+    events: events.slice(bounded === 0 ? events.length : -bounded).map((event) => ({ ...event })),
   };
 }
 
