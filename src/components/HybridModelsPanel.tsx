@@ -197,6 +197,41 @@ export function HybridModelsPanel({
   const [evaluationBusy, setEvaluationBusy] = useState(false);
   const [evaluationError, setEvaluationError] = useState<string | null>(null);
   const [evaluationNotice, setEvaluationNotice] = useState<string | null>(null);
+  const [telemetryToken, setTelemetryToken] = useState('');
+  const [telemetryData, setTelemetryData] = useState<{
+    capacity: number; retained: number; dropped: number;
+    events: Array<{
+      id: string; occurredAt: string; modelId: string; provider: string;
+      status: 'success' | 'error'; latencyMs: number; tokens: number | null;
+      inputTokens: number | null; outputTokens: number | null;
+      usageSource: string; estimatedCostUsd: number | null; costBasis: string | null;
+      errorClass?: string;
+    }>;
+  } | null>(null);
+  const [telemetryBusy, setTelemetryBusy] = useState(false);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+
+  const loadModelTelemetry = async () => {
+    if (!telemetryToken || telemetryBusy) {
+      setTelemetryError('Enter the server-side telemetry token first.');
+      return;
+    }
+    setTelemetryBusy(true);
+    setTelemetryError(null);
+    try {
+      const response = await fetch('/api/model-call-telemetry?limit=100', {
+        headers: { Authorization: `Bearer ${telemetryToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Telemetry request failed (${response.status})`);
+      setTelemetryData(data);
+    } catch (error) {
+      setTelemetryError(error instanceof Error ? error.message : 'Unable to load model telemetry.');
+    } finally {
+      setTelemetryBusy(false);
+    }
+  };
 
   const loadEvaluationHistory = async () => {
     if (!evaluationToken) {
@@ -1997,6 +2032,76 @@ export function HybridModelsPanel({
             </div>
             {evaluationError && <p role="alert" className="text-[10px] text-rose-300">{evaluationError}</p>}
             {evaluationNotice && <p role="status" className="text-[10px] text-emerald-300">{evaluationNotice}</p>}
+          </section>
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cyan-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Live Model Operations Telemetry</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Read-only request history from standard and streaming model calls. Prompts and responses are never shown or stored here. Usage provenance and estimated cost are kept distinct.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server telemetry token · panel memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={telemetryToken}
+                onChange={(event) => setTelemetryToken(event.target.value)}
+                placeholder="Paste MODEL_CALL_TELEMETRY_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={telemetryBusy || !telemetryToken}
+                onClick={() => void loadModelTelemetry()}
+                className="px-3 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {telemetryBusy ? 'Loading…' : 'Refresh telemetry'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setTelemetryToken(''); setTelemetryData(null); setTelemetryError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {telemetryError && <p role="alert" className="text-[10px] text-rose-300">{telemetryError}</p>}
+            {telemetryData && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Retained</p><p className="text-sm font-mono text-cyan-200">{telemetryData.retained}/{telemetryData.capacity}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Dropped</p><p className="text-sm font-mono text-amber-200">{telemetryData.dropped}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Successes</p><p className="text-sm font-mono text-emerald-200">{telemetryData.events.filter((event) => event.status === 'success').length}</p></div>
+                </div>
+                {telemetryData.events.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No model calls recorded in this server process yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
+                    {telemetryData.events.slice().reverse().map((event) => (
+                      <div key={event.id} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-slate-200 truncate">{event.modelId}</span>
+                          <span className={`text-[9px] font-mono ${event.status === 'success' ? 'text-emerald-300' : 'text-rose-300'}`}>{event.status.toUpperCase()}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] font-mono text-slate-400">
+                          <span>{event.provider}</span>
+                          <span>{event.latencyMs} ms</span>
+                          <span>{event.tokens ?? '—'} tokens ({event.usageSource})</span>
+                          <span>In {event.inputTokens ?? '—'} / Out {event.outputTokens ?? '—'}</span>
+                          <span>Est. ${event.estimatedCostUsd == null ? '—' : event.estimatedCostUsd.toFixed(5)} USD</span>
+                        </div>
+                        <p className="text-[9px] text-slate-600">{new Date(event.occurredAt).toLocaleString()} · {event.errorClass ? `Error class: ${event.errorClass}` : `Cost basis: ${event.costBasis ?? 'unavailable'}`}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </section>
           {evaluationHistory && (
             <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
