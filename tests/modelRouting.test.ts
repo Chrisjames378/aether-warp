@@ -449,3 +449,20 @@ test('Groq model routes require exact catalogue visibility before inference', as
     else process.env.GROQ_API_KEY = oldKey;
   }
 });
+
+
+test('Mistral catalogue probe accepts a documented alias only when chat capability is present', async () => {
+  const state = await verifyProviderModelAccess(
+    'Mistral',
+    'mistral-large-latest',
+    'mistral-alias-secret',
+    async () => new Response(JSON.stringify({
+      data: [{
+        id: 'mistral-large-2026-12',
+        aliases: ['mistral-large-latest'],
+        capabilities: { completion_chat: true },
+      }],
+    }), { status: 200 }),
+  );
+  assert.equal(state, 'model-verified');
+});
