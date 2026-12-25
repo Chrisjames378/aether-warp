@@ -131,7 +131,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
 }
 
 export function readAiGatewayEnvironment(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): AiGatewayEnvironment {
   return {
     enabled: env.AI_GATEWAY_ENABLED,
