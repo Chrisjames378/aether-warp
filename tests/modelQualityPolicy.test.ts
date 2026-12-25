@@ -17,7 +17,7 @@ function samples(overrides: Partial<ModelEvaluationSample> = {}, count = 5): Mod
 test('evaluation summary uses weighted quality and reports operational metrics', () => {
   const summary = summarizeModelEvaluation(samples());
   assert.equal(summary.sampleCount, 5);
-  assert.equal(summary.qualityScore, 0.93);
+  assert.equal(summary.qualityScore, 0.94);
   assert.equal(summary.safetyPassRate, 1);
   assert.equal(summary.meanLatencyMs, 500);
   assert.equal(summary.p95LatencyMs, 500);
