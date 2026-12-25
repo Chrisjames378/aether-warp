@@ -8,6 +8,8 @@
 - Gateway request logging: disabled at creation
 - Cache: disabled at creation
 - Rate limits: not configured yet
+- Read-only Cloudflare API audit on 2026-12-26: authentication remains enabled, `collect_logs=false`, `cache_ttl=0`, rate-limit fields are null, `byok_only=false`, and `workers_ai_billing_mode=postpaid`. No settings were changed and no inference request was made.
+- Important: `byok_only=false` plus a `postpaid` Workers AI billing mode is not evidence of a zero-spend guard. Keep application routing disabled; review account billing semantics and explicitly set an approved billing/usage policy before enabling any traffic.
 - Provider credentials / BYOK secrets: not stored in Cloudflare
 - Custom domain: not attached
 
