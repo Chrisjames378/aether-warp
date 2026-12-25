@@ -1,0 +1,79 @@
+# Cloudflare AI Gateway — Aether Warp
+
+## Provisioned resource
+
+- Gateway ID: `aether-warp-core`
+- Cloudflare AI Gateway core tier: Free
+- Gateway authentication: enabled
+- Gateway request logging: disabled at creation
+- Cache: disabled at creation
+- Rate limits: not configured yet
+- Provider credentials / BYOK secrets: not stored in Cloudflare
+- Custom domain: not attached
+
+The gateway was created in the connected Cloudflare account on 2026-12-25. The account currently has no Cloudflare DNS zones, so a custom hostname cannot yet be attached. Do not invent a hostname or create DNS records until a domain/zone controlled by the project owner is available.
+
+## Free-domain position
+
+Cloudflare AI Gateway core features are free, but a custom hostname must be a domain or subdomain the account controls and has available in a Cloudflare zone. Cloudflare's free DNS service does not include free registration of a new root domain.
+
+Until a suitable zone exists, use the standard Cloudflare AI Gateway endpoint. A free `pages.dev` or `workers.dev` hostname is not automatically a custom domain for AI Gateway; do not assume it can be attached to the custom-domain API.
+
+When an eligible zone is available:
+1. Create the custom hostname on `aether-warp-core`.
+2. Use the returned `cname_target` to create the required proxied CNAME in that zone.
+3. Wait for domain control validation and certificate activation.
+4. Verify the hostname with a real, authenticated, non-billable health/configuration check before switching application traffic.
+
+The API custom-domain create operation does not create the DNS record itself. Keep this as a separate, reviewed step.
+
+## Application integration plan
+
+The current application already has:
+- OpenAI Responses API calls, including web search and role-scoped native function tools.
+- Gemini Interactions API calls, including Google Search grounding and role-scoped native function tools.
+- 13 specialist agent roles, role-scoped tool allowlists, bounded native tool loops and a metadata-only audit buffer.
+- Existing provider fallback, circuit-breaker and token-cost accounting.
+
+The gateway should become the central, optional provider transport for supported cloud models, not a replacement for the agent orchestration or safety controls.
+
+Implementation order:
+1. Add a server-only Cloudflare gateway adapter and configuration validation.
+2. Route supported OpenAI-compatible and Responses API calls through the gateway when explicitly enabled; preserve direct-provider routing as a controlled fallback.
+3. Keep Gemini, Anthropic and other provider routes disabled until their Cloudflare route compatibility and provider credential handling are verified independently.
+4. Preserve model IDs, specialist role allowlists, native tool authorization, bounded call/round/output/time limits, source citations and cost attribution.
+5. Add gateway health and routing state to the Integration Hub without exposing account IDs, gateway tokens, provider keys, prompts, arguments or raw tool results.
+6. Add deterministic tests for missing configuration, malformed URLs, authentication header handling, model mapping, timeout/error handling, failover and secret redaction.
+7. Run comparative live evaluations only after explicit provider credential and spend-limit approval.
+
+## Required server-only configuration (planned)
+
+```dotenv
+CLOUDFLARE_ACCOUNT_ID=
+CF_AIG_GATEWAY_ID=aether-warp-core
+CF_AIG_TOKEN=
+CF_AIG_BASE_URL=
+AI_GATEWAY_ENABLED=false
+```
+
+- `CF_AIG_TOKEN` must be a dedicated gateway access token, not a Cloudflare Global API key.
+- Never put these variables in a `VITE_*` variable, browser bundle, checked-in secret, client storage or public logs.
+- Keep `AI_GATEWAY_ENABLED=false` until the adapter and tests are merged and a real token is configured.
+- The gateway was created with authentication enabled. Do not disable authentication.
+- Do not enable Cloudflare Unified Billing or purchase credits as part of this free-first setup. BYOK/provider billing and any inference spend must remain explicit and budgeted.
+
+## Agent and continuous-improvement policy
+
+The gateway is transport and governance infrastructure. Specialist agents remain separately permissioned:
+- Mission Planner / Director: task decomposition and coordination.
+- Propulsion Physicist, Astrophysics Navigator, Quantum Metrologist and Materials Scientist: technical analysis with source and uncertainty requirements.
+- Naval CAD, Colony Robotics and Exo-Suit BioMed: design proposals and simulation-only outputs.
+- Red-Team Critic: independent challenge and adversarial review.
+- Fleet Safety Officer: evidence-based risk review; cannot self-approve a mission or override human approval.
+- Flight Ops Surgeon and Interstellar Diplomat: bounded specialist support.
+
+All agent work remains subject to role-scoped tools, explicit budgets, bounded retries and timeouts, source provenance, independent challenge and human approval for consequential actions. A model response, benchmark pass or simulated warp result is not proof of physical feasibility or flight readiness.
+
+## Current boundary
+
+Creating the gateway did not connect live inference, add provider credentials, configure a custom domain, enable paid billing, change production deployment, or modify a database. The integration remains planned until the application adapter is implemented and verified.
