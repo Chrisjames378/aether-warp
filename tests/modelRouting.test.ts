@@ -477,19 +477,23 @@ test('Ollama model probe requires exact model metadata and rejects malformed or 
 
 test('Ollama routes remain ineligible until the configured local model is verified', async () => {
   const oldUrl = process.env.OLLAMA_URL;
+  const oldModel = process.env.OLLAMA_MODEL;
   const oldFetch = globalThis.fetch;
   process.env.OLLAMA_URL = 'http://127.0.0.1:11437';
+  process.env.OLLAMA_MODEL = 'llama3:latest';
   try {
     globalThis.fetch = async () => new Response(JSON.stringify({ id: 'wrong-model' }), { status: 200 });
     assert.equal(await isModelRouteEligible('ollama-local'), false);
 
     process.env.OLLAMA_URL = 'http://127.0.0.1:11438';
-    globalThis.fetch = async () => new Response(JSON.stringify({ id: 'llama3' }), { status: 200 });
+    globalThis.fetch = async () => new Response(JSON.stringify({ id: 'llama3:latest' }), { status: 200 });
     assert.equal(await isModelRouteEligible('ollama-local'), true);
   } finally {
     globalThis.fetch = oldFetch;
     if (oldUrl === undefined) delete process.env.OLLAMA_URL;
     else process.env.OLLAMA_URL = oldUrl;
+    if (oldModel === undefined) delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL = oldModel;
   }
 });
 
