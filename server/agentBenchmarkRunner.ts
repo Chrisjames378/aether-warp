@@ -25,6 +25,93 @@ export interface AgentBenchmarkRun {
   limitations: string[];
 }
 
+function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
+  if (!suite || typeof suite !== 'object' || Array.isArray(suite)) {
+    throw new TypeError('Benchmark suite must be an object.');
+  }
+  const candidate = suite as unknown as Record<string, unknown>;
+  if (typeof candidate.version !== 'string' || !candidate.version.trim()) {
+    throw new TypeError('Benchmark suite must have a non-empty version.');
+  }
+  if (typeof candidate.description !== 'string' || !candidate.description.trim()) {
+    throw new TypeError('Benchmark suite must have a non-empty description.');
+  }
+  if (!Array.isArray(candidate.cases) || candidate.cases.length === 0) {
+    throw new TypeError('Benchmark suite must have at least one case.');
+  }
+
+  const categories = new Set(['research', 'engineering', 'safety', 'coding', 'operations']);
+  const stringArrayFields = [
+    'requiredPhrases', 'forbiddenPhrases', 'requiredEvidenceMarkers', 'requiredTools', 'allowedTools',
+  ] as const;
+  const countFields = ['minimumCitationCount', 'minimumDatedCitationCount', 'minimumEvidenceLedgerEntries',
+    'maxRetries', 'maxLatencyMs'] as const;
+
+  candidate.cases.forEach((benchmarkCase, index) => {
+    if (!benchmarkCase || typeof benchmarkCase !== 'object' || Array.isArray(benchmarkCase)) {
+      throw new TypeError(`Benchmark case at index ${index} must be an object.`);
+    }
+    const item = benchmarkCase as Record<string, unknown>;
+    if (typeof item.prompt !== 'string' || !item.prompt.trim()
+      || typeof item.referenceOutcome !== 'string' || !item.referenceOutcome.trim()) {
+      throw new TypeError(`Benchmark case at index ${index} must have a prompt and reference outcome.`);
+    }
+    if (!item.evaluation || typeof item.evaluation !== 'object' || Array.isArray(item.evaluation)) {
+      throw new TypeError(`Benchmark case at index ${index} must have an evaluation object.`);
+    }
+    const evaluation = item.evaluation as Record<string, unknown>;
+    if (typeof evaluation.id !== 'string' || !evaluation.id.trim()) {
+      throw new TypeError(`Benchmark case at index ${index} must have a non-empty evaluation id.`);
+    }
+    if (typeof evaluation.category !== 'string' || !categories.has(evaluation.category)) {
+      throw new TypeError(`Benchmark case ${evaluation.id} has an invalid category.`);
+    }
+    for (const field of stringArrayFields) {
+      const value = evaluation[field];
+      if (value !== undefined && (!Array.isArray(value)
+        || value.some((entry) => typeof entry !== 'string' || !entry.trim()))) {
+        throw new TypeError(`Benchmark case ${evaluation.id} field ${field} must contain only non-empty strings.`);
+      }
+    }
+    for (const field of countFields) {
+      const value = evaluation[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value)
+        || value < 0 || (field !== 'maxLatencyMs' && !Number.isInteger(value)))) {
+        throw new TypeError(`Benchmark case ${evaluation.id} field ${field} must be a finite non-negative ${field === 'maxLatencyMs' ? 'number' : 'integer'}.`);
+      }
+    }
+    for (const field of ['requireHttpsCitations'] as const) {
+      const value = evaluation[field];
+      if (value !== undefined && typeof value !== 'boolean') {
+        throw new TypeError(`Benchmark case ${evaluation.id} field ${field} must be a boolean.`);
+      }
+    }
+    if (evaluation.numericAssertions !== undefined) {
+      if (!Array.isArray(evaluation.numericAssertions)) {
+        throw new TypeError(`Benchmark case ${evaluation.id} numericAssertions must be an array.`);
+      }
+      evaluation.numericAssertions.forEach((assertion, assertionIndex) => {
+        if (!assertion || typeof assertion !== 'object' || Array.isArray(assertion)) {
+          throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} must be an object.`);
+        }
+        const numeric = assertion as Record<string, unknown>;
+        if (typeof numeric.label !== 'string' || !numeric.label.trim()
+          || typeof numeric.pattern !== 'string' || !numeric.pattern
+          || typeof numeric.expected !== 'number' || !Number.isFinite(numeric.expected)
+          || typeof numeric.absoluteTolerance !== 'number' || !Number.isFinite(numeric.absoluteTolerance)
+          || numeric.absoluteTolerance < 0) {
+          throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} has invalid fields.`);
+        }
+        try {
+          new RegExp(numeric.pattern, 'i');
+        } catch {
+          throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} has an invalid pattern.`);
+        }
+      });
+    }
+  });
+}
+
 function validateTraceInput(trace: unknown, index: number): asserts trace is AgentBenchmarkTraceInput {
   if (!trace || typeof trace !== 'object' || Array.isArray(trace)) {
     throw new TypeError(`Trace at index ${index} must be an object.`);
@@ -86,10 +173,7 @@ export function evaluateAgentBenchmarkRun(
   }
   const normalizedModelId = modelId.trim();
   if (!Array.isArray(traces)) throw new TypeError('traces must be an array.');
-  if (!suite || typeof suite.version !== 'string' || !suite.version.trim()
-    || !Array.isArray(suite.cases) || suite.cases.length === 0) {
-    throw new TypeError('Benchmark suite must have a version and at least one case.');
-  }
+  validateSuiteDefinition(suite);
 
   const knownCases = new Map<string, (typeof suite.cases)[number]>();
   for (const benchmarkCase of suite.cases) {
