@@ -148,3 +148,15 @@ test('human benchmark review revalidates supplied derived metadata instead of no
     humanReview: false as true,
   }, run), /human-review marker is invalid/);
 });
+
+
+test('human benchmark review import rejects unknown envelope and review fields', () => {
+  const review = createAgentBenchmarkReview(validReview, run);
+  const serialized = JSON.parse(serializeAgentBenchmarkReview(review, run)) as {
+    schemaVersion: number; review: Record<string, unknown>; integrity: { algorithm: string; digest: string };
+  };
+  const extraEnvelope = { ...serialized, unexpected: true };
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(extraEnvelope), run), /unsupported fields/);
+  const extraReview = { ...serialized, review: { ...serialized.review, unexpected: true } };
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(extraReview), run), /unsupported fields/);
+});
