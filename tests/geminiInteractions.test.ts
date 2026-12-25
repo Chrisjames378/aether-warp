@@ -43,6 +43,7 @@ test('Gemini Interactions are stateless and carry system instructions and thinki
   assert.deepEqual(request.generation_config, {
     thinking_level: 'high',
     thinking_summaries: 'auto',
+    max_output_tokens: 8_192,
   });
 });
 
@@ -138,4 +139,30 @@ test('Gemini 3.8 Flash does not use the unsupported minimal thinking level', () 
     systemInstruction: 'Classify safely.',
   });
   assert.equal(request.generation_config.thinking_level, 'medium');
+});
+
+
+test('Gemini Interactions output-token ceiling is bounded and configurable', () => {
+  const request = buildGeminiInteractionRequest({
+    modelId: 'gemini-3.8-flash',
+    providerModelId: 'gemini-3.8-flash',
+    prompt: 'Summarize a bounded task.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 2_048,
+  });
+  assert.equal(request.generation_config.max_output_tokens, 2_048);
+  assert.throws(() => buildGeminiInteractionRequest({
+    modelId: 'gemini-3.8-flash',
+    providerModelId: 'gemini-3.8-flash',
+    prompt: 'Summarize.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 8_193,
+  }), /between 16 and 8192/);
+  assert.throws(() => buildGeminiInteractionRequest({
+    modelId: 'gemini-3.8-flash',
+    providerModelId: 'gemini-3.8-flash',
+    prompt: 'Summarize.',
+    systemInstruction: 'Be concise.',
+    maxOutputTokens: 0,
+  }), /between 16 and 8192/);
 });
