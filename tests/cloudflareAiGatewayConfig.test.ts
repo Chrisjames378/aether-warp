@@ -8,6 +8,7 @@ const valid = {
   gatewayId: 'aether-warp-core',
   token: 'x'.repeat(48),
   baseUrl: 'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai',
+  billingModeConfirmed: 'byok-only',
 };
 
 test('gateway remains disabled unless the explicit enable flag is true', () => {
@@ -16,10 +17,13 @@ test('gateway remains disabled unless the explicit enable flag is true', () => {
   assert.equal(result.config, null);
 });
 
-test('enabled gateway with missing settings is not configured', () => {
+test('enabled gateway with missing settings or missing billing confirmation is not configured', () => {
   const result = resolveAiGatewayConfig({ enabled: 'true', gatewayId: 'aether-warp-core' });
   assert.equal(result.status.state, 'missing-config');
   assert.equal(result.config, null);
+  const noBillingConfirmation = resolveAiGatewayConfig({ ...valid, billingModeConfirmed: '' });
+  assert.equal(noBillingConfirmation.status.state, 'missing-config');
+  assert.equal(noBillingConfirmation.config, null);
 });
 
 test('valid server-only settings become ready to probe, not healthy', () => {
@@ -37,10 +41,11 @@ test('status output never contains the bearer token or account identifier', () =
   assert.doesNotMatch(serialized, new RegExp(valid.accountId));
 });
 
-test('invalid account identifiers, gateway IDs and short tokens are rejected', () => {
+test('invalid account identifiers, gateway IDs, short tokens and non-BYOK billing confirmations are rejected', () => {
   assert.equal(resolveAiGatewayConfig({ ...valid, accountId: 'not-an-account' }).status.state, 'invalid-config');
   assert.equal(resolveAiGatewayConfig({ ...valid, gatewayId: '../other' }).status.state, 'invalid-config');
   assert.equal(resolveAiGatewayConfig({ ...valid, token: 'short' }).status.state, 'invalid-config');
+  assert.equal(resolveAiGatewayConfig({ ...valid, billingModeConfirmed: 'postpaid' }).status.state, 'invalid-config');
 });
 
 test('non-HTTPS, credential-bearing and query-bearing base URLs are rejected', () => {
