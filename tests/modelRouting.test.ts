@@ -6,6 +6,7 @@ import {
   getAvailableHybridModels,
   classifyProviderModelProbeStatus,
   verifyGeminiModelAccess,
+  verifyOpenAiModelAccess,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
@@ -120,7 +121,7 @@ test('configured Gemini credentials are verified against the model catalogue, no
   process.env.GEMINI_API_KEY = 'test-placeholder-valid-shape';
   globalThis.fetch = async (input) => {
     const url = String(input);
-    if (url.endsWith('/models/gemini-3.8-flash')) return new Response('{}', { status: 200 });
+    if (url.endsWith('/models/gemini-3.8-flash')) return new Response(JSON.stringify({ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }), { status: 200 });
     if (url.includes('/models/gemini-')) return new Response('{}', { status: 404 });
     return new Response('{}', { status: 503 });
   };
@@ -204,10 +205,38 @@ test('Gemini probe sends the API key in a header and does not leak it in the URL
   const state = await verifyGeminiModelAccess('gemini-test-probe', 'probe-key-unique-01', async (input, init) => {
     requestedUrl = String(input);
     sentKey = new Headers(init?.headers).get('x-goog-api-key') ?? '';
-    return new Response('{}', { status: 200 });
+    return new Response(JSON.stringify({ name: 'models/gemini-test-probe', supportedGenerationMethods: ['generateContent'] }), { status: 200 });
   });
   assert.equal(state, 'model-verified');
   assert.equal(sentKey, 'probe-key-unique-01');
   assert.equal(requestedUrl.includes('probe-key-unique-01'), false);
   assert.equal(requestedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test-probe');
+});
+
+test('OpenAI probe verifies the exact returned model identity and keeps credentials in headers', async () => {
+  let requestedUrl = '';
+  let sentKey = '';
+  const state = await verifyOpenAiModelAccess('gpt-probe-model', 'openai-probe-key-unique-01', async (input, init) => {
+    requestedUrl = String(input);
+    sentKey = new Headers(init?.headers).get('authorization') ?? '';
+    return new Response(JSON.stringify({ id: 'gpt-probe-model', object: 'model' }), { status: 200 });
+  });
+  assert.equal(state, 'model-verified');
+  assert.equal(sentKey, 'Bearer openai-probe-key-unique-01');
+  assert.equal(requestedUrl, 'https://api.openai.com/v1/models/gpt-probe-model');
+  assert.equal(requestedUrl.includes('openai-probe-key-unique-01'), false);
+});
+
+test('provider probes reject successful HTTP responses with a mismatched or incomplete model identity', async () => {
+  const openAiMismatch = await verifyOpenAiModelAccess('gpt-expected-model', 'openai-mismatch-key-01', async () =>
+    new Response(JSON.stringify({ id: 'gpt-different-model' }), { status: 200 }));
+  assert.equal(openAiMismatch, 'model-unavailable');
+
+  const geminiMismatch = await verifyGeminiModelAccess('gemini-expected-model', 'gemini-mismatch-key-01', async () =>
+    new Response(JSON.stringify({ name: 'models/gemini-different-model', supportedGenerationMethods: ['generateContent'] }), { status: 200 }));
+  assert.equal(geminiMismatch, 'model-unavailable');
+
+  const geminiNoGeneration = await verifyGeminiModelAccess('gemini-no-generation', 'gemini-no-generation-key-01', async () =>
+    new Response(JSON.stringify({ name: 'models/gemini-no-generation', supportedGenerationMethods: ['embedContent'] }), { status: 200 }));
+  assert.equal(geminiNoGeneration, 'model-unavailable');
 });
