@@ -90,6 +90,35 @@ test('Responses API parser preserves sourced citations and token usage', async (
   assert.equal(result.usedWebSearch, true);
 });
 
+test('Cloudflare AI Gateway uses the OpenAI BYOK key and separate scoped Gateway auth header', async () => {
+  let requestUrl = '';
+  let requestHeaders: Record<string, string> = {};
+  const fetcher: typeof fetch = async (input, init) => {
+    requestUrl = String(input);
+    requestHeaders = Object.fromEntries(new Headers(init?.headers).entries());
+    return new Response(JSON.stringify({
+      output_text: 'Gateway-routed result.',
+      output: [],
+      usage: { input_tokens: 12, output_tokens: 4 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  const result = await callOpenAiResponses({
+    modelId: 'openai-gpt-6.2-sol',
+    providerModelId: 'gpt-6.2-sol',
+    apiKey: 'openai-byok-test-key',
+    endpointUrl: 'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai/responses',
+    gatewayAuthToken: 'cloudflare-scoped-test-token',
+    prompt: 'Summarize this task.',
+    systemInstruction: 'You are a planner.',
+  }, undefined, fetcher);
+
+  assert.equal(requestUrl, 'https://gateway.ai.cloudflare.com/v1/be2e4e2839fd6468826697924d025767/aether-warp-core/openai/responses');
+  assert.equal(requestHeaders.authorization, 'Bearer openai-byok-test-key');
+  assert.equal(requestHeaders['cf-aig-authorization'], 'Bearer cloudflare-scoped-test-token');
+  assert.equal(result.text, 'Gateway-routed result.');
+});
+
 test('Responses API streaming forwards deltas and reads final token usage', async () => {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
