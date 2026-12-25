@@ -76,5 +76,14 @@ test('human benchmark review requires bounded unique evidence references', () =>
   }, run), /opaque ID or public HTTPS URL/);
   assert.throws(() => createAgentBenchmarkReview({
     ...validReview, evidenceRefs: ['https://127.0.0.1/private'],
-  }, run), /private host/);
+  }, run), /private or non-public host/);
+  assert.throws(() => createAgentBenchmarkReview({
+    ...validReview, evidenceRefs: ['https://[::1]/private'],
+  }, run), /private or non-public host/);
+  assert.throws(() => createAgentBenchmarkReview({
+    ...validReview, evidenceRefs: ['https://[::ffff:127.0.0.1]/private'],
+  }, run), /private or non-public host/);
+  assert.throws(() => createAgentBenchmarkReview({
+    ...validReview, evidenceRefs: ['https://2130706433/private'],
+  }, run), /private or non-public host/);
 });
