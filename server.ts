@@ -82,6 +82,7 @@ import { DailyBudgetAdmissionLedger } from './server/dailyBudgetAdmission';
 import { parseSafetyVerdict } from './server/agentSafetyVerdict';
 import { parseAgentChallenge } from './server/agentChallenge';
 import { resolveConnectorHealth } from './server/integrationHealth';
+import { buildIntegrationAgentStatuses } from './server/integrationAgents';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './server/cloudflareAiGatewayConfig';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
@@ -2927,65 +2928,7 @@ async function startServer() {
       });
 
       const gatewayConfig = resolveAiGatewayConfig(readAiGatewayEnvironment());
-      const externalPlatforms = [
-        {
-          id: 'cloudflare_ai_gateway',
-          name: 'Cloudflare AI Gateway · Aether Warp Core',
-          category: 'Platform' as const,
-          configured: gatewayConfig.status.configured,
-          mode: gatewayConfig.status.state,
-          detail: gatewayConfig.status.detail,
-          enabled: gatewayConfig.status.enabled,
-        },
-        {
-          id: 'figma',
-          name: 'Figma Design Handoff',
-          category: 'Platform' as const,
-          configured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
-          mode: 'Design source · not wired to app runtime',
-          detail: 'Figma is not connected to this application runtime. A ChatGPT connector session does not grant the app server access.',
-        },
-        {
-          id: 'tinyfish',
-          name: 'TinyFish Research Intake',
-          category: 'Platform' as const,
-          configured: Boolean(process.env.TINYFISH_API_KEY?.trim()),
-          mode: 'Read-only research · not wired to app runtime',
-          detail: 'Bounded source intake is designed but no TinyFish runtime adapter is active. Retrieved content must remain untrusted evidence.',
-        },
-        {
-          id: 'supabase',
-          name: 'Supabase Data Platform',
-          category: 'Platform' as const,
-          configured: Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_ANON_KEY?.trim()),
-          mode: 'Database · not wired to app runtime',
-          detail: 'No Aether Warp Supabase client or migrations are active. Select a dedicated project and apply access-control tests before enabling persistence.',
-        },
-        {
-          id: 'neon',
-          name: 'Neon PostgreSQL',
-          category: 'Platform' as const,
-          configured: Boolean(process.env.NEON_DATABASE_URL?.trim()),
-          mode: 'Database · not wired to app runtime',
-          detail: 'No Aether Warp Neon client or migrations are active. Use an isolated development branch and least-privilege credentials before enabling persistence.',
-        },
-      ].map((item) => {
-        const health = resolveConnectorHealth({
-          id: item.id,
-          provider: item.name,
-          capability: item.category,
-          enabled: item.id === 'cloudflare_ai_gateway' ? Boolean(item.enabled) : false,
-          configured: item.configured,
-          checkedAt,
-        });
-        return {
-          ...item,
-          healthState: health.state,
-          verification: health.verification,
-          healthDetail: health.detail,
-          lastVerifiedAt: null,
-        };
-      });
+      const externalPlatforms = buildIntegrationAgentStatuses(checkedAt, gatewayConfig.status);
 
       res.json({
         items: [...healthItems, ...externalPlatforms],
