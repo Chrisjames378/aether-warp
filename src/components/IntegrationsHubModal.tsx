@@ -147,6 +147,49 @@ export function IntegrationsHubModal({
         </div>
 
         <div className="p-6 max-h-[78vh] overflow-y-auto space-y-5">
+          {/* Free app hostname and gateway readiness */}
+          <section
+            aria-label="Aether Warp hosting and AI gateway"
+            className="rounded-xl border border-cyan-500/25 bg-gradient-to-br from-cyan-950/30 via-[#0b1120] to-[#070b17] p-4 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-300">
+                  Free project address
+                </p>
+                <h3 className="mt-1 text-sm font-semibold text-slate-100">
+                  Aether Warp on Vercel
+                </h3>
+                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  A verified Vercel-provided hostname is already attached to the main project. No paid domain registration is needed to open the app.
+                </p>
+              </div>
+              <a
+                href="https://aether-warp.vercel.app"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20 transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open Aether Warp
+              </a>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-[#060913]/80 px-3 py-2 font-mono text-[11px] text-cyan-200 break-all">
+              https://aether-warp.vercel.app
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">App hostname</p>
+                <p className="mt-1 text-xs font-semibold text-slate-100">Verified · Vercel</p>
+                <p className="mt-1 text-[11px] text-slate-400">Free project subdomain attached to the main Aether Warp project.</p>
+              </div>
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-amber-300">Cloudflare AI Gateway</p>
+                <p className="mt-1 text-xs font-semibold text-slate-100">Provisioned · app routing off</p>
+                <p className="mt-1 text-[11px] text-slate-400">Custom Gateway hostname awaits a domain zone. Provider credentials and paid inference remain inactive.</p>
+              </div>
+            </div>
+          </section>
           {/* Public Showcase & Advertise Banner */}
           <div className="p-4 rounded-xl bg-[#0b1120] border border-cyan-500/30 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
