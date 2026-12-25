@@ -725,12 +725,14 @@ export function formatUpstreamApiError(err: unknown): {
 }
 
 
-const OPENAI_FRONTIER_MODEL_IDS = new Set<HybridModelId>([
-  'openai-gpt-6.3-astra',
-  'openai-gpt-6.2-sol',
-  'openai-gpt-6.1-terra',
-  'openai-gpt-6-luna',
-]);
+// Every OpenAI catalogue entry must pass the same exact model-identity
+// and generation-capability probe. Do not leave legacy/fallback models on a
+// configured-key-only path.
+const OPENAI_MODEL_IDS = new Set<HybridModelId>(
+  Object.entries(MODEL_PROVIDER_CONFIG)
+    .filter(([, config]) => config.provider === 'OpenAI')
+    .map(([modelId]) => modelId as HybridModelId),
+);
 
 const GEMINI_CURRENT_MODEL_IDS = new Set<HybridModelId>([
   'gemini-3.5-flash-lite',
@@ -1005,7 +1007,7 @@ export async function verifyGeminiModelAccess(
 export async function isModelRouteEligible(modelId: HybridModelId): Promise<boolean> {
   if (!isModelConfiguredInEnv(modelId)) return false;
 
-  if (OPENAI_FRONTIER_MODEL_IDS.has(modelId)) {
+  if (OPENAI_MODEL_IDS.has(modelId)) {
     const apiKey = readValidEnvSecret('OPENAI_API_KEY');
     if (!apiKey) return false;
     return (await verifyOpenAiModelAccess(
@@ -1070,7 +1072,7 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
       return { ...decorated, available: false, availabilityState: 'credential-missing' as const };
     }
 
-    if (OPENAI_FRONTIER_MODEL_IDS.has(item.id) && item.provider === 'OpenAI') {
+    if (OPENAI_MODEL_IDS.has(item.id) && item.provider === 'OpenAI') {
       const apiKey = readValidEnvSecret('OPENAI_API_KEY');
       const availabilityState = apiKey
         ? await verifyOpenAiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
