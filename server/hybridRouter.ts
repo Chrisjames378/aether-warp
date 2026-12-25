@@ -29,6 +29,7 @@ import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
 import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './nativeAgentTools';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
+import { AgentWorkflowBudget } from './agentWorkflowBudget';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1778,22 +1779,66 @@ export async function runAgentEnsemble(params: {
   divergenceTolerance?: number;
   allowOfflineFallback?: boolean;
   nativeTools?: NativeAgentToolBundle;
+  workflowBudget?: AgentWorkflowBudget;
 }): Promise<EnsembleRunResult> {
   const tolerance = Math.max(0, Math.min(1, params.divergenceTolerance ?? 0.35));
+  const runStage = async (
+    stage: 'primary' | 'verifier',
+    invoke: () => Promise<HybridCallResult>,
+    toolCallCeiling: number,
+  ): Promise<HybridCallResult> => {
+    if (!params.workflowBudget) return invoke();
+    const snapshot = params.workflowBudget.snapshot();
+    const reservationId = `ensemble-${stage}-001`;
+    const tokenEstimate = Math.min(25_000, snapshot.remaining.totalTokens);
+    const costEstimate = snapshot.remaining.costUsd / (stage === 'primary' ? 2 : 1);
+    const toolEstimate = Math.min(toolCallCeiling, snapshot.remaining.toolCalls);
+    if (snapshot.exhausted || tokenEstimate < 1 || costEstimate <= 0) {
+      throw new HybridRouterError('Ensemble halted: aggregate workflow budget exhausted before the next model stage.', 429);
+    }
+    params.workflowBudget.reserve(reservationId, {
+      totalTokens: tokenEstimate,
+      toolCalls: toolEstimate,
+      costUsd: costEstimate,
+    });
+    try {
+      const result = await invoke();
+      const settlement = params.workflowBudget.settle(reservationId, {
+        totalTokens: result.tokens,
+        toolCalls: (result.toolCallsExecuted ?? []).length,
+        costUsd: result.costUsd,
+      });
+      if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
+        throw new HybridRouterError('Ensemble halted: a model stage exceeded its reserved workflow budget.', 429);
+      }
+      return result;
+    } catch (error) {
+      params.workflowBudget.release(reservationId);
+      throw error;
+    }
+  };
   const systemPrimary = `You are the AETHER-WARP ${params.role}. Deliver a concise, authoritative engineering verdict without markdown.`;
-  const primary = await callHybridModelWithFallback(
-    params.primaryModel,
-    params.prompt,
-    systemPrimary,
-    { allowOfflineFallback: params.allowOfflineFallback ?? true, nativeTools: params.nativeTools },
+  const primary = await runStage(
+    'primary',
+    () => callHybridModelWithFallback(
+      params.primaryModel,
+      params.prompt,
+      systemPrimary,
+      { allowOfflineFallback: params.allowOfflineFallback ?? true, nativeTools: params.nativeTools },
+    ),
+    params.nativeTools?.maxCalls ?? 0,
   );
 
   const systemVerifier = `You are an independent AETHER-WARP Verifier auditing the ${params.role}. Challenge assumptions and deliver a crisp verification verdict.`;
-  const verifier = await callHybridModelWithFallback(
-    params.verifierModel,
-    `Prompt: ${params.prompt}\n\nPrimary (${primary.modelId}) Response: ${primary.text}`,
-    systemVerifier,
-    { allowOfflineFallback: params.allowOfflineFallback ?? true },
+  const verifier = await runStage(
+    'verifier',
+    () => callHybridModelWithFallback(
+      params.verifierModel,
+      `Prompt: ${params.prompt}\n\nPrimary (${primary.modelId}) Response: ${primary.text}`,
+      systemVerifier,
+      { allowOfflineFallback: params.allowOfflineFallback ?? true },
+    ),
+    0,
   );
 
   const similarity = tokenJaccardSimilarity(primary.text, verifier.text);
