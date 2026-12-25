@@ -85,6 +85,7 @@ import { ShowcaseView } from './components/ShowcaseView';
 import { SpacecraftSystemsModal } from './components/SpacecraftSystemsModal';
 import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
+import { AgentTrustStrip } from './components/AgentTrustStrip';
 
 import type { CameraPreset } from './components/StarshipViewport';
 
@@ -1769,6 +1770,8 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      <AgentTrustStrip agentCount={AGENT_ROLES.length} cycleActive={cycleActive} />
 
       {/* Main Asymmetric Split Console */}
       <main className="no-print flex-1 max-w-[1800px] w-full mx-auto p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
