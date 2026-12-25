@@ -398,3 +398,12 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 - Commit: [6e94d0c](https://github.com/Chrisjames378/aether-warp/commit/6e94d0c5540ba0f69b4b4c385a6aec9a1591983c).
 - Validation: no GitHub Actions run was returned for this head at the latest query. Both Vercel checks report the platform build-rate limit, not a code result. TypeScript, tests and production build remain unverified for this increment.
 - The audit is still an in-memory diagnostic snapshot, not persistent or identity-bound reviewer history. PR #3 remains open, draft and unmerged; no production deployment, database mutation, token activation or paid model inference was performed.
+
+
+## Benchmark review export integrity — 25 Dec 2026
+
+- Advanced new human-review exports to schema version 2 with a SHA-256 digest over the canonical serialized review object.
+- Import verifies the digest before accepting the review, using a constant-time digest comparison, then revalidates the exact benchmark run binding and evidence references.
+- Schema version 1 remains importable for backwards compatibility; legacy v1 exports have no integrity digest and therefore do not receive the v2 tamper-detection check.
+- This digest detects accidental or unsophisticated content changes. It is not a digital signature, does not authenticate the reviewer, and can be recomputed by anyone able to edit the file. It does not provide persistence or a trusted audit chain.
+- Added tests for v2 digest generation, modified review content, malformed digests and v1 import compatibility. CI validation is pending.
