@@ -111,11 +111,12 @@ export function createAgentBenchmarkReview(
   }
   // Exported review objects carry derived fields. Re-check them when present
   // instead of silently normalizing forged or stale derived metadata.
-  if (Object.hasOwn(input, 'runKey')
-    && input.runKey !== `${suiteVersion}:${modelId}:${runEvaluatedAt}`) {
+  const derived = input as AgentBenchmarkReviewInput & { runKey?: unknown; humanReview?: unknown };
+  if (Object.hasOwn(derived, 'runKey')
+    && derived.runKey !== `${suiteVersion}:${modelId}:${runEvaluatedAt}`) {
     throw new TypeError('Benchmark review run key does not match its run identity.');
   }
-  if (Object.hasOwn(input, 'humanReview') && input.humanReview !== true) {
+  if (Object.hasOwn(derived, 'humanReview') && derived.humanReview !== true) {
     throw new TypeError('Benchmark review human-review marker is invalid.');
   }
   if (!Array.isArray(input.evidenceRefs) || input.evidenceRefs.length === 0
