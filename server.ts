@@ -77,6 +77,7 @@ import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { resolveConnectorHealth } from './server/integrationHealth';
+import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './server/cloudflareAiGatewayConfig';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -2724,7 +2725,17 @@ async function startServer() {
         };
       });
 
+      const gatewayConfig = resolveAiGatewayConfig(readAiGatewayEnvironment());
       const externalPlatforms = [
+        {
+          id: 'cloudflare_ai_gateway',
+          name: 'Cloudflare AI Gateway · Aether Warp Core',
+          category: 'Platform' as const,
+          configured: gatewayConfig.status.configured,
+          mode: gatewayConfig.status.state,
+          detail: gatewayConfig.status.detail,
+          enabled: gatewayConfig.status.enabled,
+        },
         {
           id: 'figma',
           name: 'Figma Design Handoff',
@@ -2762,7 +2773,7 @@ async function startServer() {
           id: item.id,
           provider: item.name,
           capability: item.category,
-          enabled: false,
+          enabled: item.id === 'cloudflare_ai_gateway' ? item.enabled : false,
           configured: item.configured,
           checkedAt,
         });
