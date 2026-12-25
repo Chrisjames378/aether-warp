@@ -20,6 +20,10 @@ export interface OpenAiResponsesRequest {
   modelId: HybridModelId;
   providerModelId: string;
   apiKey: string;
+  /** Optional Cloudflare Gateway URL for OpenAI Responses; server-side only. */
+  endpointUrl?: string;
+  /** Scoped Cloudflare AI Gateway run token; never sent to the browser. */
+  gatewayAuthToken?: string;
   prompt: string;
   systemInstruction: string;
   stream?: boolean;
@@ -286,11 +290,14 @@ export async function callOpenAiResponses(
       stream: streaming,
       nativeTools: params.nativeTools,
     });
-    const response = await fetcher('https://api.openai.com/v1/responses', {
+    const response = await fetcher(params.endpointUrl ?? 'https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${params.apiKey}`,
+        ...(params.gatewayAuthToken
+          ? { 'cf-aig-authorization': `Bearer ${params.gatewayAuthToken}` }
+          : {}),
       },
       signal: AbortSignal.timeout(Math.min(60_000, remaining)),
       body: JSON.stringify(payload),
