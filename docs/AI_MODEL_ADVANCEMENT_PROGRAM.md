@@ -379,3 +379,11 @@ This is a local aggregation utility only. It does not call providers, persist us
 - This prevents private or local endpoints from contributing to benchmark source counts; it does not establish that an accepted public HTTPS source exists, is authoritative, or supports a claim.
 - Added regression coverage for loopback, alternate numeric addresses, IPv6, internal/home/test hostnames.
 - Validation is pending until CI and preview checks complete. No live provider inference, paid spend, database mutation, merge or production deployment was performed.
+
+## Benchmark resource-bound hardening — 25 Dec 2026
+
+- Added upper bounds for suite cases, trace counts, output size, citations, tool/evidence identifiers, rule arrays and numeric assertions.
+- Restricted numeric extraction patterns and reject common catastrophic-backtracking constructs, lookarounds, backreferences, quantified wildcards and oversized patterns.
+- Added regression tests for oversized traces and unsafe regex patterns.
+- These are input/resource guards for the offline evaluator, not a guarantee against every possible hostile runtime input. Human review remains mandatory.
+- Changes are committed to `integration/aether-space-systems`; CI/preview validation is pending.
