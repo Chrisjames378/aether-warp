@@ -136,3 +136,21 @@ JSON challenge linked to the stable `propulsion-finding` claim identifier.
 The challenge is still model-generated screening. It is not independent
 experimental evidence, formal verification, authenticated reviewer approval,
 or flight certification. Human and external engineering review remain required.
+
+
+## Direct-dispatch daily budget admission (process-local)
+
+The direct specialist-dispatch endpoint now reserves the entire currently
+unspent daily budget before starting a provider call. This serialises direct
+dispatches within one server process: a concurrent direct dispatch receives
+HTTP 429 and can retry after the active request finishes. The reservation is
+released in a `finally` block on success or failure; actual reported provider
+cost is still recorded through the existing spend ledger.
+
+This is an admission lock, **not** a hard provider billing limit. A provider
+could report a cost greater than the remaining balance, and this control does
+not yet cover council, ensemble, auto-route, autonomous-cycle, fault-triage, or
+other inference paths. It is process-local and does not coordinate multiple
+server instances. Provider-enforced output limits, cross-route accounting,
+durable distributed reservations, and reconciliation for provider failures
+without usage metadata remain future work.
