@@ -13,6 +13,7 @@ import {
   selectModelForClassification,
   selectModelForSpecialist,
   runAgentEnsemble,
+  verifyProviderModelAccess,
 } from '../server/hybridRouter';
 import { MODEL_PROVIDER_CONFIG } from '../server/providerConfig';
 import { AGENT_ROLES } from '../src/shared/warpTypes';
@@ -362,4 +363,72 @@ test('dual-model ensemble halts before verification when primary exceeds its res
   const snapshot = budget.snapshot();
   assert.ok(snapshot.committed.totalTokens > snapshot.limits.maxTotalTokens);
   assert.equal(snapshot.activeReservations, 0);
+});
+
+
+test('Anthropic catalogue probe verifies exact model identity with provider-specific auth headers', async () => {
+  let observedUrl = '';
+  let observedHeaders: HeadersInit | undefined;
+  const state = await verifyProviderModelAccess(
+    'Anthropic',
+    'claude-test-verified',
+    'anthropic-secret-test',
+    async (input, init) => {
+      observedUrl = String(input);
+      observedHeaders = init?.headers;
+      return new Response(JSON.stringify({
+        data: [{ id: 'claude-test-verified', type: 'model' }],
+        has_more: false,
+      }), { status: 200 });
+    },
+  );
+  const headers = new Headers(observedHeaders);
+  assert.equal(state, 'model-verified');
+  assert.equal(observedUrl, 'https://api.anthropic.com/v1/models?limit=100');
+  assert.equal(headers.get('x-api-key'), 'anthropic-secret-test');
+  assert.equal(headers.get('anthropic-version'), '2023-06-01');
+  assert.equal(headers.get('authorization'), null);
+});
+
+test('provider catalogue probes reject mismatched model IDs and missing chat capability', async () => {
+  const mismatch = await verifyProviderModelAccess(
+    'Groq',
+    'groq-test-model',
+    'groq-secret-test',
+    async () => new Response(JSON.stringify({
+      data: [{ id: 'different-groq-model', object: 'model' }],
+    }), { status: 200 }),
+  );
+  const missingChat = await verifyProviderModelAccess(
+    'Mistral',
+    'mistral-test-model',
+    'mistral-secret-test',
+    async () => new Response(JSON.stringify({
+      data: [{
+        id: 'mistral-test-model',
+        capabilities: { completion_chat: false, completion_fim: true },
+      }],
+    }), { status: 200 }),
+  );
+  assert.equal(mismatch, 'model-unavailable');
+  assert.equal(missingChat, 'model-unavailable');
+});
+
+test('provider catalogue probe requires a valid collection and Cohere chat capability', async () => {
+  const malformed = await verifyProviderModelAccess(
+    'DeepSeek',
+    'deepseek-test-model',
+    'deepseek-secret-test',
+    async () => new Response(JSON.stringify({ items: [] }), { status: 200 }),
+  );
+  const cohere = await verifyProviderModelAccess(
+    'Cohere',
+    'cohere-test-model',
+    'cohere-secret-test',
+    async () => new Response(JSON.stringify({
+      models: [{ name: 'cohere-test-model', endpoints: ['chat', 'embed'] }],
+    }), { status: 200 }),
+  );
+  assert.equal(malformed, 'configured-unverified');
+  assert.equal(cohere, 'model-verified');
 });
