@@ -73,7 +73,9 @@ export function buildIntegrationAgentStatuses(
       agentRole: agent.agentRole,
       capabilities: [...agent.capabilities],
       approvalBoundary: agent.approvalBoundary,
-      connectionScope: 'ChatGPT connector session only',
+      connectionScope: isCloudflare && enabled && configured
+        ? 'Aether Warp server-side Cloudflare AI Gateway configuration'
+        : 'ChatGPT connector session only',
       runtimeIntegrated: enabled && configured,
       healthState: health.state,
       verification: health.verification,
