@@ -17,15 +17,13 @@ const validRun = () => ({
     uncertainty: 'Simulation only; no experimental validation is implied.',
   }],
   budget: {
-    maxInputTokens: 20_000,
-    maxOutputTokens: 8_000,
+    maxTotalTokens: 28_000,
     maxToolCalls: 12,
     maxDurationMs: 60_000,
     maxCostUsd: 2,
   },
   usage: {
-    inputTokens: 2_000,
-    outputTokens: 800,
+    totalTokens: 2_800,
     toolCalls: 2,
     durationMs: 2_000,
     costUsd: 0.12,
@@ -71,7 +69,7 @@ test('agent run envelope rejects invalid timestamps and inconsistent lifecycle s
 
 test('agent run envelope rejects usage beyond any declared budget', () => {
   assert.throws(() => validateAgentRunEnvelope({
-    ...validRun(), usage: { ...validRun().usage, outputTokens: 8_001 },
+    ...validRun(), usage: { ...validRun().usage, totalTokens: 28_001 },
   }), /exceeds its declared budget/);
   assert.throws(() => validateAgentRunEnvelope({
     ...validRun(), usage: { ...validRun().usage, costUsd: Number.POSITIVE_INFINITY },
