@@ -77,6 +77,7 @@ import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
+import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { DailyBudgetAdmissionLedger } from './server/dailyBudgetAdmission';
 import { parseSafetyVerdict } from './server/agentSafetyVerdict';
 import { parseAgentChallenge } from './server/agentChallenge';
@@ -2323,12 +2324,29 @@ async function startServer() {
     try {
       const runStartedAt = new Date();
       const nativeTools = buildNativeToolsForAgent(role);
+      const workflowBudget = new AgentWorkflowBudget({
+        maxTotalTokens: 100_000,
+        maxToolCalls: nativeTools.maxCalls,
+        maxCostUsd: Math.max(0, missionState.budgetUsd - missionState.dailySpendUsd),
+      });
+      const workflowReservationId = 'direct-primary-001';
+      workflowBudget.reserve(workflowReservationId, {
+        totalTokens: 100_000,
+        toolCalls: nativeTools.maxCalls,
+        costUsd: Math.max(0, missionState.budgetUsd - missionState.dailySpendUsd),
+      });
       const execRes = await callHybridModelWithFallback(
         overrideModel,
         fullPrompt,
         AGENT_SYSTEM_TEMPLATES[role],
         { allowOfflineFallback, nativeTools },
       );
+      const workflowSettlement = workflowBudget.settle(workflowReservationId, {
+        totalTokens: execRes.tokens,
+        toolCalls: (execRes.toolCallsExecuted ?? []).length,
+        costUsd: execRes.costUsd,
+      });
+      const workflowBudgetSnapshot = workflowBudget.snapshot();
       const runFinishedAt = new Date();
       const runEnvelope = validateAgentRunEnvelope({
         runId: crypto.randomUUID(),
@@ -2374,7 +2392,17 @@ async function startServer() {
         log: logEntry,
         timestamp: new Date().toISOString(),
       };
-      res.json({ ...payload, run: runEnvelope });
+      res.json({
+        ...payload,
+        run: runEnvelope,
+        workflowBudget: {
+          withinReservation: workflowSettlement.withinReservation,
+          withinLimits: workflowSettlement.workflowWithinLimits,
+          committed: workflowBudgetSnapshot.committed,
+          remaining: workflowBudgetSnapshot.remaining,
+          exhausted: workflowBudgetSnapshot.exhausted,
+        },
+      });
     } catch (err) {
       const formatted =
         err instanceof HybridRouterError
