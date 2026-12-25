@@ -132,7 +132,7 @@ export function IntegrationsHubModal({
                 Unified Integrations &amp; Outreach Hub
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Live server integrations, webhook triggers, science feeds, and public pitch link
+                13 specialist engineers plus 15 provider integration agents, with explicit runtime and approval boundaries
               </p>
             </div>
           </div>
@@ -236,7 +236,7 @@ export function IntegrationsHubModal({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
-                Connected Stack &amp; Actions
+                Integration Agent Roster &amp; Live Diagnostics
               </h3>
               <button
                 type="button"
@@ -290,6 +290,24 @@ export function IntegrationsHubModal({
                       </span>
                     </div>
                     <p className="text-[11px] font-mono text-cyan-400">{item.mode}</p>
+                    {item.agentRole && (
+                      <p className="text-[10px] font-mono uppercase tracking-wider text-violet-300">
+                        Agent role · {item.agentRole}
+                      </p>
+                    )}
+                    {item.capabilities && item.capabilities.length > 0 && (
+                      <p className="text-[10px] text-slate-400 leading-snug">
+                        Scope · {item.capabilities.join(' · ')}
+                      </p>
+                    )}
+                    {item.connectionScope && (
+                      <p className="text-[10px] text-slate-500">Access boundary · {item.connectionScope}</p>
+                    )}
+                    {item.approvalBoundary && (
+                      <p className="text-[10px] text-amber-300/80 leading-snug">
+                        Approval gate · {item.approvalBoundary}
+                      </p>
+                    )}
                     <p className="text-xs text-slate-400 leading-snug">{item.detail}</p>
                     {item.healthState && item.healthDetail && (
                       <p className="text-[10px] text-slate-500 leading-snug">
