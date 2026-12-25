@@ -240,3 +240,19 @@ test('provider probes reject successful HTTP responses with a mismatched or inco
     new Response(JSON.stringify({ name: 'models/gemini-no-generation', supportedGenerationMethods: ['embedContent'] }), { status: 200 }));
   assert.equal(geminiNoGeneration, 'model-unavailable');
 });
+
+
+test('provider probe caches are isolated by full credential fingerprint, not a shared key suffix', async () => {
+  let calls = 0;
+  const first = await verifyOpenAiModelAccess('gpt-cache-isolation-model', 'credential-A-same-suffix', async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ id: 'gpt-cache-isolation-model' }), { status: 200 });
+  });
+  const second = await verifyOpenAiModelAccess('gpt-cache-isolation-model', 'credential-B-same-suffix', async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ id: 'different-model' }), { status: 200 });
+  });
+  assert.equal(first, 'model-verified');
+  assert.equal(second, 'model-unavailable');
+  assert.equal(calls, 2);
+});
