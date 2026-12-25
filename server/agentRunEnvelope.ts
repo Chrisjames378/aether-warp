@@ -2,16 +2,14 @@ export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'bu
 export type AgentEvidenceClass = 'measured' | 'derived' | 'simulated' | 'hypothesis' | 'not_verified';
 
 export interface AgentRunBudget {
-  maxInputTokens: number;
-  maxOutputTokens: number;
+  maxTotalTokens: number;
   maxToolCalls: number;
   maxDurationMs: number;
   maxCostUsd: number;
 }
 
 export interface AgentRunUsage {
-  inputTokens: number;
-  outputTokens: number;
+  totalTokens: number;
   toolCalls: number;
   durationMs: number;
   costUsd: number;
@@ -108,14 +106,13 @@ function requireFiniteNumber(
 
 function validateBudget(value: unknown): AgentRunBudget {
   if (!isRecord(value)) throw new TypeError('Agent run budget must be an object.');
-  const keys = ['maxInputTokens', 'maxOutputTokens', 'maxToolCalls', 'maxDurationMs', 'maxCostUsd'];
+  const keys = ['maxTotalTokens', 'maxToolCalls', 'maxDurationMs', 'maxCostUsd'];
   assertExactKeys(value, keys, 'budget');
   if (keys.some((key) => !Object.hasOwn(value, key))) {
     throw new TypeError('Agent run budget is missing a required limit.');
   }
   return Object.freeze({
-    maxInputTokens: requireFiniteNumber(value.maxInputTokens, 'budget.maxInputTokens', MAX_TOKENS, true),
-    maxOutputTokens: requireFiniteNumber(value.maxOutputTokens, 'budget.maxOutputTokens', MAX_TOKENS, true),
+    maxTotalTokens: requireFiniteNumber(value.maxTotalTokens, 'budget.maxTotalTokens', MAX_TOKENS, true),
     maxToolCalls: requireFiniteNumber(value.maxToolCalls, 'budget.maxToolCalls', MAX_TOOL_CALLS, true),
     maxDurationMs: requireFiniteNumber(value.maxDurationMs, 'budget.maxDurationMs', MAX_DURATION_MS, true),
     maxCostUsd: requireFiniteNumber(value.maxCostUsd, 'budget.maxCostUsd', MAX_COST_USD),
@@ -124,14 +121,13 @@ function validateBudget(value: unknown): AgentRunBudget {
 
 function validateUsage(value: unknown): AgentRunUsage {
   if (!isRecord(value)) throw new TypeError('Agent run usage must be an object.');
-  const keys = ['inputTokens', 'outputTokens', 'toolCalls', 'durationMs', 'costUsd'];
+  const keys = ['totalTokens', 'toolCalls', 'durationMs', 'costUsd'];
   assertExactKeys(value, keys, 'usage');
   if (keys.some((key) => !Object.hasOwn(value, key))) {
     throw new TypeError('Agent run usage is missing a required measurement.');
   }
   return Object.freeze({
-    inputTokens: requireFiniteNumber(value.inputTokens, 'usage.inputTokens', MAX_TOKENS, true),
-    outputTokens: requireFiniteNumber(value.outputTokens, 'usage.outputTokens', MAX_TOKENS, true),
+    totalTokens: requireFiniteNumber(value.totalTokens, 'usage.totalTokens', MAX_TOKENS, true),
     toolCalls: requireFiniteNumber(value.toolCalls, 'usage.toolCalls', MAX_TOOL_CALLS, true),
     durationMs: requireFiniteNumber(value.durationMs, 'usage.durationMs', MAX_DURATION_MS, true),
     costUsd: requireFiniteNumber(value.costUsd, 'usage.costUsd', MAX_COST_USD),
@@ -212,9 +208,8 @@ export function validateAgentRunEnvelope(input: unknown): AgentRunEnvelope {
   const budget = validateBudget(input.budget);
   const usage = validateUsage(input.usage);
 
-  if (usage.inputTokens > budget.maxInputTokens || usage.outputTokens > budget.maxOutputTokens
-    || usage.toolCalls > budget.maxToolCalls || usage.durationMs > budget.maxDurationMs
-    || usage.costUsd > budget.maxCostUsd) {
+  if (usage.totalTokens > budget.maxTotalTokens || usage.toolCalls > budget.maxToolCalls
+    || usage.durationMs > budget.maxDurationMs || usage.costUsd > budget.maxCostUsd) {
     throw new TypeError('Agent run reported usage exceeds its declared budget.');
   }
   if (finishedAt && Date.parse(finishedAt) < Date.parse(startedAt)) {
@@ -227,8 +222,7 @@ export function validateAgentRunEnvelope(input: unknown): AgentRunEnvelope {
     throw new TypeError(`Agent run status ${status} cannot include finishedAt.`);
   }
   if (status === 'budget_exhausted'
-    && usage.inputTokens < budget.maxInputTokens
-    && usage.outputTokens < budget.maxOutputTokens
+    && usage.totalTokens < budget.maxTotalTokens
     && usage.toolCalls < budget.maxToolCalls
     && usage.durationMs < budget.maxDurationMs
     && usage.costUsd < budget.maxCostUsd) {
