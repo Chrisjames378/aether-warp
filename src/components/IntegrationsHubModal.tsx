@@ -158,7 +158,7 @@ export function IntegrationsHubModal({
                 Unified Integrations &amp; Outreach Hub
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                13 specialist engineers plus 15 provider integration agents, with explicit runtime and approval boundaries
+                13 specialist engineers plus 15 registered provider roles; live runtime connections are reported separately
               </p>
             </div>
           </div>
@@ -328,9 +328,16 @@ export function IntegrationsHubModal({
                     </div>
                     <p className="text-[11px] font-mono text-cyan-400">{item.mode}</p>
                     {item.agentRole && (
-                      <p className="text-[10px] font-mono uppercase tracking-wider text-violet-300">
-                        Agent role · {item.agentRole}
-                      </p>
+                      <>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-violet-300">
+                          Registered role · {item.agentRole}
+                        </p>
+                        <p className={`text-[10px] font-mono ${item.runtimeIntegrated === true ? 'text-emerald-300' : 'text-amber-300'}`}>
+                          {item.runtimeIntegrated === true
+                            ? 'App runtime · Integrated'
+                            : 'App runtime · Not connected (role registration only)'}
+                        </p>
+                      </>
                     )}
                     {item.capabilities && item.capabilities.length > 0 && (
                       <p className="text-[10px] text-slate-400 leading-snug">
