@@ -1024,7 +1024,7 @@ export async function isModelRouteEligible(modelId: HybridModelId): Promise<bool
 
   if (modelId === 'ollama-local') {
     const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
-    const targetModel = MODEL_PROVIDER_CONFIG[modelId].targetModel;
+    const targetModel = readValidEnvSecret('OLLAMA_MODEL') ?? MODEL_PROVIDER_CONFIG[modelId].targetModel;
     if (!ollamaUrl || !targetModel) return false;
     return (await verifyOllamaModelAccess(ollamaUrl, targetModel)) === 'model-verified';
   }
@@ -1095,7 +1095,7 @@ export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[
 
     if (item.id === 'ollama-local') {
       const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
-      const targetModel = MODEL_PROVIDER_CONFIG[item.id].targetModel;
+      const targetModel = readValidEnvSecret('OLLAMA_MODEL') ?? MODEL_PROVIDER_CONFIG[item.id].targetModel;
       const availabilityState = ollamaUrl && targetModel
         ? await verifyOllamaModelAccess(ollamaUrl, targetModel)
         : 'credential-missing';
@@ -1843,7 +1843,7 @@ export async function invokeSingleModel(
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({
-          model: 'llama3',
+          model: readValidEnvSecret('OLLAMA_MODEL') ?? cfg.targetModel ?? 'llama3:latest',
           prompt: `${systemInstruction}\n\n${prompt}`,
           stream: false,
         }),
