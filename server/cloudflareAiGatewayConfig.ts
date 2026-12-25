@@ -96,6 +96,9 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
   const accountId = env.accountId!.trim();
   const token = env.token!.trim();
   const expectedBaseUrl = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/openai`;
+  const normalizedBaseUrl = url?.toString().endsWith('/')
+    ? url.toString().slice(0, -1)
+    : url?.toString();
   if (
     accountId !== env.accountId ||
     !ACCOUNT_ID_PATTERN.test(accountId) ||
@@ -104,7 +107,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
     token !== env.token ||
     token.length < MIN_TOKEN_LENGTH ||
     !url ||
-    url.toString().replace(/\\/$/, '') !== expectedBaseUrl
+    normalizedBaseUrl !== expectedBaseUrl
   ) {
     return {
       config: null,
@@ -120,7 +123,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
   }
 
   return {
-    config: { accountId, gatewayId, token, baseUrl: url.toString().replace(/\/$/, '') },
+    config: { accountId, gatewayId, token, baseUrl: normalizedBaseUrl! },
     status: {
       state: 'ready-to-probe',
       enabled: true,
