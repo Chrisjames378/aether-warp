@@ -76,6 +76,7 @@ import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
+import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { resolveConnectorHealth } from './server/integrationHealth';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './server/cloudflareAiGatewayConfig';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
@@ -2302,6 +2303,7 @@ async function startServer() {
     const fullPrompt = `Active Target: ${missionState.targetSystem} (${missionState.targetDistanceLy} ly) at ${missionState.warpFactor}c.\nDirective: ${prompt}\n${memoryCtx}\n${toolCtx}`;
 
     try {
+      const runStartedAt = new Date();
       const nativeTools = buildNativeToolsForAgent(role);
       const execRes = await callHybridModelWithFallback(
         overrideModel,
@@ -2309,6 +2311,28 @@ async function startServer() {
         AGENT_SYSTEM_TEMPLATES[role],
         { allowOfflineFallback, nativeTools },
       );
+      const runFinishedAt = new Date();
+      const runEnvelope = validateAgentRunEnvelope({
+        runId: crypto.randomUUID(),
+        workflowVersion: 'orchestration-v2',
+        status: 'completed',
+        startedAt: runStartedAt.toISOString(),
+        finishedAt: runFinishedAt.toISOString(),
+        taskIds: [`direct-dispatch-${runStartedAt.getTime()}`],
+        claims: [],
+        budget: {
+          maxTotalTokens: 100_000,
+          maxToolCalls: nativeTools.maxCalls,
+          maxDurationMs: 45_000,
+          maxCostUsd: missionState.budgetUsd,
+        },
+        usage: {
+          totalTokens: execRes.tokens,
+          toolCalls: (execRes.toolCallsExecuted ?? []).length,
+          durationMs: Math.max(0, runFinishedAt.getTime() - runStartedAt.getTime()),
+          costUsd: execRes.costUsd,
+        },
+      });
       agentMemory.record(role, execRes.text, execRes.modelId);
       const logEntry = await appendAgentLog(
         role,
@@ -2332,7 +2356,7 @@ async function startServer() {
         log: logEntry,
         timestamp: new Date().toISOString(),
       };
-      res.json(payload);
+      res.json({ ...payload, run: runEnvelope });
     } catch (err) {
       const formatted =
         err instanceof HybridRouterError
