@@ -56,11 +56,12 @@ CF_AIG_GATEWAY_ID=aether-warp-core
 CF_AIG_TOKEN=
 CF_AIG_BASE_URL=
 AI_GATEWAY_ENABLED=false
+CF_AIG_BILLING_MODE_CONFIRMED=
 ```
 
 - `CF_AIG_TOKEN` must be a dedicated gateway access token, not a Cloudflare Global API key.
 - Never put these variables in a `VITE_*` variable, browser bundle, checked-in secret, client storage or public logs.
-- Keep `AI_GATEWAY_ENABLED=false` until the adapter and tests are merged and a real token is configured.
+- Keep `AI_GATEWAY_ENABLED=false` until the adapter and tests are merged, a real token is configured, and the gateway is verified as BYOK-only. The app additionally requires `CF_AIG_BILLING_MODE_CONFIRMED=byok-only` as an explicit owner attestation; this flag is not an API probe and must never be set while Cloudflare reports `byok_only=false`.
 - The gateway was created with authentication enabled. Do not disable authentication.
 - Do not enable Cloudflare Unified Billing or purchase credits as part of this free-first setup. BYOK/provider billing and any inference spend must remain explicit and budgeted.
 
@@ -78,4 +79,4 @@ All agent work remains subject to role-scoped tools, explicit budgets, bounded r
 
 ## Current boundary
 
-Creating the gateway did not connect live inference, add provider credentials, configure a custom domain, enable paid billing, change production deployment, or modify a database. The application adapter is implemented and covered by deterministic tests, but the live route remains disabled and unverified until a dedicated gateway-scoped token is configured and approved. No live provider request has been made through this integration.
+Creating the gateway did not connect live inference, add provider credentials, configure a custom domain, enable paid billing, change production deployment, or modify a database. The application adapter is implemented and covered by deterministic tests. It now fails closed unless the dedicated gateway token is configured and an explicit BYOK-only billing attestation is supplied. The live route remains disabled and unverified; the latest Cloudflare API audit reports `byok_only=false`, so the attestation must remain blank until that account setting is corrected and re-verified. No live provider request has been made through this integration.
