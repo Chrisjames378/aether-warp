@@ -12,9 +12,12 @@ import {
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
   selectModelForSpecialist,
+  runAgentEnsemble,
 } from '../server/hybridRouter';
 import { MODEL_PROVIDER_CONFIG } from '../server/providerConfig';
 import { AGENT_ROLES } from '../src/shared/warpTypes';
+import { AgentWorkflowBudget } from '../server/agentWorkflowBudget';
+
 
 const frontierIds = [
   'openai-gpt-6.3-astra',
@@ -314,4 +317,49 @@ test('routing excludes configured OpenAI and Gemini models until exact provider 
     if (oldGroq === undefined) delete process.env.GROQ_API_KEY;
     else process.env.GROQ_API_KEY = oldGroq;
   }
+});
+
+
+test('dual-model ensemble settles primary and verifier usage in one shared workflow budget', async () => {
+  const budget = new AgentWorkflowBudget({
+    maxTotalTokens: 50_000,
+    maxToolCalls: 20,
+    maxCostUsd: 0.01,
+  });
+  const result = await runAgentEnsemble({
+    role: 'Propulsion Physicist',
+    prompt: 'Summarize the distinction between a hypothesis and an experimentally verified result.',
+    primaryModel: 'local-echo',
+    verifierModel: 'local-echo',
+    workflowBudget: budget,
+  });
+  const snapshot = budget.snapshot();
+  assert.equal(result.primary.modelId, 'local-echo');
+  assert.equal(result.verifier.modelId, 'local-echo');
+  assert.ok(snapshot.committed.totalTokens > 0);
+  assert.equal(snapshot.committed.toolCalls, 0);
+  assert.equal(snapshot.committed.costUsd, 0);
+  assert.equal(snapshot.activeReservations, 0);
+  assert.equal(snapshot.exhausted, false);
+});
+
+test('dual-model ensemble halts before verification when primary exceeds its reservation', async () => {
+  const budget = new AgentWorkflowBudget({
+    maxTotalTokens: 20,
+    maxToolCalls: 20,
+    maxCostUsd: 0.01,
+  });
+  await assert.rejects(
+    runAgentEnsemble({
+      role: 'Propulsion Physicist',
+      prompt: 'A deliberately long prompt '.repeat(40),
+      primaryModel: 'local-echo',
+      verifierModel: 'local-echo',
+      workflowBudget: budget,
+    }),
+    /exceeded its reserved workflow budget/,
+  );
+  const snapshot = budget.snapshot();
+  assert.ok(snapshot.committed.totalTokens > snapshot.limits.maxTotalTokens);
+  assert.equal(snapshot.activeReservations, 0);
 });
