@@ -50,3 +50,18 @@ test('integration status output contains no credentials or provider secrets', ()
   const serialized = JSON.stringify(buildIntegrationAgentStatuses('2026-12-25T10:00:00.000Z'));
   assert.doesNotMatch(serialized, /api[_-]?key|bearer\s|password|secret\s*[:=]|connection[_-]?string/i);
 });
+
+test('enabled Cloudflare Gateway reports its app-side scope rather than a ChatGPT connector session', () => {
+  const items = buildIntegrationAgentStatuses('2026-12-26T00:00:00.000Z', {
+    configured: true,
+    enabled: true,
+    state: 'configured-unverified',
+    detail: 'Gateway configuration is present; live provider verification has not run.',
+  });
+  const cloudflare = items.find((item) => item.id === 'integration_agent_cloudflare');
+  assert.ok(cloudflare);
+  assert.equal(cloudflare.runtimeIntegrated, true);
+  assert.equal(cloudflare.connectionScope, 'Aether Warp server-side Cloudflare AI Gateway configuration');
+  assert.equal(cloudflare.healthState, 'configured-unverified');
+  assert.equal(cloudflare.verification, 'not-run');
+});
