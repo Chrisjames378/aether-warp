@@ -509,10 +509,23 @@ export async function streamHybridModelWithFallback(
 
   let firstErr: Error | null = null;
   for (const candidate of candidates) {
+    let emittedOutput = false;
     try {
-      return await streamSingleModel(candidate, prompt, systemInstruction, onToken);
+      return await streamSingleModel(candidate, prompt, systemInstruction, (delta) => {
+        emittedOutput = true;
+        onToken(delta);
+      });
     } catch (err) {
-      if (!firstErr) firstErr = err instanceof Error ? err : new Error('Stream failed');
+      const candidateError = err instanceof Error ? err : new Error('Stream failed');
+      // Once bytes have reached the caller, switching providers would splice
+      // two independent model responses into one stream. Fail closed instead.
+      if (emittedOutput) {
+        throw new HybridRouterError(
+          `Streaming provider ${candidate} failed after output began; automatic fallback was stopped to prevent a mixed response.`,
+          502,
+        );
+      }
+      if (!firstErr) firstErr = candidateError;
     }
   }
 
