@@ -30,6 +30,7 @@ import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './gemini
 import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './nativeAgentTools';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 import { AgentWorkflowBudget } from './agentWorkflowBudget';
+import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1546,7 +1547,7 @@ export async function callOpenAiCompatibleProvider(params: {
   };
 }
 
-export async function invokeSingleModel(
+async function invokeSingleModelInternal(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
@@ -1759,6 +1760,8 @@ export async function invokeSingleModel(
         modelId,
         provider: 'Anthropic',
         tokens,
+        inputTokens: Number.isFinite(data.usage?.input_tokens) ? data.usage!.input_tokens : undefined,
+        outputTokens: Number.isFinite(data.usage?.output_tokens) ? data.usage!.output_tokens : undefined,
         costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
         latencyMs: Date.now() - started,
       };
@@ -1869,6 +1872,30 @@ export async function invokeSingleModel(
   }
 
   throw new HybridRouterError(`Unsupported hybrid model: ${modelId}`, 400);
+}
+
+/**
+ * Records operational metadata only. Prompts, instructions, model output,
+ * citations, native-tool arguments/results and credentials are never retained.
+ * Cost is explicitly labelled as an estimate; no provider-reported dollar
+ * charge is available in the current adapters.
+ */
+export async function invokeSingleModel(
+  modelId: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  options: { nativeTools?: NativeAgentToolBundle } = {},
+): Promise<HybridCallResult> {
+  const started = Date.now();
+  try {
+    const result = await invokeSingleModelInternal(modelId, prompt, systemInstruction, options);
+    recordModelCallSuccess(result);
+    return result;
+  } catch (error) {
+    const provider = MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown';
+    recordModelCallFailure(modelId, provider, Date.now() - started, error);
+    throw error;
+  }
 }
 
 const FAILOVER_ORDER: readonly HybridModelId[] = [
