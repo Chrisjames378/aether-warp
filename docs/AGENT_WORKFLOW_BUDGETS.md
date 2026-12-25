@@ -27,10 +27,15 @@ The existing per-response output-token ceiling remains a separate control. Aggre
 - Direct specialist dispatch: integrated with one workflow-scoped reservation and provider-reported settlement.
 - Council stages: integrated with one shared in-memory ledger across the sequential specialist stages. Each stage reserves token/tool/cost capacity before inference, settles with reported usage, and stops later stages when a reservation is exceeded or aggregate capacity is exhausted.
 - Primary/verifier/critic concurrency within a shared workflow: not yet integrated as a parallel shared-budget workflow.
-- Autonomous cycles, streaming, retries, fallback calls, and per-native-tool-round accounting: not yet integrated as one aggregate workflow.
+- Autonomous research cycles: integrated with one shared in-memory ledger across the 13 sequential specialist stages. Each stage reserves capacity before inference and settles with provider-reported usage; overruns halt the cycle, and a budget halt cannot advance research progress or milestones.
+- Streaming, retries, fallback calls, and per-native-tool-round accounting: not yet integrated as one aggregate workflow.
 - Budget snapshots are returned with direct-dispatch responses; they are ephemeral and do not persist after the request.
 
 
+
+### Autonomous-cycle workflow details
+
+The autonomous research cycle now uses one ledger across Mission Planner, Director, Propulsion Physicist, Red-Team Critic, Naval CAD, Exo-Suit BioMed, Astrophysics Nav, Colony Robotics, Quantum Metrologist, Materials Scientist, Flight Ops Surgeon, Interstellar Diplomat, and Fleet Safety Officer. The ledger reserves from a 100,000-token ceiling, the sum of each role's configured native-tool call ceilings, and the remaining daily USD allowance. Before each stage, it reserves up to 25,000 tokens, the role's native-tool ceiling, and an equal share of the remaining cost allowance. Actual usage is settled after each provider call. If a stage exceeds its reservation or aggregate capacity, the cycle halts; the cycle cannot increment completed-cycle research progress or trigger milestones. The ledger is request-local and does not provide provider-side hard spend enforcement or durable cross-process accounting.
 
 ### Council workflow details
 
