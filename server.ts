@@ -2701,6 +2701,13 @@ async function startServer() {
       return;
     }
 
+    const ensembleTools = buildNativeToolsForAgent(role);
+    const workflowBudget = new AgentWorkflowBudget({
+      maxTotalTokens: 50_000,
+      maxToolCalls: ensembleTools.maxCalls,
+      maxCostUsd: Math.max(0, missionState.budgetUsd - missionState.dailySpendUsd),
+    });
+    let spendSettled = false;
     try {
       const result = await runAgentEnsemble({
         role,
@@ -2709,9 +2716,12 @@ async function startServer() {
         verifierModel,
         divergenceTolerance,
         allowOfflineFallback,
-        nativeTools: buildNativeToolsForAgent(role),
+        nativeTools: ensembleTools,
+        workflowBudget,
       });
-      addSpend(result.totalCostUsd);
+      const budgetSnapshot = workflowBudget.snapshot();
+      addSpend(budgetSnapshot.committed.costUsd);
+      spendSettled = true;
       await appendAgentLog(
         role,
         `[Ensemble · ${result.diverged ? 'Verifier Won' : 'Consensus'}] ${result.finalOutput.slice(0, 180)}`,
@@ -2725,13 +2735,17 @@ async function startServer() {
         },
       );
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
-      res.json(result);
+      res.json({ ...result, workflowBudget: budgetSnapshot });
     } catch (err) {
+      if (!spendSettled) {
+        const committedCost = workflowBudget.snapshot().committed.costUsd;
+        if (committedCost > 0) addSpend(committedCost);
+      }
       const formatted =
         err instanceof HybridRouterError
           ? { statusCode: err.statusCode, message: err.message }
           : formatUpstreamApiError(err);
-      res.status(formatted.statusCode).json({ error: formatted.message });
+      res.status(formatted.statusCode).json({ error: formatted.message, workflowBudget: workflowBudget.snapshot() });
     }
   });
 
