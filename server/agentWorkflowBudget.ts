@@ -1,0 +1,153 @@
+export interface AgentWorkflowBudgetLimits {
+  maxTotalTokens: number;
+  maxToolCalls: number;
+  maxCostUsd: number;
+}
+
+export interface AgentWorkflowUsage {
+  totalTokens: number;
+  toolCalls: number;
+  costUsd: number;
+}
+
+export interface AgentWorkflowReservation extends AgentWorkflowUsage {
+  reservationId: string;
+}
+
+export interface AgentWorkflowBudgetSnapshot {
+  limits: Readonly<AgentWorkflowBudgetLimits>;
+  committed: Readonly<AgentWorkflowUsage>;
+  reserved: Readonly<AgentWorkflowUsage>;
+  remaining: Readonly<AgentWorkflowUsage>;
+  exhausted: boolean;
+  activeReservations: number;
+}
+
+const MAX_TOKENS = 100_000_000;
+const MAX_TOOL_CALLS = 100_000;
+const MAX_COST_USD = 1_000_000;
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
+
+function finiteNonNegative(value: unknown, field: string, max: number, integer = false): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max
+    || (integer && !Number.isSafeInteger(value))) {
+    throw new TypeError(`Workflow budget ${field} must be a finite non-negative ${integer ? 'integer' : 'number'} no greater than ${max}.`);
+  }
+  return value;
+}
+
+function validateUsage(value: AgentWorkflowUsage, prefix: string): AgentWorkflowUsage {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`Workflow budget ${prefix} must be an object.`);
+  }
+  const keys = Object.keys(value);
+  if (keys.some((key) => !['totalTokens', 'toolCalls', 'costUsd'].includes(key))
+    || !['totalTokens', 'toolCalls', 'costUsd'].every((key) => Object.hasOwn(value, key))) {
+    throw new TypeError(`Workflow budget ${prefix} contains missing or unsupported fields.`);
+  }
+  return {
+    totalTokens: finiteNonNegative(value.totalTokens, `${prefix}.totalTokens`, MAX_TOKENS, true),
+    toolCalls: finiteNonNegative(value.toolCalls, `${prefix}.toolCalls`, MAX_TOOL_CALLS, true),
+    costUsd: finiteNonNegative(value.costUsd, `${prefix}.costUsd`, MAX_COST_USD),
+  };
+}
+
+const ZERO = (): AgentWorkflowUsage => ({ totalTokens: 0, toolCalls: 0, costUsd: 0 });
+const add = (a: AgentWorkflowUsage, b: AgentWorkflowUsage): AgentWorkflowUsage => ({
+  totalTokens: a.totalTokens + b.totalTokens,
+  toolCalls: a.toolCalls + b.toolCalls,
+  costUsd: a.costUsd + b.costUsd,
+});
+
+/**
+ * In-memory, workflow-scoped admission accounting for sequential or parallel
+ * agent stages. Callers must settle with provider-reported usage; estimates
+ * are reservations only and are never reported as actual consumption.
+ *
+ * This object is process-local. It is not a provider billing cap, durable
+ * ledger, cross-process lock, or substitute for provider-side spend limits.
+ */
+export class AgentWorkflowBudget {
+  private readonly limits: Readonly<AgentWorkflowBudgetLimits>;
+  private committed: AgentWorkflowUsage = ZERO();
+  private readonly reservations = new Map<string, AgentWorkflowUsage>();
+
+  constructor(limits: AgentWorkflowBudgetLimits) {
+    this.limits = Object.freeze({
+      maxTotalTokens: finiteNonNegative(limits.maxTotalTokens, 'maxTotalTokens', MAX_TOKENS, true),
+      maxToolCalls: finiteNonNegative(limits.maxToolCalls, 'maxToolCalls', MAX_TOOL_CALLS, true),
+      maxCostUsd: finiteNonNegative(limits.maxCostUsd, 'maxCostUsd', MAX_COST_USD),
+    });
+  }
+
+  reserve(reservationId: string, estimate: AgentWorkflowUsage): AgentWorkflowReservation {
+    if (typeof reservationId !== 'string' || !ID.test(reservationId)) {
+      throw new TypeError('Workflow budget reservationId must be a valid opaque identifier.');
+    }
+    if (this.reservations.has(reservationId)) {
+      throw new Error('Workflow budget reservation ID is already active.');
+    }
+    const requested = validateUsage(estimate, 'estimate');
+    const reserved = this.sumReservations();
+    const projected = add(add(this.committed, reserved), requested);
+    if (projected.totalTokens > this.limits.maxTotalTokens
+      || projected.toolCalls > this.limits.maxToolCalls
+      || projected.costUsd > this.limits.maxCostUsd) {
+      throw new Error('Workflow budget admission denied: the requested reservation exceeds remaining aggregate capacity.');
+    }
+    this.reservations.set(reservationId, requested);
+    return Object.freeze({ reservationId, ...requested });
+  }
+
+  settle(reservationId: string, actualUsage: AgentWorkflowUsage): Readonly<{
+    withinReservation: boolean;
+    workflowWithinLimits: boolean;
+    actual: Readonly<AgentWorkflowUsage>;
+  }> {
+    const reserved = this.reservations.get(reservationId);
+    if (!reserved) throw new Error('Workflow budget reservation is missing or already settled.');
+    const actual = validateUsage(actualUsage, 'actualUsage');
+    this.reservations.delete(reservationId);
+    this.committed = add(this.committed, actual);
+    const withinReservation = actual.totalTokens <= reserved.totalTokens
+      && actual.toolCalls <= reserved.toolCalls
+      && actual.costUsd <= reserved.costUsd;
+    const withinLimits = this.committed.totalTokens <= this.limits.maxTotalTokens
+      && this.committed.toolCalls <= this.limits.maxToolCalls
+      && this.committed.costUsd <= this.limits.maxCostUsd;
+    return Object.freeze({
+      withinReservation,
+      workflowWithinLimits: withinLimits,
+      actual: Object.freeze({ ...actual }),
+    });
+  }
+
+  release(reservationId: string): boolean {
+    return this.reservations.delete(reservationId);
+  }
+
+  snapshot(): AgentWorkflowBudgetSnapshot {
+    const reserved = this.sumReservations();
+    const usedAndReserved = add(this.committed, reserved);
+    return Object.freeze({
+      limits: this.limits,
+      committed: Object.freeze({ ...this.committed }),
+      reserved: Object.freeze({ ...reserved }),
+      remaining: Object.freeze({
+        totalTokens: Math.max(0, this.limits.maxTotalTokens - usedAndReserved.totalTokens),
+        toolCalls: Math.max(0, this.limits.maxToolCalls - usedAndReserved.toolCalls),
+        costUsd: Math.max(0, this.limits.maxCostUsd - usedAndReserved.costUsd),
+      }),
+      exhausted: usedAndReserved.totalTokens >= this.limits.maxTotalTokens
+        || usedAndReserved.toolCalls >= this.limits.maxToolCalls
+        || usedAndReserved.costUsd >= this.limits.maxCostUsd,
+      activeReservations: this.reservations.size,
+    });
+  }
+
+  private sumReservations(): AgentWorkflowUsage {
+    let total = ZERO();
+    for (const usage of this.reservations.values()) total = add(total, usage);
+    return total;
+  }
+}
