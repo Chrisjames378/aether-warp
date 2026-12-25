@@ -1,5 +1,6 @@
 import type { AgentBenchmarkRun } from './agentBenchmarkRunner';
 import { isIP } from 'node:net';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 export type AgentBenchmarkReviewDecision = 'accepted' | 'rejected' | 'needs_revision';
 
@@ -134,8 +135,23 @@ export function createAgentBenchmarkReview(
 
 
 export interface SerializedAgentBenchmarkReview {
-  schemaVersion: 1;
+  schemaVersion: 2;
   review: AgentBenchmarkReview;
+  integrity: {
+    algorithm: 'sha256';
+    digest: string;
+  };
+}
+
+function reviewDigest(review: AgentBenchmarkReview): string {
+  return createHash('sha256').update(JSON.stringify(review), 'utf8').digest('hex');
+}
+
+function matchesReviewDigest(review: AgentBenchmarkReview, digest: unknown): boolean {
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return false;
+  const expected = Buffer.from(reviewDigest(review), 'hex');
+  const supplied = Buffer.from(digest, 'hex');
+  return timingSafeEqual(expected, supplied);
 }
 
 /**
@@ -151,7 +167,11 @@ export function serializeAgentBenchmarkReview(
     { ...review, evidenceRefs: [...review.evidenceRefs] },
     run,
   );
-  return JSON.stringify({ schemaVersion: 1, review: validated });
+  return JSON.stringify({
+    schemaVersion: 2,
+    review: validated,
+    integrity: { algorithm: 'sha256', digest: reviewDigest(validated) },
+  });
 }
 
 /**
@@ -175,9 +195,19 @@ export function parseAgentBenchmarkReview(
     throw new TypeError('Serialized benchmark review envelope must be an object.');
   }
   const candidate = envelope as Record<string, unknown>;
-  if (candidate.schemaVersion !== 1 || !candidate.review
+  if ((candidate.schemaVersion !== 1 && candidate.schemaVersion !== 2) || !candidate.review
     || typeof candidate.review !== 'object' || Array.isArray(candidate.review)) {
     throw new TypeError('Serialized benchmark review schema version is unsupported or malformed.');
   }
-  return createAgentBenchmarkReview(candidate.review as AgentBenchmarkReviewInput, run);
+  const validated = createAgentBenchmarkReview(candidate.review as AgentBenchmarkReviewInput, run);
+  // Version 1 is accepted for backwards compatibility but has no integrity digest.
+  if (candidate.schemaVersion === 2) {
+    const integrity = candidate.integrity;
+    if (!integrity || typeof integrity !== 'object' || Array.isArray(integrity)
+      || (integrity as Record<string, unknown>).algorithm !== 'sha256'
+      || !matchesReviewDigest(validated, (integrity as Record<string, unknown>).digest)) {
+      throw new TypeError('Serialized benchmark review integrity check failed.');
+    }
+  }
+  return validated;
 }
