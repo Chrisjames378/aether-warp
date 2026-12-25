@@ -225,7 +225,8 @@ routing quality.
 Local Ollama is now catalogue-gated as well. When `OLLAMA_URL` is
 configured, the router calls the Ollama OpenAI-compatible
 `GET /v1/models/{model}` metadata endpoint and requires the returned model
-ID to exactly match the configured model name. Missing models, mismatched
+ID to exactly match `OLLAMA_MODEL` (default `llama3:latest`). This makes
+local tags configurable without editing source. Missing models, mismatched
 metadata, invalid URLs, and transient failures do not become verified routes.
 This is a metadata check only; it does not run inference or prove that the
 machine has enough RAM/VRAM, context capacity, or throughput for a workload.
