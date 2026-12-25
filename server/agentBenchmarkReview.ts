@@ -109,6 +109,15 @@ export function createAgentBenchmarkReview(
     || runEvaluatedAt !== run.evaluatedAt) {
     throw new TypeError('Benchmark review run identity does not match the supplied benchmark run.');
   }
+  // Exported review objects carry derived fields. Re-check them when present
+  // instead of silently normalizing forged or stale derived metadata.
+  if (Object.hasOwn(input, 'runKey')
+    && input.runKey !== `${suiteVersion}:${modelId}:${runEvaluatedAt}`) {
+    throw new TypeError('Benchmark review run key does not match its run identity.');
+  }
+  if (Object.hasOwn(input, 'humanReview') && input.humanReview !== true) {
+    throw new TypeError('Benchmark review human-review marker is invalid.');
+  }
   if (!Array.isArray(input.evidenceRefs) || input.evidenceRefs.length === 0
     || input.evidenceRefs.length > 20) {
     throw new TypeError('Benchmark review must include between 1 and 20 evidence references.');
