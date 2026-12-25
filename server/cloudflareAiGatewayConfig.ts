@@ -41,7 +41,7 @@ function readBaseUrl(value?: string): URL | null {
     const url = new URL(value);
     if (
       url.protocol !== 'https:' ||
-      !url.hostname ||
+      url.hostname !== 'gateway.ai.cloudflare.com' ||
       url.username ||
       url.password ||
       url.search ||
@@ -95,6 +95,7 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
 
   const accountId = env.accountId!.trim();
   const token = env.token!.trim();
+  const expectedBaseUrl = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/openai`;
   if (
     accountId !== env.accountId ||
     !ACCOUNT_ID_PATTERN.test(accountId) ||
@@ -102,7 +103,8 @@ export function resolveAiGatewayConfig(env: AiGatewayEnvironment): AiGatewayConf
     !GATEWAY_ID_PATTERN.test(gatewayId) ||
     token !== env.token ||
     token.length < MIN_TOKEN_LENGTH ||
-    !url
+    !url ||
+    url.toString().replace(/\\/$/, '') !== expectedBaseUrl
   ) {
     return {
       config: null,
