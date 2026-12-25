@@ -105,10 +105,33 @@ test('human benchmark review export is deterministic and round-trips with run re
 test('human benchmark review import rejects tampering, unsupported schemas and oversized payloads', () => {
   const review = createAgentBenchmarkReview(validReview, run);
   const serialized = serializeAgentBenchmarkReview(review, run);
-  const envelope = JSON.parse(serialized) as { schemaVersion: number; review: Record<string, unknown> };
+  const envelope = JSON.parse(serialized) as { schemaVersion: number; review: Record<string, unknown>; integrity: { algorithm: string; digest: string } };
   envelope.review.modelId = 'different-model';
-  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(envelope), run), /identity does not match/);
-  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify({ schemaVersion: 2, review }), run), /unsupported or malformed/);
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(envelope), run), /integrity check failed/);
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify({ schemaVersion: 3, review }), run), /unsupported or malformed/);
   assert.throws(() => parseAgentBenchmarkReview('{broken json', run), /valid JSON/);
   assert.throws(() => parseAgentBenchmarkReview('x'.repeat(65537), run), /64 KiB/);
+});
+
+
+test('human benchmark review v2 detects modified content and invalid digests', () => {
+  const serialized = serializeAgentBenchmarkReview(createAgentBenchmarkReview(validReview, run), run);
+  const envelope = JSON.parse(serialized) as {
+    schemaVersion: number;
+    review: Record<string, unknown>;
+    integrity: { algorithm: string; digest: string };
+  };
+  assert.equal(envelope.schemaVersion, 2);
+  assert.equal(envelope.integrity.algorithm, 'sha256');
+  envelope.review.rationale = 'Modified after export';
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(envelope), run), /integrity check failed/);
+  const badDigest = JSON.parse(serialized) as typeof envelope;
+  badDigest.integrity.digest = 'not-a-digest';
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(badDigest), run), /integrity check failed/);
+});
+
+test('human benchmark review import retains backwards compatibility with schema v1', () => {
+  const review = createAgentBenchmarkReview(validReview, run);
+  const legacy = JSON.stringify({ schemaVersion: 1, review });
+  assert.deepEqual(parseAgentBenchmarkReview(legacy, run), review);
 });
