@@ -209,7 +209,21 @@ export function parseAgentBenchmarkReview(
     || typeof candidate.review !== 'object' || Array.isArray(candidate.review)) {
     throw new TypeError('Serialized benchmark review schema version is unsupported or malformed.');
   }
-  const validated = createAgentBenchmarkReview(candidate.review as AgentBenchmarkReviewInput, run);
+  const allowedEnvelopeKeys = candidate.schemaVersion === 2
+    ? ['schemaVersion', 'review', 'integrity']
+    : ['schemaVersion', 'review'];
+  if (Object.keys(candidate).some((key) => !allowedEnvelopeKeys.includes(key))) {
+    throw new TypeError('Serialized benchmark review envelope contains unsupported fields.');
+  }
+  const reviewCandidate = candidate.review as Record<string, unknown>;
+  const allowedReviewKeys = [
+    'reviewId', 'reviewerId', 'decision', 'rationale', 'evidenceRefs', 'reviewedAt',
+    'suiteVersion', 'modelId', 'runEvaluatedAt', 'runKey', 'humanReview',
+  ];
+  if (Object.keys(reviewCandidate).some((key) => !allowedReviewKeys.includes(key))) {
+    throw new TypeError('Serialized benchmark review contains unsupported fields.');
+  }
+  const validated = createAgentBenchmarkReview(reviewCandidate as unknown as AgentBenchmarkReviewInput, run);
   // Version 1 is accepted for backwards compatibility but has no integrity digest.
   if (candidate.schemaVersion === 2) {
     const integrity = candidate.integrity;
