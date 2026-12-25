@@ -84,6 +84,7 @@ import { parseAgentChallenge } from './server/agentChallenge';
 import { resolveConnectorHealth } from './server/integrationHealth';
 import { buildIntegrationAgentStatuses } from './server/integrationAgents';
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './server/cloudflareAiGatewayConfig';
+import { evaluateAndRecordModels, getModelEvaluationHistory } from './server/modelEvaluationLedger';
 import { fetchLiveNoaaSpaceWeather } from './server/spaceWeather';
 import {
   dispatchMultiChannelWebhooks,
@@ -2093,6 +2094,49 @@ async function startServer() {
     const snapshot = getStatusSnapshot();
     broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
     res.json({ status: 'saved', state: snapshot });
+  });
+
+  // Protected model-quality evaluation intake. It records benchmark metrics only;
+  // it never invokes providers or changes the active routing configuration.
+  app.get('/api/model-evaluations', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = process.env.MODEL_EVALUATION_TOKEN;
+    if (!token || token.length < 32) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    if (!isNativeToolAuditAuthorized(req.get('authorization'), token)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+    const limit = Number(req.query.limit ?? 25);
+    res.json(getModelEvaluationHistory(Number.isFinite(limit) ? limit : 25));
+  });
+
+  app.post('/api/model-evaluations', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = process.env.MODEL_EVALUATION_TOKEN;
+    if (!token || token.length < 32) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    if (!isNativeToolAuditAuthorized(req.get('authorization'), token)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+    try {
+      const record = evaluateAndRecordModels(req.body);
+      res.status(201).json({
+        record,
+        note: 'Evaluation recorded in bounded process memory only. Promotion requires human review; active routing is unchanged.',
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid model evaluation payload.',
+      });
+    }
   });
 
   // Hybrid AI Models catalog & provider readiness
