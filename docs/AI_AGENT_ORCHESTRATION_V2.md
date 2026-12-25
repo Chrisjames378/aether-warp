@@ -196,3 +196,19 @@ Provider references:
   https://developers.openai.com/api/reference/java/resources/responses/methods/create
 - Gemini Interactions API generation configuration:
   https://docs.cloud.google.com/gemini/platform/models/capabilities/control-generated-output
+
+
+## Verified-model routing gate
+
+The fallback router now checks exact OpenAI GPT-6 and current Gemini model
+catalogue identity before selecting those candidates for inference. A
+configured API key alone is no longer enough for those model families:
+OpenAI must return the requested model ID, and Gemini must return the exact
+model name plus a supported generation method. Unverified or unavailable
+entries are skipped before generation, and the router reports that no verified
+route is available rather than implying the key itself is missing.
+
+Other providers still use the configured-key and live-request fallback path
+until their provider-specific catalogue probes are implemented. Their
+catalogue status remains configured-unverified; they are not represented as
+catalogue-verified by this change.
