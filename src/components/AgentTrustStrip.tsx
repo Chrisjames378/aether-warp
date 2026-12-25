@@ -38,7 +38,18 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-sky-900/50 bg-slate-950/35 px-3 py-2">\n          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400/10 text-sky-300">\n            <Cloud className="h-4 w-4" />\n          </span>\n          <div className="min-w-0">\n            <p className="text-[9px] font-mono uppercase tracking-[0.16em] text-slate-500">Cloudflare AI Gateway</p>\n            <p className="truncate text-xs font-semibold text-slate-100">Provisioned · routing off</p>\n            <p className="truncate text-[10px] text-slate-400">Waiting for secure server credentials</p>\n          </div>\n        </div>\n\n        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-amber-900/50 bg-slate-950/35 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-sky-900/50 bg-slate-950/35 px-3 py-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400/10 text-sky-300">
+            <Cloud className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[9px] font-mono uppercase tracking-[0.16em] text-slate-500">Cloudflare AI Gateway</p>
+            <p className="truncate text-xs font-semibold text-slate-100">Provisioned · routing off</p>
+            <p className="truncate text-[10px] text-slate-400">Waiting for secure server credentials</p>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-amber-900/50 bg-slate-950/35 px-3 py-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/10 text-amber-300">
             <ShieldCheck className="h-4 w-4" />
           </span>
