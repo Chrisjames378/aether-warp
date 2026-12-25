@@ -371,3 +371,11 @@ This is a local aggregation utility only. It does not call providers, persist us
 - Commits: [review export](https://github.com/Chrisjames378/aether-warp/commit/2c6bb966efdf553a1dee191cfabc49efabe18ba2), [immutability/type correction](https://github.com/Chrisjames378/aether-warp/commit/5730908d3f31406971905777ad26853a4d990a03), [round-trip tests](https://github.com/Chrisjames378/aether-warp/commit/079363a7f07e5af45b4e60d601ad1ece183fbd7e).
 - CI and Vercel checks for the latest head are pending; do not treat this increment as validated until both GitHub Actions and preview checks complete.
 - PR #3 remains open and draft. No merge, production deployment, database mutation, provider credential activation, paid inference or external submission was performed.
+
+
+## Citation host validation hardening — 25 Dec 2026
+
+- Aligned the deterministic benchmark citation validator with the human-review evidence-reference policy: reject all IP-literal hosts (including alternate numeric IPv4 spellings and IPv4-mapped IPv6) and non-public local/test suffixes.
+- This prevents private or local endpoints from contributing to benchmark source counts; it does not establish that an accepted public HTTPS source exists, is authoritative, or supports a claim.
+- Added regression coverage for loopback, alternate numeric addresses, IPv6, internal/home/test hostnames.
+- Validation is pending until CI and preview checks complete. No live provider inference, paid spend, database mutation, merge or production deployment was performed.
