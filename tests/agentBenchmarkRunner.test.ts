@@ -152,3 +152,11 @@ test('benchmark runner bounds suite size, trace payloads and regex complexity', 
     assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], suite), /invalid fields/, pattern);
   }
 });
+
+test('benchmark runner enforces bounded citation metadata and model identifiers', () => {
+  const caseId = AGENT_BENCHMARK_SUITE.cases[0]!.evaluation.id;
+  assert.throws(() => evaluateAgentBenchmarkRun('m'.repeat(257), []), /modelId/);
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [{
+    caseId, output: 'text', citations: [{ title: 't', url: 'https://example.org/' + 'x'.repeat(5_000) }],
+  }]), /citation/);
+});
