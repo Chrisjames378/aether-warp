@@ -818,6 +818,36 @@ export async function verifyGeminiModelAccess(
   return state;
 }
 
+/**
+ * Route only to OpenAI/Gemini catalogue entries whose exact provider model
+ * identity and generation capability have been verified. Other providers
+ * retain the existing configured-key behavior until provider-specific probes
+ * are implemented; configured does not mean verified in the model catalogue.
+ */
+export async function isModelRouteEligible(modelId: HybridModelId): Promise<boolean> {
+  if (!isModelConfiguredInEnv(modelId)) return false;
+
+  if (OPENAI_FRONTIER_MODEL_IDS.has(modelId)) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) return false;
+    return (await verifyOpenAiModelAccess(
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
+  if (GEMINI_CURRENT_MODEL_IDS.has(modelId)) {
+    const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+    if (!apiKey) return false;
+    return (await verifyGeminiModelAccess(
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
+  return true;
+}
+
 export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
   return Promise.all(BASE_MODEL_CATALOG.map(async (item) => {
     const geminiPricing = getGeminiPublishedPricing(item.id);
@@ -1682,8 +1712,13 @@ export async function callHybridModelWithFallback(
       'gemini-4-carbon',
     ].includes(id);
 
-  const configuredCandidates = ordered
-    .filter(isModelConfiguredInEnv)
+  const routeEligibility = await Promise.all(ordered.map(async (id) => ({
+    id,
+    eligible: await isModelRouteEligible(id),
+  })));
+  const configuredCandidates = routeEligibility
+    .filter((candidate) => candidate.eligible)
+    .map((candidate) => candidate.id)
     .filter((id) => !options.nativeTools || supportsNativeTools(id));
   if (options.nativeTools && configuredCandidates.length === 0) {
     throw new HybridRouterError(
