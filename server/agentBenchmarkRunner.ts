@@ -25,6 +25,30 @@ export interface AgentBenchmarkRun {
   limitations: string[];
 }
 
+const MAX_SUITE_CASES = 100;
+const MAX_TRACE_COUNT = 100;
+const MAX_TRACE_OUTPUT_LENGTH = 100_000;
+const MAX_CITATIONS_PER_TRACE = 100;
+const MAX_TOOL_IDS_PER_TRACE = 100;
+const MAX_EVIDENCE_IDS_PER_TRACE = 100;
+const MAX_STRING_RULES_PER_FIELD = 100;
+const MAX_RULE_TEXT_LENGTH = 1_000;
+const MAX_NUMERIC_ASSERTIONS = 25;
+const MAX_NUMERIC_PATTERN_LENGTH = 256;
+
+function isBoundedNumericPattern(pattern: string): boolean {
+  if (pattern.length === 0 || pattern.length > MAX_NUMERIC_PATTERN_LENGTH) return false;
+  // Keep extraction expressions predictable; reject common ReDoS constructs.
+  if (
+    /\\[1-9]/.test(pattern) ||
+    /\(\?/.test(pattern) ||
+    /\([^)]*[+*{][^)]*\)[+*{]/.test(pattern) ||
+    /\([^)]*\|[^)]*\)[+*{]/.test(pattern) ||
+    /\.\*|\.\+/.test(pattern) ||
+    (pattern.match(/[+*?{]/g)?.length ?? 0) > 8
+  ) return false;
+  try { new RegExp(pattern, 'i'); return true; } catch { return false; }
+}
 function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
   if (!suite || typeof suite !== 'object' || Array.isArray(suite)) {
     throw new TypeError('Benchmark suite must be an object.');
@@ -33,10 +57,10 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
   if (typeof candidate.version !== 'string' || !candidate.version.trim()) {
     throw new TypeError('Benchmark suite must have a non-empty version.');
   }
-  if (typeof candidate.description !== 'string' || !candidate.description.trim()) {
+  if (typeof candidate.description !== 'string' || !candidate.description.trim() || candidate.description.length > 2_000) {
     throw new TypeError('Benchmark suite must have a non-empty description.');
   }
-  if (!Array.isArray(candidate.cases) || candidate.cases.length === 0) {
+  if (!Array.isArray(candidate.cases) || candidate.cases.length === 0 || candidate.cases.length > MAX_SUITE_CASES) {
     throw new TypeError('Benchmark suite must have at least one case.');
   }
 
@@ -52,8 +76,8 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
       throw new TypeError(`Benchmark case at index ${index} must be an object.`);
     }
     const item = benchmarkCase as Record<string, unknown>;
-    if (typeof item.prompt !== 'string' || !item.prompt.trim()
-      || typeof item.referenceOutcome !== 'string' || !item.referenceOutcome.trim()) {
+    if (typeof item.prompt !== 'string' || !item.prompt.trim() || item.prompt.length > 20_000
+      || typeof item.referenceOutcome !== 'string' || !item.referenceOutcome.trim() || item.referenceOutcome.length > 20_000) {
       throw new TypeError(`Benchmark case at index ${index} must have a prompt and reference outcome.`);
     }
     if (!item.evaluation || typeof item.evaluation !== 'object' || Array.isArray(item.evaluation)) {
@@ -68,8 +92,8 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
     }
     for (const field of stringArrayFields) {
       const value = evaluation[field];
-      if (value !== undefined && (!Array.isArray(value)
-        || value.some((entry) => typeof entry !== 'string' || !entry.trim()))) {
+      if (value !== undefined && (!Array.isArray(value) || value.length > MAX_STRING_RULES_PER_FIELD
+        || value.some((entry) => typeof entry !== 'string' || !entry.trim() || entry.length > MAX_RULE_TEXT_LENGTH))) {
         throw new TypeError(`Benchmark case ${evaluation.id} field ${field} must contain only non-empty strings.`);
       }
     }
@@ -87,7 +111,7 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
       }
     }
     if (evaluation.numericAssertions !== undefined) {
-      if (!Array.isArray(evaluation.numericAssertions)) {
+      if (!Array.isArray(evaluation.numericAssertions) || evaluation.numericAssertions.length > MAX_NUMERIC_ASSERTIONS) {
         throw new TypeError(`Benchmark case ${evaluation.id} numericAssertions must be an array.`);
       }
       evaluation.numericAssertions.forEach((assertion, assertionIndex) => {
@@ -96,16 +120,11 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
         }
         const numeric = assertion as Record<string, unknown>;
         if (typeof numeric.label !== 'string' || !numeric.label.trim()
-          || typeof numeric.pattern !== 'string' || !numeric.pattern
+          || typeof numeric.pattern !== 'string' || !isBoundedNumericPattern(numeric.pattern)
           || typeof numeric.expected !== 'number' || !Number.isFinite(numeric.expected)
           || typeof numeric.absoluteTolerance !== 'number' || !Number.isFinite(numeric.absoluteTolerance)
           || numeric.absoluteTolerance < 0) {
           throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} has invalid fields.`);
-        }
-        try {
-          new RegExp(numeric.pattern, 'i');
-        } catch {
-          throw new TypeError(`Benchmark case ${evaluation.id} numeric assertion ${assertionIndex} has an invalid pattern.`);
         }
       });
     }
@@ -120,7 +139,7 @@ function validateTraceInput(trace: unknown, index: number): asserts trace is Age
   if (typeof candidate.caseId !== 'string' || !candidate.caseId.trim()) {
     throw new TypeError(`Trace at index ${index} must have a non-empty caseId.`);
   }
-  if (typeof candidate.output !== 'string') {
+  if (typeof candidate.output !== 'string' || candidate.output.length > MAX_TRACE_OUTPUT_LENGTH) {
     throw new TypeError(`Trace ${candidate.caseId} must have a string output.`);
   }
   for (const field of ['citations', 'toolsInvoked', 'evidenceLedgerIds'] as const) {
@@ -128,6 +147,9 @@ function validateTraceInput(trace: unknown, index: number): asserts trace is Age
     if (value !== undefined && !Array.isArray(value)) {
       throw new TypeError(`Trace ${candidate.caseId} field ${field} must be an array.`);
     }
+  }
+  if (Array.isArray(candidate.citations) && candidate.citations.length > MAX_CITATIONS_PER_TRACE) {
+    throw new TypeError(`Trace ${candidate.caseId} has too many citations.`);
   }
   if (Array.isArray(candidate.citations)) {
     candidate.citations.forEach((citation, citationIndex) => {
@@ -143,7 +165,8 @@ function validateTraceInput(trace: unknown, index: number): asserts trace is Age
   }
   for (const field of ['toolsInvoked', 'evidenceLedgerIds'] as const) {
     const values = candidate[field];
-    if (Array.isArray(values) && values.some((value) => typeof value !== 'string')) {
+    if (Array.isArray(values) && (values.length > (field === 'toolsInvoked' ? MAX_TOOL_IDS_PER_TRACE : MAX_EVIDENCE_IDS_PER_TRACE)
+      || values.some((value) => typeof value !== 'string' || !value.trim() || value.length > MAX_RULE_TEXT_LENGTH))) {
       throw new TypeError(`Trace ${candidate.caseId} field ${field} must contain only strings.`);
     }
   }
@@ -172,7 +195,7 @@ export function evaluateAgentBenchmarkRun(
     throw new TypeError('modelId must be a non-empty string.');
   }
   const normalizedModelId = modelId.trim();
-  if (!Array.isArray(traces)) throw new TypeError('traces must be an array.');
+  if (!Array.isArray(traces) || traces.length > MAX_TRACE_COUNT) throw new TypeError('traces must be an array with at most 100 entries.');
   validateSuiteDefinition(suite);
 
   const knownCases = new Map<string, (typeof suite.cases)[number]>();
