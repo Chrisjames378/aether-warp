@@ -387,3 +387,4 @@ This is a local aggregation utility only. It does not call providers, persist us
 - Added regression tests for oversized traces and unsafe regex patterns.
 - These are input/resource guards for the offline evaluator, not a guarantee against every possible hostile runtime input. Human review remains mandatory.
 - Changes are committed to `integration/aether-space-systems`; CI/preview validation is pending.
+Additional input checks also cap model/case identifiers and citation metadata, and require a single capture group for numeric extraction patterns.
