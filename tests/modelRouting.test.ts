@@ -7,6 +7,7 @@ import {
   classifyProviderModelProbeStatus,
   verifyGeminiModelAccess,
   verifyOpenAiModelAccess,
+  isModelRouteEligible,
   STRATEGY_AGENT_PRESETS,
   VALID_HYBRID_MODEL_IDS,
   selectModelForClassification,
@@ -255,4 +256,62 @@ test('provider probe caches are isolated by full credential fingerprint, not a s
   assert.equal(first, 'model-verified');
   assert.equal(second, 'model-unavailable');
   assert.equal(calls, 2);
+});
+
+
+test('routing excludes configured OpenAI and Gemini models until exact provider capability is verified', async () => {
+  const oldOpenAi = process.env.OPENAI_API_KEY;
+  const oldGemini = process.env.GEMINI_API_KEY;
+  const oldGroq = process.env.GROQ_API_KEY;
+  const oldFetch = globalThis.fetch;
+  try {
+    process.env.OPENAI_API_KEY = 'openai-route-probe-unavailable-key';
+    process.env.GEMINI_API_KEY = 'gemini-route-probe-unavailable-key';
+    process.env.GROQ_API_KEY = 'groq-configured-route-key';
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/models/gpt-6.3-astra')) {
+        return new Response(JSON.stringify({ id: 'different-openai-model' }), { status: 200 });
+      }
+      if (url.endsWith('/models/gemini-3.8-flash')) {
+        return new Response(JSON.stringify({
+          name: 'models/gemini-3.8-flash',
+          supportedGenerationMethods: ['embedContent'],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    assert.equal(await isModelRouteEligible('openai-gpt-6.3-astra'), false);
+    assert.equal(await isModelRouteEligible('gemini-3.8-flash'), false);
+    // Providers without a catalogue probe remain configured-but-unverified;
+    // the runtime request is still the final availability check for them.
+    assert.equal(await isModelRouteEligible('groq-llama-3.3-70b'), true);
+
+    process.env.OPENAI_API_KEY = 'openai-route-probe-verified-key';
+    process.env.GEMINI_API_KEY = 'gemini-route-probe-verified-key';
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/models/gpt-6.3-astra')) {
+        return new Response(JSON.stringify({ id: 'gpt-6.3-astra' }), { status: 200 });
+      }
+      if (url.endsWith('/models/gemini-3.8-flash')) {
+        return new Response(JSON.stringify({
+          name: 'models/gemini-3.8-flash',
+          supportedGenerationMethods: ['generateContent'],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+    assert.equal(await isModelRouteEligible('openai-gpt-6.3-astra'), true);
+    assert.equal(await isModelRouteEligible('gemini-3.8-flash'), true);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = oldOpenAi;
+    if (oldGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = oldGemini;
+    if (oldGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = oldGroq;
+  }
 });
