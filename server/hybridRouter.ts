@@ -843,10 +843,15 @@ export async function verifyProviderModelAccess(
       if (!Array.isArray(records)) {
         state = 'configured-unverified';
       } else {
-        const exact = records.find((entry) =>
-          Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)
-            && (entry as Record<string, unknown>)[probe.idField] === modelId),
-        );
+        const exact = records.find((entry) => {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+          const record = entry as Record<string, unknown>;
+          const exactId = record[probe.idField] === modelId;
+          const documentedAlias = provider === 'Mistral'
+            && Array.isArray(record.aliases)
+            && record.aliases.includes(modelId);
+          return exactId || documentedAlias;
+        });
         if (!exact || typeof exact !== 'object' || Array.isArray(exact)) {
           state = 'model-unavailable';
         } else if (probe.capabilityField) {
