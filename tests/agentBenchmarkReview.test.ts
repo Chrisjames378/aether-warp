@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { evaluateAgentBenchmarkRun } from '../server/agentBenchmarkRunner';
 import {
   createAgentBenchmarkReview,
+  parseAgentBenchmarkReview,
+  serializeAgentBenchmarkReview,
   type AgentBenchmarkReviewInput,
 } from '../server/agentBenchmarkReview';
 
@@ -86,4 +88,27 @@ test('human benchmark review requires bounded unique evidence references', () =>
   assert.throws(() => createAgentBenchmarkReview({
     ...validReview, evidenceRefs: ['https://2130706433/private'],
   }, run), /private or non-public host/);
+});
+
+
+test('human benchmark review export is deterministic and round-trips with run revalidation', () => {
+  const review = createAgentBenchmarkReview(validReview, run);
+  const first = serializeAgentBenchmarkReview(review, run);
+  const second = serializeAgentBenchmarkReview(review, run);
+  assert.equal(first, second);
+  const restored = parseAgentBenchmarkReview(first, run);
+  assert.deepEqual(restored, review);
+  assert.ok(Object.isFrozen(restored));
+  assert.ok(Object.isFrozen(restored.evidenceRefs));
+});
+
+test('human benchmark review import rejects tampering, unsupported schemas and oversized payloads', () => {
+  const review = createAgentBenchmarkReview(validReview, run);
+  const serialized = serializeAgentBenchmarkReview(review, run);
+  const envelope = JSON.parse(serialized) as { schemaVersion: number; review: Record<string, unknown> };
+  envelope.review.modelId = 'different-model';
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify(envelope), run), /identity does not match/);
+  assert.throws(() => parseAgentBenchmarkReview(JSON.stringify({ schemaVersion: 2, review }), run), /unsupported or malformed/);
+  assert.throws(() => parseAgentBenchmarkReview('{broken json', run), /valid JSON/);
+  assert.throws(() => parseAgentBenchmarkReview('x'.repeat(65537), run), /64 KiB/);
 });
