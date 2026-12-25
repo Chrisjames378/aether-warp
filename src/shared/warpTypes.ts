@@ -487,6 +487,11 @@ export interface IntegrationStatusItem {
   verification?: IntegrationVerification;
   healthDetail?: string;
   lastVerifiedAt?: string | null;
+  agentRole?: string;
+  capabilities?: string[];
+  approvalBoundary?: string;
+  connectionScope?: string;
+  runtimeIntegrated?: boolean;
 }
 
 export interface ScheduledCycleSlot {
