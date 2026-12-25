@@ -26,6 +26,7 @@ export interface AgentWorkflowBudgetSnapshot {
 const MAX_TOKENS = 100_000_000;
 const MAX_TOOL_CALLS = 100_000;
 const MAX_COST_USD = 1_000_000;
+const MAX_ACTIVE_RESERVATIONS = 256;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
 
 function finiteNonNegative(value: unknown, field: string, max: number, integer = false): number {
@@ -86,6 +87,9 @@ export class AgentWorkflowBudget {
     }
     if (this.reservations.has(reservationId)) {
       throw new Error('Workflow budget reservation ID is already active.');
+    }
+    if (this.reservations.size >= MAX_ACTIVE_RESERVATIONS) {
+      throw new Error(`Workflow budget admission denied: active reservation limit of ${MAX_ACTIVE_RESERVATIONS} reached.`);
     }
     const requested = validateUsage(estimate, 'estimate');
     const reserved = this.sumReservations();
