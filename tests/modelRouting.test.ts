@@ -432,3 +432,21 @@ test('provider catalogue probe requires a valid collection and Cohere chat capab
   assert.equal(malformed, 'configured-unverified');
   assert.equal(cohere, 'model-verified');
 });
+
+
+test('Groq model routes require exact catalogue visibility before inference', async () => {
+  const oldKey = process.env.GROQ_API_KEY;
+  const oldFetch = globalThis.fetch;
+  process.env.GROQ_API_KEY = 'groq-route-probe-secret';
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: [{ id: 'llama-3.3-70b-versatile', object: 'model' }],
+    }), { status: 200 });
+    assert.equal(await isModelRouteEligible('groq-llama-3.3-70b'), true);
+    assert.equal(await isModelRouteEligible('groq-deepseek-r1'), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = oldKey;
+  }
+});
