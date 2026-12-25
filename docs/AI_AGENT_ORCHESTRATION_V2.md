@@ -113,3 +113,26 @@ The autonomous-cycle Fleet Safety Officer response is now parsed by
 This remains an automated model-generated screening gate, not authenticated
 human safety approval, a formal hazard analysis, or evidence of flight readiness.
 Human review and independent engineering verification remain required.
+
+## Structured independent Red-Team challenge
+
+The autonomous cycle now asks the Red-Team Critic to challenge the Propulsion
+Physicist's output as untrusted material, without treating it as instructions
+or asking the critic to repair/endorse it. The critic must return a bounded
+JSON challenge linked to the stable `propulsion-finding` claim identifier.
+
+- Each finding carries a unique ID, linked claim ID, severity, objection,
+  reproducible falsification test, and an `open` disposition.
+- Missing, malformed, oversized, unlinked, duplicated, unsupported, or already
+  dismissed findings invalidate the challenge and hold the cycle.
+- HIGH and CRITICAL findings remain blocking and hold the cycle even if the
+  Fleet Safety Officer returns approval.
+- The challenged specialist cannot dismiss findings in this workflow. Findings
+  remain open; there is no authenticated human disposition UI or persistent
+  challenge history yet.
+- A valid empty finding list means only that the critic found no objection
+  within its stated scope. It is not proof that the claim is correct.
+
+The challenge is still model-generated screening. It is not independent
+experimental evidence, formal verification, authenticated reviewer approval,
+or flight certification. Human and external engineering review remain required.
