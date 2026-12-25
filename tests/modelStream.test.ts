@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { streamHybridModelWithFallback } from '../server/modelStream';
 
 const PROVIDER_ENV_KEYS = [
@@ -24,7 +25,9 @@ test('streaming refuses configured provider keys when no exact model identity is
     previous.set(key, process.env[key]);
     delete process.env[key];
   }
-  process.env.OPENAI_API_KEY = 'stream-route-unverified-test-key';
+  // Use a unique credential fingerprint so a prior model-probe cache entry
+  // from another test cannot make this deliberately unverified route eligible.
+  process.env.OPENAI_API_KEY = `stream-route-unverified-${randomUUID()}`;
 
   globalThis.fetch = async () => new Response(JSON.stringify({
     id: 'different-model-than-requested',
