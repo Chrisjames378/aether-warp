@@ -1,4 +1,4 @@
-import { Activity, Globe2, ShieldCheck, Sparkles } from 'lucide-react';
+import { Activity, Cloud, Globe2, ShieldCheck, Sparkles } from 'lucide-react';
 
 interface AgentTrustStripProps {
   agentCount: number;
@@ -15,7 +15,7 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
       aria-label="Aether Warp platform and agent status"
       className="no-print border-b border-cyan-950/70 bg-gradient-to-r from-[#07111f] via-[#0b1425] to-[#101225] px-4 py-3 lg:px-6"
     >
-      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-5">
         <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-cyan-900/50 bg-slate-950/35 px-3 py-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
             <Sparkles className="h-4 w-4" />
@@ -38,7 +38,7 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-amber-900/50 bg-slate-950/35 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-sky-900/50 bg-slate-950/35 px-3 py-2">\n          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-400/10 text-sky-300">\n            <Cloud className="h-4 w-4" />\n          </span>\n          <div className="min-w-0">\n            <p className="text-[9px] font-mono uppercase tracking-[0.16em] text-slate-500">Cloudflare AI Gateway</p>\n            <p className="truncate text-xs font-semibold text-slate-100">Provisioned · routing off</p>\n            <p className="truncate text-[10px] text-slate-400">Waiting for secure server credentials</p>\n          </div>\n        </div>\n\n        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-amber-900/50 bg-slate-950/35 px-3 py-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/10 text-amber-300">
             <ShieldCheck className="h-4 w-4" />
           </span>
