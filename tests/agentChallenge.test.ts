@@ -9,7 +9,7 @@ const valid = {
   findings: [{
     findingId: 'finding-001',
     targetClaim: claimId,
-    severity: 'high',
+    severity: 'HIGH',
     objection: 'The energy-condition assumption is not supported by the cited derivation.',
     falsificationTest: 'Reproduce the derivation with explicit boundary conditions and independent review.',
     disposition: 'open',
