@@ -76,6 +76,7 @@ import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
+import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { DailyBudgetAdmissionLedger } from './server/dailyBudgetAdmission';
@@ -2137,6 +2138,23 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Invalid model evaluation payload.',
       });
     }
+  });
+
+  // Protected read-only operational telemetry. It contains metadata only and is process-local.
+  app.get('/api/model-call-telemetry', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = process.env.MODEL_CALL_TELEMETRY_TOKEN;
+    if (!token || token.length < 32) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    if (!isNativeToolAuditAuthorized(req.get('authorization'), token)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+    const limit = Number(req.query.limit ?? 100);
+    res.json(getModelCallTelemetry(Number.isFinite(limit) ? limit : 100));
   });
 
   // Hybrid AI Models catalog & provider readiness
