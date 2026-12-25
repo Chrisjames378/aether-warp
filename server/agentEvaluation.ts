@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 export interface AgentEvaluationCitation {
   title: string;
   url: string;
@@ -65,16 +67,19 @@ function citationUrlKey(rawUrl: string): string | null {
   try {
     const url = new URL(rawUrl);
     if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
-    const host = url.hostname.toLowerCase();
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    // Reject all IP literals, including alternate numeric IPv4 spellings
+    // and IPv4-mapped IPv6 addresses, plus non-public local/test suffixes.
     if (
+      isIP(host) !== 0 ||
       host === 'localhost' ||
       host.endsWith('.localhost') ||
       host.endsWith('.local') ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
+      host.endsWith('.internal') ||
+      host.endsWith('.lan') ||
+      host.endsWith('.home') ||
+      host.endsWith('.test') ||
+      host.endsWith('.invalid')
     ) return null;
     url.hash = '';
     url.hostname = host;
