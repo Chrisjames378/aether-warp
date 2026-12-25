@@ -1018,18 +1018,68 @@ async function startServer() {
         : missionState.targetSystem;
 
       const modelMap = missionState.agentModelMap;
+      const cycleRoles: AgentRole[] = [
+        'Mission Planner', 'Director', 'Propulsion Physicist', 'Red-Team Critic',
+        'Naval CAD', 'Exo-Suit BioMed', 'Astrophysics Nav', 'Colony Robotics',
+        'Quantum Metrologist', 'Materials Scientist', 'Flight Ops Surgeon',
+        'Interstellar Diplomat', 'Fleet Safety Officer',
+      ];
+      const cycleBudget = new AgentWorkflowBudget({
+        maxTotalTokens: 100_000,
+        maxToolCalls: cycleRoles.reduce(
+          (total, role) => total + buildNativeToolsForAgent(role).maxCalls,
+          0,
+        ),
+        maxCostUsd: Math.max(0, missionState.budgetUsd - missionState.dailySpendUsd),
+      });
+      let cycleStageIndex = 0;
+      let cycleBudgetHalted = false;
+      const cycleStartedAt = new Date().toISOString();
       const runStage = async (role: AgentRole, stagePrompt: string) => {
         activeCycleStage = role;
         broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
         const toolCtx = buildFullToolContext(role);
         const memoryCtx = agentMemory.recallFormatted(role, 2);
         const nativeTools = buildNativeToolsForAgent(role);
-        const res = await callHybridModelWithFallback(
-          modelMap[role],
-          `${stagePrompt}\n${memoryCtx}\n${toolCtx}`,
-          AGENT_SYSTEM_TEMPLATES[role],
-          { nativeTools },
-        );
+        const stagePosition = cycleRoles.indexOf(role);
+        if (stagePosition < 0) throw new Error(`Unbudgeted autonomous-cycle role: ${role}`);
+        cycleStageIndex = Math.max(cycleStageIndex, stagePosition + 1);
+        const snapshot = cycleBudget.snapshot();
+        const stagesRemaining = cycleRoles.length - stagePosition;
+        const reservationId = `cycle-stage-${stagePosition + 1}-${role.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+        const tokenEstimate = Math.min(25_000, snapshot.remaining.totalTokens);
+        const toolEstimate = Math.min(nativeTools.maxCalls, snapshot.remaining.toolCalls);
+        const costEstimate = snapshot.remaining.costUsd / stagesRemaining;
+        if (tokenEstimate < 1 || costEstimate <= 0 || snapshot.exhausted) {
+          cycleBudgetHalted = true;
+          throw new Error('Autonomous cycle halted: aggregate workflow budget exhausted before the next stage.');
+        }
+        cycleBudget.reserve(reservationId, {
+          totalTokens: tokenEstimate,
+          toolCalls: toolEstimate,
+          costUsd: costEstimate,
+        });
+        let res;
+        try {
+          res = await callHybridModelWithFallback(
+            modelMap[role],
+            `${stagePrompt}\n${memoryCtx}\n${toolCtx}`,
+            AGENT_SYSTEM_TEMPLATES[role],
+            { nativeTools },
+          );
+          const settlement = cycleBudget.settle(reservationId, {
+            totalTokens: res.tokens,
+            toolCalls: (res.toolCallsExecuted ?? []).length,
+            costUsd: res.costUsd,
+          });
+          if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
+            cycleBudgetHalted = true;
+            throw new Error('Autonomous cycle halted: a specialist exceeded its reserved workflow budget.');
+          }
+        } catch (stageError) {
+          cycleBudget.release(reservationId);
+          throw stageError;
+        }
         agentMemory.record(role, res.text, res.modelId);
         return res;
       };
@@ -1154,8 +1204,20 @@ async function startServer() {
         );
       }
 
+      const cycleBudgetSnapshot = cycleBudget.snapshot();
+      await appendAgentLog(
+        'Director',
+        `Workflow budget ${cycleBudgetSnapshot.exhausted ? 'EXHAUSTED' : 'SETTLED'} · ${cycleBudgetSnapshot.committed.totalTokens} tokens · ${cycleBudgetSnapshot.committed.toolCalls} tool calls · ${cycleBudgetSnapshot.committed.costUsd.toFixed(4)} USD · stages ${cycleStageIndex}/${cycleRoles.length}`,
+        0,
+        0,
+        { error: cycleBudgetHalted },
+      );
+
       // A completed cycle may be counted for operations, but a safety HOLD
-      // must never advance research progress or trigger completion milestones.
+      // or budget halt must never advance research progress or trigger milestones.
+      if (cycleBudgetHalted) {
+        throw new Error('Autonomous cycle halted by aggregate workflow budget protection.');
+      }
       missionState.totalCyclesCompleted += 1;
       if (safetyApproved) {
         missionState.progress = Math.min(
@@ -1218,6 +1280,16 @@ async function startServer() {
         nextCycleTimestampMs = Date.now() + backoffMs;
       }
     } finally {
+      const finalBudget = cycleBudget.snapshot();
+      if (finalBudget.committed.totalTokens > 0 || finalBudget.committed.toolCalls > 0) {
+        await appendAgentLog(
+          'Director',
+          `Cycle budget summary · started ${cycleStartedAt} · committed ${finalBudget.committed.totalTokens} tokens / ${finalBudget.committed.toolCalls} tool calls / ${finalBudget.committed.costUsd.toFixed(4)} USD · remaining ${finalBudget.remaining.totalTokens} tokens / ${finalBudget.remaining.toolCalls} tool calls / ${finalBudget.remaining.costUsd.toFixed(4)} USD`,
+          0,
+          0,
+          { error: cycleBudgetHalted },
+        );
+      }
       cycleInProgress = false;
       activeCycleStage = null;
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
