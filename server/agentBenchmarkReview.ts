@@ -131,3 +131,53 @@ export function createAgentBenchmarkReview(
     humanReview: true as const,
   });
 }
+
+
+export interface SerializedAgentBenchmarkReview {
+  schemaVersion: 1;
+  review: AgentBenchmarkReview;
+}
+
+/**
+ * Produces a deterministic, versioned JSON envelope for export or transport.
+ * The supplied run is rechecked so forged/stale review objects cannot be exported.
+ * This is serialization only; it does not persist or authenticate a review.
+ */
+export function serializeAgentBenchmarkReview(
+  review: AgentBenchmarkReview,
+  run: Pick<AgentBenchmarkRun, 'suiteVersion' | 'modelId' | 'evaluatedAt'>,
+): string {
+  const validated = createAgentBenchmarkReview(
+    review as AgentBenchmarkReviewInput,
+    run,
+  );
+  return JSON.stringify({ schemaVersion: 1, review: validated });
+}
+
+/**
+ * Parses and revalidates an exported review against its exact benchmark run.
+ * Unknown schema versions, oversized payloads and mismatched run identities fail closed.
+ */
+export function parseAgentBenchmarkReview(
+  serialized: string,
+  run: Pick<AgentBenchmarkRun, 'suiteVersion' | 'modelId' | 'evaluatedAt'>,
+): AgentBenchmarkReview {
+  if (typeof serialized !== 'string' || serialized.length === 0 || serialized.length > 65536) {
+    throw new TypeError('Serialized benchmark review must be a non-empty string no larger than 64 KiB.');
+  }
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(serialized);
+  } catch {
+    throw new TypeError('Serialized benchmark review must contain valid JSON.');
+  }
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+    throw new TypeError('Serialized benchmark review envelope must be an object.');
+  }
+  const candidate = envelope as Record<string, unknown>;
+  if (candidate.schemaVersion !== 1 || !candidate.review
+    || typeof candidate.review !== 'object' || Array.isArray(candidate.review)) {
+    throw new TypeError('Serialized benchmark review schema version is unsupported or malformed.');
+  }
+  return createAgentBenchmarkReview(candidate.review as AgentBenchmarkReviewInput, run);
+}
