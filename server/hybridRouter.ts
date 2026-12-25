@@ -27,6 +27,7 @@ import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
 import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './nativeAgentTools';
+import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1338,11 +1339,26 @@ export async function invokeSingleModel(
       throw new HybridRouterError('OPENAI_API_KEY is not configured in Settings -> Secrets on the server.', 400);
     }
 
+    const gatewayEnvironment = readAiGatewayEnvironment();
+    const gatewayResult = resolveAiGatewayConfig(gatewayEnvironment);
+    if (gatewayEnvironment.enabled?.trim().toLowerCase() === 'true' && !gatewayResult.config) {
+      throw new HybridRouterError(
+        'Cloudflare AI Gateway is enabled but its server-only configuration is invalid or incomplete. Direct-provider fallback is blocked.',
+        503,
+      );
+    }
+
     return executeWithResilience('OpenAI', async () => {
       const response = await callOpenAiResponses({
         modelId,
         providerModelId: cfg.targetModel!,
         apiKey,
+        ...(gatewayResult.config
+          ? {
+              endpointUrl: `${gatewayResult.config.baseUrl}/responses`,
+              gatewayAuthToken: gatewayResult.config.token,
+            }
+          : {}),
         prompt,
         systemInstruction: options.nativeTools
           ? buildNativeToolSystemInstruction(systemInstruction, options.nativeTools)
