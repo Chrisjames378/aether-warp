@@ -17,6 +17,7 @@ import { callOpenAiResponses } from './openAiResponses';
 import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd } from './geminiPricing';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
+import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'openai-gpt-6.3-astra',
@@ -69,7 +70,7 @@ async function* iterateSseLines(stream: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
-export async function streamSingleModel(
+async function streamSingleModelInternal(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
@@ -443,6 +444,36 @@ export async function streamSingleModel(
   }
 
   throw new HybridRouterError(`Streaming unsupported for model: ${modelId}`, 400);
+}
+
+/**
+ * Capture stream execution metadata. Diagnostic streams delegate to the
+ * non-streaming router, which already records the underlying model call.
+ */
+export async function streamSingleModel(
+  modelId: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  onToken: (delta: string) => void,
+): Promise<HybridCallResult> {
+  const started = Date.now();
+  try {
+    const result = await streamSingleModelInternal(modelId, prompt, systemInstruction, onToken);
+    if (modelId !== 'local-echo' && modelId !== 'mock-reasoner') {
+      recordModelCallSuccess(result);
+    }
+    return result;
+  } catch (error) {
+    if (modelId !== 'local-echo' && modelId !== 'mock-reasoner') {
+      recordModelCallFailure(
+        modelId,
+        MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown',
+        Date.now() - started,
+        error,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function streamHybridModelWithFallback(
