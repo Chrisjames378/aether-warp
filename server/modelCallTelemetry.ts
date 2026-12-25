@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { HybridCallResult } from './hybridRouter';
 
 const MAX_EVENTS = 500;
@@ -33,7 +34,7 @@ export function recordModelCallSuccess(result: HybridCallResult): void {
   const hasProviderUsage =
     Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
   append({
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     occurredAt: new Date().toISOString(),
     modelId: result.modelId,
     provider: result.provider,
@@ -50,7 +51,7 @@ export function recordModelCallSuccess(result: HybridCallResult): void {
 
 export function recordModelCallFailure(modelId: string, provider: string, latencyMs: number, error: unknown): void {
   append({
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     occurredAt: new Date().toISOString(),
     modelId,
     provider,
