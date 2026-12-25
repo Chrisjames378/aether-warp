@@ -825,13 +825,12 @@ export async function verifyProviderModelAccess(
   let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
   try {
     const response = await fetcher(probe.url, {
-      headers: {
-        Authorization: 'Bearer ' + apiKey,
-        ...(provider === 'Anthropic'
-          ? { 'anthropic-version': probe.anthropicVersion ?? '2023-06-01' }
-          : {}),
-        ...(provider === 'Anthropic' ? { 'x-api-key': apiKey } : {}),
-      },
+      headers: provider === 'Anthropic'
+        ? {
+            'x-api-key': apiKey,
+            'anthropic-version': probe.anthropicVersion ?? '2023-06-01',
+          }
+        : { Authorization: 'Bearer ' + apiKey },
       signal: AbortSignal.timeout(3_000),
     });
     state = classifyProviderModelProbeStatus(response.status);
