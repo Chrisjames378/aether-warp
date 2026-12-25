@@ -18,7 +18,7 @@ The AgentWorkflowBudget utility provides a workflow-scoped admission ledger for 
 
 The ledger is now wired into the direct specialist-dispatch route as a first integration: the route reserves its 100,000-token ceiling, native-tool call ceiling, and remaining daily USD allowance before inference, then settles using the provider-reported token count, executed tool-call count, and cost. The response exposes committed usage, remaining capacity, and whether the reservation or aggregate limits were exceeded. The existing daily admission ledger remains a separate concurrency safeguard. This first integration is per direct dispatch; it does not yet share one ledger across a multi-stage council or autonomous cycle.
 
-The ledger is in-memory and scoped to the object instance. It is not durable across process restarts, shared across multiple server instances, a provider-enforced spend cap, a billing source of truth, or a guarantee that a provider will stop generation at the reserved amount. Provider-reported token and cost values may be unavailable or approximate; callers must preserve unknown values as unknown rather than inventing usage.
+The ledger is in-memory and scoped to the object instance. It is not durable across process restarts, shared across multiple server instances, a provider-enforced spend cap, a billing source of truth, or a guarantee that a provider will stop generation at the reserved amount. Provider-reported token and cost values may be unavailable or approximate; callers must preserve unknown values as unknown rather than inventing usage. A failed ensemble request still settles any already committed primary-stage cost into the daily spend counter before returning an error.
 
 The existing per-response output-token ceiling remains a separate control. Aggregate token/cost limits require explicit reservation estimates and settlement from the caller.
 
@@ -26,12 +26,16 @@ The existing per-response output-token ceiling remains a separate control. Aggre
 
 - Direct specialist dispatch: integrated with one workflow-scoped reservation and provider-reported settlement.
 - Council stages: integrated with one shared in-memory ledger across the sequential specialist stages. Each stage reserves token/tool/cost capacity before inference, settles with reported usage, and stops later stages when a reservation is exceeded or aggregate capacity is exhausted.
-- Primary/verifier/critic concurrency within a shared workflow: not yet integrated as a parallel shared-budget workflow.
+- Dual-model ensemble: integrated with one shared ledger across the sequential primary and verifier calls. The primary reserves token/tool/cost capacity before inference; the verifier reserves from the remaining balance. A reservation overrun halts the ensemble, and partial primary-stage cost is retained in daily spend if verification fails. The verifier is sequential, not parallel, and this endpoint does not add a separate Red-Team Critic stage.
 - Autonomous research cycles: integrated with one shared in-memory ledger across the 13 sequential specialist stages. Each stage reserves capacity before inference and settles with provider-reported usage; overruns halt the cycle, and a budget halt cannot advance research progress or milestones.
-- Streaming, retries, fallback calls, and per-native-tool-round accounting: not yet integrated as one aggregate workflow.
+- Streaming, retries, fallback attempts, and per-native-tool-round accounting: not yet integrated as one aggregate workflow. The current ensemble ledger settles the returned provider call result; failed intermediate fallback attempts are not yet individually charged to the workflow ledger.
 - Budget snapshots are returned with direct-dispatch responses; they are ephemeral and do not persist after the request.
 
 
+
+### Dual-model ensemble details
+
+The `/api/fleet/ensemble` route creates one 50,000-token ledger with the role's configured native-tool call ceiling and the remaining daily USD allowance. The primary call reserves up to 25,000 tokens, its role-scoped tool ceiling, and half of the available cost allowance. The verifier then reserves up to 25,000 tokens, zero native-tool calls, and the remaining cost allowance. Both stages settle using the returned provider-reported usage. A reservation overrun blocks the next stage. If the primary succeeds but the verifier fails, the primary's committed cost is still added to the daily spend counter. The response includes an ephemeral budget snapshot. This is sequential verification, not parallel consensus, and does not introduce a separate Red-Team Critic stage.
 
 ### Autonomous-cycle workflow details
 
