@@ -1,6 +1,6 @@
 # Aether Warp AI Agent Orchestration — V2
 
-**Status:** Architecture and acceptance contract. This document does not claim that the future workflow is already implemented or that any provider is live.
+**Status:** Architecture and acceptance contract with a first run-envelope integration. This document does not claim that the full challenge workflow is implemented or that any provider is live.
 
 ## Objectives
 
@@ -14,7 +14,8 @@ The integration branch already contains:
 - Role-scoped, read-only native tools with authorization rechecked at execution.
 - Bounded tool rounds, calls, output size, and timeouts.
 - Deterministic physics and planning utilities.
-- Evidence classes: MEASURED, DERIVED, SIMULATED, and HYPOTHESIS.
+- Evidence classes: MEASURED, DERIVED, SIMULATED, HYPOTHESIS, and NOT VERIFIED.
+- A bounded, immutable run-envelope validator and tests; the direct specialist-dispatch API now returns a validated run ID, workflow version, timestamps, task reference, token/tool/time/cost observations, and declared limits. It excludes raw prompts and secrets.
 - Trace evaluation and human-review contracts.
 - A metadata-only native-tool audit buffer (process-local, capped at 500 events).
 
@@ -32,7 +33,7 @@ Provider catalogue entries are not proof of live availability. A model is usable
 
 ## Required result envelope
 
-Every future orchestrated run should emit:
+Every orchestrated run should progressively emit:
 - runId, request hash, start/end timestamps, and workflow version.
 - Task graph, role, selected model ID, provider verification state, and retry count.
 - Claims with evidence class, source references, retrieval timestamp, uncertainty, and affected subsystem.
@@ -55,7 +56,7 @@ Never put provider tokens, credentials, private prompts, or raw sensitive tool a
 ## Delivery sequence
 
 ### Phase A — contract and observability
-- Version the run envelope and validate every field.
+- Version the run envelope and validate every field. (The validator and direct-dispatch response integration are implemented; full multi-stage correlation is still pending.)
 - Add correlation IDs across coordinator, specialist calls, tool calls, and audit events.
 - Redact provider errors and secrets before persistence or display.
 - Add tests for malformed traces, duplicate tasks, missing evidence, budget exhaustion, timeout, and role-policy bypass attempts.
@@ -76,6 +77,11 @@ Never put provider tokens, credentials, private prompts, or raw sensitive tool a
 - Route by task risk, context size, latency, and approved budget.
 - Compare models on fixed, versioned evaluation suites; keep human review mandatory.
 - Add streaming tool execution only after equivalent authorization, bounds, and audit coverage exist.
+
+
+### Current implementation boundary
+
+The direct specialist-dispatch endpoint validates and returns a run envelope after a provider call completes. The current envelope records provider-reported total tokens, executed tool-call count, elapsed wall time, and observed cost. Its declared ceilings are validation limits, not a pre-execution resource reservation system. The existing daily spend check remains the pre-dispatch guard. The envelope is returned with the response only; it is not durably persisted, does not contain parsed scientific claims, and does not authenticate a reviewer. Council and autonomous-cycle stages have not yet been migrated to the envelope contract. These limitations must remain visible until each capability is implemented and tested.
 
 ## Acceptance criteria
 
