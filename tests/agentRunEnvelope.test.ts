@@ -84,7 +84,6 @@ test('budget exhausted status requires an actual exhausted limit', () => {
   }), /requires at least one budget limit to be reached/);
   const run = validRun();
   run.status = 'budget_exhausted';
-  run.usage.maxToolCalls = undefined as never;
   run.usage.toolCalls = run.budget.maxToolCalls;
   assert.equal(validateAgentRunEnvelope(run).status, 'budget_exhausted');
 });
