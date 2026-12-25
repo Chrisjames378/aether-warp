@@ -219,7 +219,7 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
   'ollama-local': {
     provider: 'Local Ollama',
     envKey: 'OLLAMA_URL',
-    targetModel: 'llama3',
+    targetModel: 'llama3:latest',
   },
   'local-echo': {
     provider: 'Local Diagnostic',
