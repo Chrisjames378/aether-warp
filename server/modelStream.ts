@@ -4,6 +4,7 @@ import {
   HybridCallResult,
   HybridRouterError,
   invokeSingleModel,
+  isModelRouteEligible,
 } from './hybridRouter';
 import {
   isModelConfiguredInEnv,
@@ -508,7 +509,13 @@ export async function streamHybridModelWithFallback(
   }
 
   let firstErr: Error | null = null;
+  let hasVerifiedCandidate = false;
   for (const candidate of candidates) {
+    // Streaming must apply the same exact provider-identity/capability gate
+    // as non-streaming dispatch; a configured key alone is not sufficient.
+    if (candidate !== 'local-echo' && candidate !== 'mock-reasoner'
+      && !(await isModelRouteEligible(candidate))) continue;
+    hasVerifiedCandidate = true;
     let emittedOutput = false;
     try {
       return await streamSingleModel(candidate, prompt, systemInstruction, (delta) => {
@@ -527,6 +534,13 @@ export async function streamHybridModelWithFallback(
       }
       if (!firstErr) firstErr = candidateError;
     }
+  }
+
+  if (!hasVerifiedCandidate) {
+    throw new HybridRouterError(
+      'No configured and verified streaming model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
+      400,
+    );
   }
 
   throw new HybridRouterError(
