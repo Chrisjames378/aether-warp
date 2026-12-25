@@ -69,6 +69,39 @@ test('benchmark runner rejects empty or missing suite case identifiers', () => {
   assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], emptyIdSuite), /non-empty evaluation id/);
 });
 
+test('benchmark runner rejects malformed suite definitions before scoring', () => {
+  const first = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const invalidSuites: unknown[] = [
+    { ...AGENT_BENCHMARK_SUITE, description: ' ' },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{ ...first, prompt: ' ' }] },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{
+      ...first, evaluation: { ...first.evaluation, category: 'unknown' },
+    }] },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{
+      ...first, evaluation: { ...first.evaluation, minimumCitationCount: -1 },
+    }] },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{
+      ...first, evaluation: { ...first.evaluation, requiredTools: ['web_search', ' '] },
+    }] },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{
+      ...first, evaluation: { ...first.evaluation, numericAssertions: [{
+        label: 'broken regex', pattern: '[', expected: 1, absoluteTolerance: 0,
+      }] },
+    }] },
+    { ...AGENT_BENCHMARK_SUITE, cases: [{
+      ...first, evaluation: { ...first.evaluation, numericAssertions: [{
+        label: 'negative tolerance', pattern: 'value ([0-9]+)', expected: 1, absoluteTolerance: -1,
+      }] },
+    }] },
+  ];
+  for (const malformed of invalidSuites) {
+    assert.throws(
+      () => evaluateAgentBenchmarkRun('model-a', [], malformed as never),
+      /Benchmark (suite|case)/,
+    );
+  }
+});
+
 test('benchmark runner rejects malformed runtime trace payloads before scoring', () => {
   const caseId = AGENT_BENCHMARK_SUITE.cases[0]!.evaluation.id;
   const malformedTraces: unknown[] = [
