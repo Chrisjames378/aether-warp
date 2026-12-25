@@ -169,7 +169,7 @@ export function HybridModelsPanel({
   onAgentDispatched,
   onToast,
 }: HybridModelsPanelProps) {
-  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix' | 'fleet'>(
+  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix' | 'fleet' | 'evaluation'>(
     'autoroute',
   );
 
@@ -182,6 +182,75 @@ export function HybridModelsPanel({
   );
   const [history, setHistory] = useState<AutoRouteResult[]>(initialRoutingHistory);
   const [togglingCycle, setTogglingCycle] = useState<number | null>(null);
+  // Model evaluation API credentials remain in component memory only.
+  const [evaluationToken, setEvaluationToken] = useState('');
+  const [evaluationPayload, setEvaluationPayload] = useState(JSON.stringify({
+    candidateModel: 'candidate-model-id',
+    baselineModel: 'baseline-model-id',
+    candidateSamples: [],
+    baselineSamples: [],
+    limits: { maxMeanCostUsd: 0.01, maxP95LatencyMs: 2000 },
+  }, null, 2));
+  const [evaluationHistory, setEvaluationHistory] = useState<{
+    capacity: number; retained: number; dropped: number; records: Array<Record<string, unknown>>;
+  } | null>(null);
+  const [evaluationBusy, setEvaluationBusy] = useState(false);
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
+  const [evaluationNotice, setEvaluationNotice] = useState<string | null>(null);
+
+  const loadEvaluationHistory = async () => {
+    if (!evaluationToken) {
+      setEvaluationError('Enter the server-side evaluation token first.');
+      return;
+    }
+    setEvaluationBusy(true);
+    setEvaluationError(null);
+    setEvaluationNotice(null);
+    try {
+      const response = await fetch('/api/model-evaluations?limit=25', {
+        headers: { Authorization: `Bearer ${evaluationToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `History request failed (${response.status})`);
+      setEvaluationHistory(data);
+      setEvaluationNotice('Evaluation history loaded from this server process.');
+    } catch (error) {
+      setEvaluationError(error instanceof Error ? error.message : 'Unable to load evaluation history.');
+    } finally {
+      setEvaluationBusy(false);
+    }
+  };
+
+  const submitModelEvaluation = async () => {
+    if (!evaluationToken || evaluationBusy) {
+      setEvaluationError('Enter the server-side evaluation token first.');
+      return;
+    }
+    setEvaluationBusy(true);
+    setEvaluationError(null);
+    setEvaluationNotice(null);
+    try {
+      const payload = JSON.parse(evaluationPayload);
+      const response = await fetch('/api/model-evaluations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${evaluationToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Evaluation submission failed (${response.status})`);
+      setEvaluationNotice(data.note || 'Evaluation recorded. Human review is still required.');
+      await loadEvaluationHistory();
+    } catch (error) {
+      setEvaluationError(error instanceof Error ? error.message : 'Invalid evaluation payload.');
+    } finally {
+      setEvaluationBusy(false);
+    }
+  };
+
 
   useEffect(() => {
     if (initialRoutingHistory.length > 0) {
@@ -848,7 +917,7 @@ export function HybridModelsPanel({
       </section>
 
       {/* Sub-navigation */}
-      <div className="grid grid-cols-4 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
+      <div className="grid grid-cols-5 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
         <button
           type="button"
           onClick={() => setSubView('autoroute')}
@@ -886,6 +955,19 @@ export function HybridModelsPanel({
         >
           <GitBranch className="w-3 h-3 shrink-0" />
           <span>13 Agents</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubView('evaluation')}
+          className={`py-1.5 px-1 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+            subView === 'evaluation'
+              ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          }`}
+        >
+          <Activity className="w-3 h-3 shrink-0" />
+          <span>Eval</span>
         </button>
 
         <button
@@ -1853,6 +1935,95 @@ export function HybridModelsPanel({
           </div>
 
           <AgentEfficiencyChart agentLogs={agentLogs} />
+        </div>
+      )}
+
+      {subView === 'evaluation' && (
+        <div className="flex-1 flex flex-col gap-3 overflow-y-auto pr-1">
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-violet-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Model Quality Evaluation</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Submit independently measured candidate and baseline samples. At least five samples per model are required. Safety failures block promotion; passing results are recommendations only and never change active routing.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server evaluation token · kept in this panel's memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={evaluationToken}
+                onChange={(event) => setEvaluationToken(event.target.value)}
+                placeholder="Paste MODEL_EVALUATION_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-violet-400"
+              />
+            </label>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Evaluation payload · JSON
+              <textarea
+                value={evaluationPayload}
+                onChange={(event) => setEvaluationPayload(event.target.value)}
+                rows={12}
+                spellCheck={false}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-[10px] font-mono text-slate-200 outline-none focus:border-violet-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={evaluationBusy || !evaluationToken}
+                onClick={() => void submitModelEvaluation()}
+                className="px-3 py-2 rounded-lg bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {evaluationBusy ? 'Working…' : 'Submit evaluation'}
+              </button>
+              <button
+                type="button"
+                disabled={evaluationBusy || !evaluationToken}
+                onClick={() => void loadEvaluationHistory()}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-300 text-[11px] disabled:opacity-40"
+              >
+                Load history
+              </button>
+              <button
+                type="button"
+                onClick={() => { setEvaluationToken(''); setEvaluationHistory(null); setEvaluationNotice(null); setEvaluationError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {evaluationError && <p role="alert" className="text-[10px] text-rose-300">{evaluationError}</p>}
+            {evaluationNotice && <p role="status" className="text-[10px] text-emerald-300">{evaluationNotice}</p>}
+          </section>
+          {evaluationHistory && (
+            <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>Process-local history</span>
+                <span>{evaluationHistory.retained}/{evaluationHistory.capacity} retained · {evaluationHistory.dropped} dropped</span>
+              </div>
+              {evaluationHistory.records.length === 0 ? (
+                <p className="text-[11px] text-slate-500">No evaluations recorded in this process.</p>
+              ) : evaluationHistory.records.slice().reverse().map((record, index) => {
+                const decision = record.decision as { status?: string; reason?: string; candidate?: { qualityScore?: number; meanLatencyMs?: number; meanCostUsd?: number } } | undefined;
+                return (
+                  <div key={String(record.id ?? index)} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-slate-200 truncate">{String(record.candidateModel ?? 'Candidate')} vs {String(record.baselineModel ?? 'Baseline')}</span>
+                      <span className={`text-[9px] font-mono ${decision?.status === 'promotion-candidate' ? 'text-emerald-300' : decision?.status === 'blocked' ? 'text-rose-300' : 'text-amber-300'}`}>{decision?.status ?? 'unknown'}</span>
+                    </div>
+                    <p className="text-[9px] text-slate-500">{decision?.reason ?? 'No decision details.'}</p>
+                    <p className="text-[9px] font-mono text-slate-400">Quality {decision?.candidate?.qualityScore ?? '—'} · {decision?.candidate?.meanLatencyMs ?? '—'} ms · ${decision?.candidate?.meanCostUsd ?? '—'}</p>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          <p className="text-[9px] leading-relaxed text-slate-600">
+            History is memory-only and resets when the server process restarts. It is not a durable audit record. Configure the token on the server only; never put it in public client configuration or source control.
+          </p>
         </div>
       )}
 
