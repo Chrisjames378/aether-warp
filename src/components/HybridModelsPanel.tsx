@@ -1481,6 +1481,25 @@ export function HybridModelsPanel({
                 </span>
                 <span>${ensembleResult.totalCostUsd.toFixed(4)} USD</span>
               </div>
+              {ensembleResult.workflowBudget && (
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-950/20 px-2.5 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-cyan-300 uppercase tracking-wider">Workflow Budget</span>
+                    <span className={ensembleResult.workflowBudget.exhausted ? 'text-amber-300' : 'text-emerald-300'}>
+                      {ensembleResult.workflowBudget.exhausted ? 'Capacity exhausted' : 'Within limits'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
+                    <span>Committed: {ensembleResult.workflowBudget.committed.totalTokens.toLocaleString()} tokens</span>
+                    <span>Remaining: {ensembleResult.workflowBudget.remaining.totalTokens.toLocaleString()} tokens</span>
+                    <span>Tool calls: {ensembleResult.workflowBudget.committed.toolCalls} / {ensembleResult.workflowBudget.limits.maxToolCalls}</span>
+                    <span>Cost: ${ensembleResult.workflowBudget.committed.costUsd.toFixed(4)} / ${ensembleResult.workflowBudget.limits.maxCostUsd.toFixed(4)}</span>
+                  </div>
+                  <p className="text-[9px] leading-relaxed text-slate-500">
+                    Request-local usage estimate from provider reports; not a provider-enforced billing cap.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
