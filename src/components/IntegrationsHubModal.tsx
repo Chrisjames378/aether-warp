@@ -57,6 +57,8 @@ export function IntegrationsHubModal({
   const [items, setItems] = useState<IntegrationStatusItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const statusRequestRef = useRef<AbortController | null>(null);
   const [milestonePct, setMilestonePct] = useState(50);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -75,18 +77,33 @@ export function IntegrationsHubModal({
   };
 
   const loadStatuses = async () => {
+    statusRequestRef.current?.abort();
+    const controller = new AbortController();
+    statusRequestRef.current = controller;
     setLoading(true);
     try {
-      const res = await fetch('/api/integrations/status');
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.items)) {
-        setItems(data.items);
-        setLastRefreshedAt(new Date().toISOString());
+      const res = await fetch('/api/integrations/status', {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error(`Integration status request failed (HTTP ${res.status}).`);
+      const data: unknown = await res.json();
+      if (!data || typeof data !== 'object' || !Array.isArray((data as { items?: unknown }).items)) {
+        throw new Error('Integration status response had an unexpected format.');
       }
-    } catch {
-      // Non-blocking
+      if (!controller.signal.aborted) {
+        setItems((data as { items: IntegrationStatusItem[] }).items);
+        setLastRefreshedAt(new Date().toISOString());
+        setStatusError(null);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setStatusError(error instanceof Error ? error.message : 'Unable to refresh integration status.');
     } finally {
-      setLoading(false);
+      if (statusRequestRef.current === controller) {
+        statusRequestRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -96,7 +113,11 @@ export function IntegrationsHubModal({
     const refreshTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadStatuses();
     }, 30_000);
-    return () => window.clearInterval(refreshTimer);
+    return () => {
+      window.clearInterval(refreshTimer);
+      statusRequestRef.current?.abort();
+      statusRequestRef.current = null;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -244,10 +265,15 @@ export function IntegrationsHubModal({
                 <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
                   Integration Agent Roster &amp; Live Diagnostics
                 </h3>
-                <p className="mt-1 text-[10px] font-mono text-slate-500">
+                <p className="mt-1 text-[10px] font-mono text-slate-500" role="status" aria-live="polite">
                   App-side status refreshes every 30 seconds while this panel is open
                   {lastRefreshedAt ? ` · last checked ${new Date(lastRefreshedAt).toLocaleTimeString()}` : ''}
                 </p>
+                {statusError && (
+                  <p className="mt-1 text-[11px] text-rose-300" role="alert">
+                    Refresh failed: {statusError}. Previous results are retained; retry when the server is available.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
