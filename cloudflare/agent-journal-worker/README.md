@@ -8,6 +8,7 @@ This is a separately deployable Cloudflare Worker control-plane adapter. It is n
 - `POST /v1/agent-cycle-journal`: authenticated, lease-fenced compare-and-swap write with JSON `{ "expectedRevision": 0, "journal": [], "ownerId": "backend-instance-id", "fencingToken": 1 }`. The Durable Object validates lease owner, fencing token and expiry inside the same transaction as the revision check and journal write; unfenced and stale-owner writes are rejected.
 - A stale revision returns HTTP 409 and the current snapshot.
 - `GET /v1/agent-cycle-journal/lease`: authenticated read of the current unexpired lease.
+- `POST /v1/agent-cycle-journal/recover`: explicit, authenticated operator recovery. Requires the current lease owner and fencing token plus `confirm: "RECOVER_ABANDONED_CYCLES"`; atomically marks all `running` checkpoints as `interrupted`, preserves completed stages, records recovery time and advances the journal revision. It never replays provider calls.
 - `POST /v1/agent-cycle-journal/lease`: authenticated lease action using `{ "action": "acquire", "ownerId": "backend-instance-id", "ttlMs": 30000 }`, `{ "action": "heartbeat", "ownerId": "...", "fencingToken": 1, "ttlMs": 30000 }`, or `{ "action": "release", "ownerId": "...", "fencingToken": 1 }`.
 - Lease TTL is bounded to 5–300 seconds. A competing owner receives HTTP 409. Expired leases can be acquired by a new owner with a strictly increasing fencing token; stale heartbeat/release calls are rejected.
 - The Worker routes every request to one fixed Durable Object identity; its SQLite-backed storage transaction commits journal and revision together.
@@ -17,6 +18,7 @@ This is a separately deployable Cloudflare Worker control-plane adapter. It is n
 ## Vercel-side client
 
 `server/cloudflareWorkerAgentCycleJournalStore.ts` is a server-only client implementing the versioned journal store contract. It:
+- exposes an explicit `recoverAbandonedCycles()` operation that requires the active lease and exact confirmation token; it is never invoked automatically during startup;
 - accepts only a bare HTTPS Worker origin and a 32-character minimum secret;
 - sends the bearer token only from server-side code;
 - disables caching, rejects redirects, applies a bounded request timeout and response-size limit;

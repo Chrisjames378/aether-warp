@@ -168,6 +168,25 @@ export class CloudflareWorkerAgentCycleJournalStore implements AgentCycleJournal
     if (!response.ok) throw new Error('Agent journal lease release was rejected.');
   }
 
+  async recoverAbandonedCycles(recoveredAt = new Date().toISOString()): Promise<{ recoveredCycleIds: string[]; snapshot: VersionedAgentCycleJournal }> {
+    const lease = this.lease;
+    if (!lease || lease.expiresAt <= Date.now()) throw new Error('Explicit recovery requires an active journal lease.');
+    if (!Number.isFinite(Date.parse(recoveredAt)) || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(recoveredAt)) {
+      throw new TypeError('Recovery timestamp must be a valid UTC ISO timestamp.');
+    }
+    const endpoint = new URL('/v1/agent-cycle-journal/recover', this.endpoint).toString();
+    const { response, payload } = await this.request('POST', {
+      ownerId: lease.ownerId, fencingToken: lease.fencingToken, recoveredAt, confirm: 'RECOVER_ABANDONED_CYCLES',
+    }, endpoint);
+    if (!response.ok || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error(`Explicit agent journal recovery failed (HTTP ${response.status}).`);
+    }
+    const result = payload as Record<string, unknown>;
+    if (!Array.isArray(result.recoveredCycleIds) || !result.recoveredCycleIds.every((id) => typeof id === 'string')
+      || !validSnapshot(result.snapshot)) throw new Error('Worker returned an invalid recovery result.');
+    return { recoveredCycleIds: [...result.recoveredCycleIds] as string[], snapshot: clone(result.snapshot) };
+  }
+
   async read(): Promise<VersionedAgentCycleJournal> {
     const { response, payload } = await this.request('GET');
     if (!response.ok || !validSnapshot(payload)) {

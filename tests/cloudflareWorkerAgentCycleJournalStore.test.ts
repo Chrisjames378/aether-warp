@@ -114,3 +114,26 @@ test('Worker client refuses writes until it owns a fenced lease', async () => {
   const entry = startAgentCycle([], 'worker-client-no-lease', t0)[0];
   await assert.rejects(() => store.compareAndSwap(0, [entry]), /require an active fenced lease/);
 });
+
+
+test('Worker client exposes explicit recovery only with an active lease and validates the receipt', async () => {
+  let calls = 0;
+  const store = new CloudflareWorkerAgentCycleJournalStore({
+    workerUrl: URL, authToken: TOKEN,
+    fetcher: async (input) => {
+      const url = String(input);
+      if (url.endsWith('/lease')) return response({ acquired: true, lease: { ownerId: 'client-recovery-001', fencingToken: 2, expiresAt: Date.now() + 30_000 } });
+      if (url.endsWith('/recover')) {
+        calls += 1;
+        return response({ recoveredCycleIds: ['recover-cycle-01'], snapshot: { revision: 1, journal: [] } });
+      }
+      return response({ revision: 0, journal: [] });
+    },
+  });
+  await assert.rejects(() => store.recoverAbandonedCycles(), /active journal lease/);
+  await store.acquireLease('client-recovery-001');
+  const receipt = await store.recoverAbandonedCycles('2026-12-26T00:01:00.000Z');
+  assert.deepEqual(receipt.recoveredCycleIds, ['recover-cycle-01']);
+  assert.equal(receipt.snapshot.revision, 1);
+  assert.equal(calls, 1);
+});

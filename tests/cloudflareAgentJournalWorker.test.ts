@@ -147,3 +147,53 @@ test('Worker rejects journal writes from an expired or superseded lease owner', 
   }));
   assert.equal(validWrite.status, 200);
 });
+
+
+test('Worker only recovers abandoned cycles after explicit confirmation by the current lease owner', async () => {
+  const target = env();
+  const running = [{
+    cycleId: 'recover-me-001', status: 'running', startedAt: '2026-12-26T00:00:00.000Z',
+    updatedAt: '2026-12-26T00:00:00.000Z', completedStages: ['Research'], activeStage: 'Analysis',
+  }];
+  const acquired = await worker.fetch(request('POST', TOKEN,
+    { action: 'acquire', ownerId: 'recovery-owner-0001', ttlMs: 30_000 }, {}, '/v1/agent-cycle-journal/lease'), target);
+  const lease = (await acquired.json() as { lease: { ownerId: string; fencingToken: number } }).lease;
+  const seed = await worker.fetch(request('POST', TOKEN, {
+    expectedRevision: 0, journal: running, ownerId: lease.ownerId, fencingToken: lease.fencingToken,
+  }), target);
+  assert.equal(seed.status, 200);
+  const noConfirm = await worker.fetch(request('POST', TOKEN, {
+    ownerId: lease.ownerId, fencingToken: lease.fencingToken, recoveredAt: '2026-12-26T00:01:00.000Z',
+  }, {}, '/v1/agent-cycle-journal/recover'), target);
+  assert.equal(noConfirm.status, 400);
+  const recovered = await worker.fetch(request('POST', TOKEN, {
+    ownerId: lease.ownerId, fencingToken: lease.fencingToken, recoveredAt: '2026-12-26T00:01:00.000Z',
+    confirm: 'RECOVER_ABANDONED_CYCLES',
+  }, {}, '/v1/agent-cycle-journal/recover'), target);
+  assert.equal(recovered.status, 200);
+  const result = await recovered.json() as { recoveredCycleIds: string[]; snapshot: { revision: number; journal: Array<{ status: string; activeStage: string | null; recoveredAt?: string }> } };
+  assert.deepEqual(result.recoveredCycleIds, ['recover-me-001']);
+  assert.equal(result.snapshot.revision, 2);
+  assert.equal(result.snapshot.journal[0].status, 'interrupted');
+  assert.equal(result.snapshot.journal[0].activeStage, null);
+  assert.equal(result.snapshot.journal[0].recoveredAt, '2026-12-26T00:01:00.000Z');
+});
+
+test('Worker rejects explicit recovery by a stale lease owner', async () => {
+  const target = env();
+  const first = await worker.fetch(request('POST', TOKEN,
+    { action: 'acquire', ownerId: 'recovery-owner-first', ttlMs: 5_000 }, {}, '/v1/agent-cycle-journal/lease'), target);
+  const firstLease = (await first.json() as { lease: { ownerId: string; fencingToken: number } }).lease;
+  // Release and reacquire to advance the fencing epoch.
+  await worker.fetch(request('POST', TOKEN, {
+    action: 'release', ownerId: firstLease.ownerId, fencingToken: firstLease.fencingToken,
+  }, {}, '/v1/agent-cycle-journal/lease'), target);
+  const second = await worker.fetch(request('POST', TOKEN,
+    { action: 'acquire', ownerId: 'recovery-owner-second', ttlMs: 30_000 }, {}, '/v1/agent-cycle-journal/lease'), target);
+  assert.equal(second.status, 200);
+  const stale = await worker.fetch(request('POST', TOKEN, {
+    ownerId: firstLease.ownerId, fencingToken: firstLease.fencingToken,
+    recoveredAt: '2026-12-26T00:01:00.000Z', confirm: 'RECOVER_ABANDONED_CYCLES',
+  }, {}, '/v1/agent-cycle-journal/recover'), target);
+  assert.equal(stale.status, 503);
+});

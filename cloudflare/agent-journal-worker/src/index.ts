@@ -31,6 +31,7 @@ const OBJECT_NAME = 'aether-warp-agent-cycle-journal-v1';
 const REVISION_KEY = 'revision:v1';
 const JOURNAL_KEY = 'journal:v1';
 const LEASE_KEY = 'lease:v1';
+const RECOVERY_REASON = 'An operator recovered this cycle after acquiring the exclusive journal lease; automatic replay was withheld.';
 const LEASE_EPOCH_KEY = 'lease-epoch:v1';
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_RECORDS = 20;
@@ -157,6 +158,7 @@ export class AgentCycleJournalObject {
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/internal/lease') return this.handleLease(request);
+    if (path === '/internal/recover') return this.handleRecovery(request);
     if (path !== '/internal/journal') return json({ error: 'Not found' }, 404);
     if (request.method === 'GET') {
       try { return json(await this.state.storage.transaction((tx) => this.read(tx))); }
@@ -196,7 +198,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const isLease = url.pathname === `${ROUTE}/lease`;
-    if (url.pathname !== ROUTE && !isLease) return json({ error: 'Not found' }, 404);
+    const isRecovery = url.pathname === `${ROUTE}/recover`;
+    if (url.pathname !== ROUTE && !isLease && !isRecovery) return json({ error: 'Not found' }, 404);
     if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     const configuredToken = env.JOURNAL_AUTH_TOKEN;
     if (typeof configuredToken !== 'string' || configuredToken.length < 32) return json({ error: 'Service authentication is not configured' }, 503);
@@ -206,13 +209,13 @@ export default {
     if (request.method === 'POST') {
       if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'JSON content type required' }, 415);
       const length = Number(request.headers.get('content-length') || '0');
-      if (length > (isLease ? 4_096 : MAX_BODY_BYTES)) return json({ error: 'Request too large' }, 413);
+      if (length > (isLease || isRecovery ? 4_096 : MAX_BODY_BYTES)) return json({ error: 'Request too large' }, 413);
     }
     try {
       const id = env.AGENT_CYCLE_JOURNAL.idFromName(OBJECT_NAME);
       const stub = env.AGENT_CYCLE_JOURNAL.get(id);
       const forwarded = new URL(request.url);
-      forwarded.pathname = isLease ? '/internal/lease' : '/internal/journal';
+      forwarded.pathname = isLease ? '/internal/lease' : isRecovery ? '/internal/recover' : '/internal/journal';
       return stub.fetch(new Request(forwarded, request));
     } catch { return json({ error: 'Journal service unavailable' }, 503); }
   },
