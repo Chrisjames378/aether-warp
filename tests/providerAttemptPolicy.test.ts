@@ -17,3 +17,21 @@ test('provider failover accepts explicit bounded limits', () => {
   assert.throws(() => canAttemptProvider(0, 13), /integer from 1 to 12/);
   assert.throws(() => canAttemptProvider(Number.MAX_SAFE_INTEGER + 1), /non-negative safe integer/);
 });
+
+import { MAX_PROVIDER_ATTEMPTS, resolveProviderAttemptLimit } from '../server/providerAttemptPolicy';
+
+test('budgeted workflows allow one provider attempt until failed-attempt usage is measurable', () => {
+  assert.equal(resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, true), 1);
+  assert.equal(resolveProviderAttemptLimit(MAX_PROVIDER_ATTEMPTS, true), 1);
+});
+
+test('non-budgeted workflows retain their configured bounded failover limit', () => {
+  assert.equal(resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, false), DEFAULT_MAX_PROVIDER_ATTEMPTS);
+  assert.equal(resolveProviderAttemptLimit(7, false), 7);
+});
+
+test('workflow provider-attempt limits reject invalid values', () => {
+  for (const limit of [0, -1, 1.5, Number.NaN, MAX_PROVIDER_ATTEMPTS + 1]) {
+    assert.throws(() => resolveProviderAttemptLimit(limit, true), /attempt limit/);
+  }
+});
