@@ -51,7 +51,7 @@ test('Cloudflare runtime uses remote history and persists every update by CAS', 
   assert.deepEqual((await store.read()).journal, next);
 });
 
-test('Cloudflare runtime recovers running remote cycles as interrupted before becoming ready', async () => {
+test('Cloudflare runtime blocks startup on an ambiguous remote active cycle', async () => {
   const running = startAgentCycleStage(
     startAgentCycle([], 'runtime-recovery-01', t0),
     'runtime-recovery-01',
@@ -63,10 +63,9 @@ test('Cloudflare runtime recovers running remote cycles as interrupted before be
     initialJournal: [],
     coordinator: new AgentCycleJournalCoordinator(store),
   });
-  const recovered = await runtime.initialize();
-  assert.equal(recovered[0].status, 'interrupted');
-  assert.equal(recovered[0].activeStage, null);
-  assert.equal((await store.read()).revision, 1);
+  await assert.rejects(() => runtime.initialize(), /active or abandoned cycle/);
+  assert.equal((await store.read()).journal[0].status, 'running');
+  assert.equal((await store.read()).revision, 0);
 });
 
 test('Cloudflare runtime refuses startup when the remote journal cannot be read', async () => {
