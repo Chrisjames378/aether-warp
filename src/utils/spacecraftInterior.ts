@@ -226,3 +226,31 @@ export function findCadInteriorRoute(
   }
   return null;
 }
+
+
+export interface CadInteriorCenteredBounds {
+  min: { x: number; y: number; z: number };
+  max: { x: number; y: number; z: number };
+}
+
+/**
+ * Convert authored GLB room bounds into the centered scene frame used by the
+ * Design Studio after subtracting the imported model's world-space bounds
+ * center. The input center must be measured before that recentering operation.
+ */
+export function centerCadInteriorBounds(
+  bounds: CadBounds3,
+  modelCenter: { x: number; y: number; z: number },
+): CadInteriorCenteredBounds {
+  const axes = ['x', 'y', 'z'] as const;
+  for (const axis of axes) {
+    if (!Number.isFinite(modelCenter[axis])) throw new Error('Model center must contain finite coordinates.');
+    if (!Number.isFinite(bounds.min[axis]) || !Number.isFinite(bounds.max[axis]) || bounds.max[axis] <= bounds.min[axis]) {
+      throw new Error('Room bounds must contain finite coordinates and positive volume.');
+    }
+  }
+  return {
+    min: { x: bounds.min.x - modelCenter.x, y: bounds.min.y - modelCenter.y, z: bounds.min.z - modelCenter.z },
+    max: { x: bounds.max.x - modelCenter.x, y: bounds.max.y - modelCenter.y, z: bounds.max.z - modelCenter.z },
+  };
+}

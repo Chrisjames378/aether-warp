@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveCadInteriorRooms, validateCadInteriorMetadata } from '../src/utils/spacecraftInterior';
+import { centerCadInteriorBounds, resolveCadInteriorRooms, validateCadInteriorMetadata } from '../src/utils/spacecraftInterior';
 
 const sample = {
   schemaVersion: 1,
@@ -92,4 +92,27 @@ test('interior route finder handles same-room and unknown-room requests', async 
     roomIds: ['crew-quarters'], portalIds: [], portalGeometryStatus: 'not-required',
   });
   assert.equal(findCadInteriorRoute(metadata, 'unknown', 'galley', resolutions), null);
+});
+
+
+test('room bounds transform from authored GLB coordinates into the centered viewer frame', () => {
+  const result = centerCadInteriorBounds(
+    { min: { x: 8, y: -2, z: 4 }, max: { x: 12, y: 2, z: 10 } },
+    { x: 10, y: 1, z: 7 },
+  );
+  assert.deepEqual(result, {
+    min: { x: -2, y: -3, z: -3 },
+    max: { x: 2, y: 1, z: 3 },
+  });
+});
+
+test('room bounds centering rejects invalid centers and degenerate bounds', () => {
+  assert.throws(() => centerCadInteriorBounds(
+    { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } },
+    { x: 0, y: Number.NaN, z: 0 },
+  ), /finite coordinates/);
+  assert.throws(() => centerCadInteriorBounds(
+    { min: { x: 1, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } },
+    { x: 0, y: 0, z: 0 },
+  ), /positive volume/);
 });
