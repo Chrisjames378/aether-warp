@@ -71,3 +71,10 @@ Tests cover revision increments, stale-writer rejection, defensive snapshots, du
 The adapter is tested with a serialized fake storage implementation for restart across adapter instances, competing compare-and-swap writers and corruption rejection. These are contract tests, not a live Cloudflare integration test.
 
 **Not activated:** this repository still has no Aether Warp Durable Object class, Wrangler binding/migration, authenticated Worker endpoint or Vercel-to-Worker service credential. The adapter is not wired into the Express runtime. Before activation, create a dedicated SQLite-backed Durable Object namespace in the correct Cloudflare account, add a migration, deploy a Worker with a fixed singleton object identity, expose only authenticated server-to-server operations, and run a staging integration test. Cloudflare documents that Durable Object storage provides strongly consistent transactional storage and that transaction operations must be performed through the transaction object ([storage API](https://developers.cloudflare.com/durable-objects/api/storage-api/)). Billing/usage and deployment approval must be checked before provisioning.
+
+
+## Worker-to-server end-to-end contract test
+
+`tests/cloudflareAgentJournalEndToEnd.test.ts` connects the actual authenticated Worker handler, Durable Object class, and server-side journal client through an in-process Fetch bridge. It exercises initial read, successful atomic write, stale-writer HTTP 409 handling, and a subsequent read from the persisted Durable Object storage. This closes the gap between isolated Worker and client mocks.
+
+The test remains an in-process contract test. It does not replace a deployed Cloudflare staging test, Vercel runtime integration, multi-instance restart verification, or operational monitoring. The application still uses local JSON persistence until those gates and explicit deployment approval are satisfied.
