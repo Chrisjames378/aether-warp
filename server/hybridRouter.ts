@@ -2102,7 +2102,13 @@ export async function runAgentEnsemble(params: {
       params.primaryModel,
       params.prompt,
       systemPrimary,
-      { allowOfflineFallback: params.allowOfflineFallback ?? true, nativeTools: params.nativeTools },
+      {
+        allowOfflineFallback: params.allowOfflineFallback ?? true,
+        nativeTools: params.nativeTools,
+        // Failed intermediate attempts have no reliable partial usage. Until
+        // adapters report it, a budgeted stage gets one provider attempt only.
+        maxProviderAttempts: 1,
+      },
     ),
     params.nativeTools?.maxCalls ?? 0,
   );
