@@ -7,6 +7,7 @@ import {
   extractCadComponentManifest,
   formatScaledEnvelope,
   projectCadMeshOrthographic,
+  measureCadSurfaceArea,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -177,3 +178,14 @@ test('engineering pre-review flags missing mesh and component metadata', () => {
   assert.match(review.disclaimer, /No load, fatigue, thermal/);
 });
 
+test('mesh surface area accounts for world transforms and ignores hidden meshes', () => {
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 4), new THREE.MeshBasicMaterial());
+  mesh.scale.set(2, 1, 1);
+  root.add(mesh);
+  const hidden = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  hidden.visible = false; root.add(hidden);
+  assert.equal(measureCadSurfaceArea(root), 2 * (4 * 3 + 8 * 3 + 8 * 4));
+  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
+  hidden.geometry.dispose(); (hidden.material as THREE.Material).dispose();
+});

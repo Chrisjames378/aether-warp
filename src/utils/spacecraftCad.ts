@@ -237,7 +237,7 @@ export function createCadEvidenceReview(manifest: CadComponentRecord[]): CadEvid
   const findings: CadEvidenceReview['findings'] = [];
   if (!manifest.length) findings.push({ code: 'NO_MESHES', severity: 'error', message: 'No inspectable mesh geometry was found.' });
   for (const part of manifest) {
-    if (!part.name.trim() || /^Mesh \\d+$/.test(part.name)) findings.push({ code: 'UNNAMED_COMPONENT', severity: 'warning', message: 'Component has no descriptive engineering name.', componentId: part.id });
+    if (!part.name.trim() || /^Mesh \d+$/.test(part.name)) findings.push({ code: 'UNNAMED_COMPONENT', severity: 'warning', message: 'Component has no descriptive engineering name.', componentId: part.id });
     if (part.triangles <= 0) findings.push({ code: 'NO_TRIANGLES', severity: 'error', message: 'Component contains no triangle geometry.', componentId: part.id });
     if (!part.materials.length) findings.push({ code: 'MATERIAL_METADATA_MISSING', severity: 'warning', message: 'No material name metadata is available.', componentId: part.id });
   }
@@ -246,5 +246,32 @@ export function createCadEvidenceReview(manifest: CadComponentRecord[]): CadEvid
     findings,
     disclaimer: 'Metadata screening only. No load, fatigue, thermal, radiation, propulsion, life-support or flight-safety analysis is performed.',
   };
+}
+
+/** Sum triangle surface area after applying each mesh's world transform. Units are the GLB authored units squared. */
+export function measureCadSurfaceArea(root: THREE.Object3D): number {
+  root.updateMatrixWorld(true);
+  let area = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const ab = new THREE.Vector3(), ac = new THREE.Vector3(), cross = new THREE.Vector3();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    const geometry = object.geometry;
+    const position = geometry.getAttribute('position');
+    if (!position) return;
+    const index = geometry.index;
+    const count = index ? index.count : position.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const ia = index ? index.getX(i) : i;
+      const ib = index ? index.getX(i + 1) : i + 1;
+      const ic = index ? index.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(position, ia).applyMatrix4(object.matrixWorld);
+      b.fromBufferAttribute(position, ib).applyMatrix4(object.matrixWorld);
+      c.fromBufferAttribute(position, ic).applyMatrix4(object.matrixWorld);
+      ab.subVectors(b, a); ac.subVectors(c, a);
+      area += cross.crossVectors(ab, ac).length() * 0.5;
+    }
+  });
+  return area;
 }
 
