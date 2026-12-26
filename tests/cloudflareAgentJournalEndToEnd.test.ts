@@ -45,6 +45,7 @@ test('Worker and Vercel-side client interoperate across read, write and stale co
   const client = createBridge();
   const initial = await client.read();
   assert.deepEqual(initial, { revision: 0, journal: [] });
+  await client.acquireLease('end-to-end-owner-001');
 
   const cycle = startAgentCycle(initial.journal, 'end-to-end-cycle-001', '2026-12-26T00:00:00.000Z');
   const committed = await client.compareAndSwap(initial.revision, cycle);
