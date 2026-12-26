@@ -8,6 +8,9 @@ import {
   formatScaledEnvelope,
   projectCadMeshOrthographic,
   measureCadSurfaceArea,
+  analyzeCadMeshTopology,
+  measureCadEnclosedVolume,
+  measureCadSurfaceCentroid,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -189,4 +192,22 @@ test('mesh surface area accounts for world transforms and ignores hidden meshes'
   assert.equal(measureCadSurfaceArea(root), 80);
   mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
   hidden.geometry.dispose(); (hidden.material as THREE.Material).dispose();
+});
+
+
+test("closed box topology yields a volume and open triangles are rejected", () => {
+  const root = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial()); root.add(box);
+  const topology = analyzeCadMeshTopology(root);
+  assert.equal(topology.closedMeshCount, 1);
+  assert.equal(topology.boundaryEdges, 0);
+  assert.equal(measureCadEnclosedVolume(root), 8);
+  const open = new THREE.BufferGeometry();
+  open.setAttribute("position", new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3));
+  const tri = new THREE.Mesh(open, new THREE.MeshBasicMaterial()); root.add(tri);
+  assert.equal(analyzeCadMeshTopology(root).boundaryEdges, 3);
+  assert.equal(measureCadEnclosedVolume(root), null);
+  const centroid = measureCadSurfaceCentroid(box);
+  assert.ok(centroid && Math.abs(centroid.x) < 1e-9);
+  box.geometry.dispose(); (box.material as THREE.Material).dispose(); open.dispose(); (tri.material as THREE.Material).dispose();
 });

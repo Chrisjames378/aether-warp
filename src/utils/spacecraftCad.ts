@@ -275,3 +275,77 @@ export function measureCadSurfaceArea(root: THREE.Object3D): number {
   return area;
 }
 
+
+
+export type CadTopologyReport = { meshCount: number; triangleCount: number; degenerateTriangles: number; boundaryEdges: number; nonManifoldEdges: number; closedMeshCount: number };
+
+/** Coordinate-welded edge-count screening; not a substitute for CAD-kernel validation. */
+export function analyzeCadMeshTopology(root: THREE.Object3D): CadTopologyReport {
+  root.updateMatrixWorld(true);
+  const report: CadTopologyReport = { meshCount: 0, triangleCount: 0, degenerateTriangles: 0, boundaryEdges: 0, nonManifoldEdges: 0, closedMeshCount: 0 };
+  const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  const key = (p: THREE.Vector3) => Math.round(p.x * 1e6) + "," + Math.round(p.y * 1e6) + "," + Math.round(p.z * 1e6);
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    const position = object.geometry.getAttribute("position");
+    if (!position) return;
+    report.meshCount++;
+    const keys: string[] = [];
+    for (let i = 0; i < position.count; i++) { v.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld); keys.push(key(v)); }
+    const counts = new Map<string, number>();
+    const addEdge = (x: string, y: string) => { const edge = x < y ? x + "|" + y : y + "|" + x; counts.set(edge, (counts.get(edge) || 0) + 1); };
+    const index = object.geometry.index, count = index ? index.count : position.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const ia = index ? index.getX(i) : i, ib = index ? index.getX(i + 1) : i + 1, ic = index ? index.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(position, ia).applyMatrix4(object.matrixWorld); b.fromBufferAttribute(position, ib).applyMatrix4(object.matrixWorld); c.fromBufferAttribute(position, ic).applyMatrix4(object.matrixWorld);
+      ab.subVectors(b, a); ac.subVectors(c, a); if (ab.cross(ac).lengthSq() <= 1e-20) report.degenerateTriangles++;
+      report.triangleCount++; addEdge(keys[ia], keys[ib]); addEdge(keys[ib], keys[ic]); addEdge(keys[ic], keys[ia]);
+    }
+    let boundary = 0, nonManifold = 0;
+    for (const n of counts.values()) { if (n === 1) boundary++; else if (n > 2) nonManifold++; }
+    report.boundaryEdges += boundary; report.nonManifoldEdges += nonManifold;
+    if (counts.size && boundary === 0 && nonManifold === 0) report.closedMeshCount++;
+  });
+  return report;
+}
+
+/** Volume in authored GLB units³; returns null unless all visible mesh surfaces pass the closed-edge heuristic. */
+export function measureCadEnclosedVolume(root: THREE.Object3D): number | null {
+  const topology = analyzeCadMeshTopology(root);
+  if (!topology.meshCount || topology.closedMeshCount !== topology.meshCount || topology.degenerateTriangles) return null;
+  root.updateMatrixWorld(true);
+  let volume = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), cross = new THREE.Vector3();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    const p = object.geometry.getAttribute("position"); if (!p) return;
+    const index = object.geometry.index, count = index ? index.count : p.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      a.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(object.matrixWorld);
+      b.fromBufferAttribute(p, index ? index.getX(i + 1) : i + 1).applyMatrix4(object.matrixWorld);
+      c.fromBufferAttribute(p, index ? index.getX(i + 2) : i + 2).applyMatrix4(object.matrixWorld);
+      volume += a.dot(cross.crossVectors(b, c)) / 6;
+    }
+  });
+  return Math.abs(volume);
+}
+
+/** Area-weighted surface centroid in authored GLB coordinates. */
+export function measureCadSurfaceCentroid(root: THREE.Object3D): { x: number; y: number; z: number } | null {
+  root.updateMatrixWorld(true);
+  let total = 0, x = 0, y = 0, z = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), cross = new THREE.Vector3();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    const p = object.geometry.getAttribute("position"); if (!p) return;
+    const index = object.geometry.index, count = index ? index.count : p.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      a.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(object.matrixWorld);
+      b.fromBufferAttribute(p, index ? index.getX(i + 1) : i + 1).applyMatrix4(object.matrixWorld);
+      c.fromBufferAttribute(p, index ? index.getX(i + 2) : i + 2).applyMatrix4(object.matrixWorld);
+      ab.subVectors(b, a); ac.subVectors(c, a); const area = cross.crossVectors(ab, ac).length() / 2;
+      total += area; x += (a.x + b.x + c.x) * area / 3; y += (a.y + b.y + c.y) * area / 3; z += (a.z + b.z + c.z) * area / 3;
+    }
+  });
+  return total > 0 ? { x: x / total, y: y / total, z: z / total } : null;
+}
