@@ -27,9 +27,13 @@ function cleanError(value: unknown): string | undefined {
 function validCheckpoint(value: unknown): value is AgentCycleCheckpoint {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
-  return typeof item.cycleId === 'string' && ID.test(item.cycleId)
+  const allowed = ['cycleId', 'status', 'startedAt', 'updatedAt', 'completedStages', 'activeStage', 'lastError', 'recoveredAt'];
+  return Object.keys(item).every((key) => allowed.includes(key))
+    && typeof item.cycleId === 'string' && ID.test(item.cycleId)
     && ['running', 'completed', 'failed', 'interrupted'].includes(String(item.status))
     && validTimestamp(item.startedAt) && validTimestamp(item.updatedAt)
+    && (item.recoveredAt === undefined || validTimestamp(item.recoveredAt))
+    && (item.lastError === undefined || typeof item.lastError === 'string')
     && Array.isArray(item.completedStages)
     && item.completedStages.length <= 13
     && item.completedStages.every((stage) => typeof stage === 'string' && stage.length > 0 && stage.length <= 80)
@@ -98,6 +102,7 @@ export function completeAgentCycleStage(
   if (!current || current.status !== 'running' || current.activeStage !== stage) {
     throw new Error('Agent cycle stage completion does not match the active stage.');
   }
+  if (!validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle timestamp.');
   const completedStages = current.completedStages.includes(stage)
     ? current.completedStages
     : [...current.completedStages, stage].slice(-13);
