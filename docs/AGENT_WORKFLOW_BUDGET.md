@@ -78,3 +78,10 @@ The adapter is tested with a serialized fake storage implementation for restart 
 `tests/cloudflareAgentJournalEndToEnd.test.ts` connects the actual authenticated Worker handler, Durable Object class, and server-side journal client through an in-process Fetch bridge. It exercises initial read, successful atomic write, stale-writer HTTP 409 handling, and a subsequent read from the persisted Durable Object storage. This closes the gap between isolated Worker and client mocks.
 
 The test remains an in-process contract test. It does not replace a deployed Cloudflare staging test, Vercel runtime integration, multi-instance restart verification, or operational monitoring. The application still uses local JSON persistence until those gates and explicit deployment approval are satisfied.
+
+
+## Conflict-safe journal coordinator
+
+`server/agentCycleJournalCoordinator.ts` adds the application-facing orchestration layer over the atomic journal-store interface. It supports one-time bootstrap from local history into an empty remote journal, treats an existing remote history as authoritative when the local copy is empty, refuses to overwrite divergent non-empty histories, and performs bounded compare-and-swap retries for updates. Invalid transformed journals and repeated conflicts fail closed. A configured remote-store error is propagated; it never silently falls back to local JSON.
+
+Tests cover bootstrap, remote authority, divergent-history protection, committed update revisions, validation and unavailable-store behavior. This coordinator is implemented and tested independently; it is **not yet wired into `server.ts`**. The live application therefore continues to use its existing local JSON journal until the asynchronous startup and cycle-stage persistence migration is reviewed and staging-tested.
