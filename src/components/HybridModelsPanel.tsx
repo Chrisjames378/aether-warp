@@ -210,6 +210,13 @@ export function HybridModelsPanel({
   } | null>(null);
   const [telemetryBusy, setTelemetryBusy] = useState(false);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
+  const [toolAuditToken, setToolAuditToken] = useState('');
+  const [toolAuditData, setToolAuditData] = useState<{
+    status: string; generatedAt: string; capacity: number; retained: number; dropped: number;
+    events: Array<{ role: string; toolName: string; outcome: 'success' | 'denied' | 'error'; durationMs: number; occurredAt: string }>;
+  } | null>(null);
+  const [toolAuditBusy, setToolAuditBusy] = useState(false);
+  const [toolAuditError, setToolAuditError] = useState<string | null>(null);
 
   const loadModelTelemetry = async () => {
     if (!telemetryToken || telemetryBusy) {
@@ -230,6 +237,28 @@ export function HybridModelsPanel({
       setTelemetryError(error instanceof Error ? error.message : 'Unable to load model telemetry.');
     } finally {
       setTelemetryBusy(false);
+    }
+  };
+
+  const loadNativeToolAudit = async () => {
+    if (!toolAuditToken || toolAuditBusy) {
+      setToolAuditError('Enter the server-side native-tool audit token first.');
+      return;
+    }
+    setToolAuditBusy(true);
+    setToolAuditError(null);
+    try {
+      const response = await fetch('/api/agents/tools/audit?limit=100', {
+        headers: { Authorization: `Bearer ${toolAuditToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Tool audit request failed (${response.status})`);
+      setToolAuditData(data);
+    } catch (error) {
+      setToolAuditError(error instanceof Error ? error.message : 'Unable to load native-tool audit.');
+    } finally {
+      setToolAuditBusy(false);
     }
   };
 
@@ -2102,6 +2131,69 @@ export function HybridModelsPanel({
                         </div>
                         <p className="text-[9px] text-slate-600">{new Date(event.occurredAt).toLocaleString()} · {event.errorClass ? `Error class: ${event.errorClass}` : `Cost basis: ${event.costBasis ?? 'unavailable'}`}</p>
                         {event.requestId && <p className="text-[9px] font-mono text-cyan-500/80" title={`Full request ID: ${event.requestId}`}>Fallback request · {event.requestId.slice(0, 12)}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Native Agent Tool Audit</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Read-only metadata for role-scoped tool calls: allowed outcomes, denials and errors. Tool arguments and returned data are excluded. This audit is bounded to the current server process.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server audit token · panel memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={toolAuditToken}
+                onChange={(event) => setToolAuditToken(event.target.value)}
+                placeholder="Paste NATIVE_TOOL_AUDIT_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={toolAuditBusy || !toolAuditToken}
+                onClick={() => void loadNativeToolAudit()}
+                className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-emerald-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {toolAuditBusy ? 'Loading…' : 'Refresh tool audit'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setToolAuditToken(''); setToolAuditData(null); setToolAuditError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {toolAuditError && <p role="alert" className="text-[10px] text-rose-300">{toolAuditError}</p>}
+            {toolAuditData && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Retained</p><p className="text-sm font-mono text-emerald-200">{toolAuditData.retained}/{toolAuditData.capacity}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Dropped</p><p className="text-sm font-mono text-amber-200">{toolAuditData.dropped}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Denied</p><p className="text-sm font-mono text-rose-200">{toolAuditData.events.filter((event) => event.outcome === 'denied').length}</p></div>
+                </div>
+                {toolAuditData.events.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No native tool events retained in this server process yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+                    {toolAuditData.events.slice().reverse().map((event, index) => (
+                      <div key={`${event.occurredAt}-${event.role}-${event.toolName}-${index}`} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-slate-200 truncate">{event.role} · {event.toolName}</span>
+                          <span className={`text-[9px] font-mono ${event.outcome === 'success' ? 'text-emerald-300' : event.outcome === 'denied' ? 'text-amber-300' : 'text-rose-300'}`}>{event.outcome.toUpperCase()}</span>
+                        </div>
+                        <p className="text-[9px] font-mono text-slate-500">{event.durationMs} ms · {new Date(event.occurredAt).toLocaleString()}</p>
                       </div>
                     ))}
                   </div>
