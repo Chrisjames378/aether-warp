@@ -79,6 +79,7 @@ import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeTo
 import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
+import { writeJsonFileAtomically } from './server/atomicJsonFile';
 import {
   AgentCycleCheckpoint,
   completeAgentCycleStage,
@@ -349,11 +350,12 @@ if (missionState.telemetryHistory.length === 0) {
 function persistState(): void {
   try {
     missionState.agentMemorySnapshot = agentMemory.exportSnapshot();
-    const tmpFile = `${DATA_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(missionState, null, 2), 'utf-8');
-    fs.renameSync(tmpFile, DATA_FILE);
-  } catch {
-    // Ignore transient fs errors
+    writeJsonFileAtomically(DATA_FILE, missionState);
+  } catch (error) {
+    console.error(
+      '[AETHER-WARP] State persistence failed; latest changes may not survive restart.',
+      error instanceof Error ? error.message : 'Unknown filesystem error',
+    );
   }
 }
 
