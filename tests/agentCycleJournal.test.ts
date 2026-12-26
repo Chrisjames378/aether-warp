@@ -49,3 +49,32 @@ test('journal sanitizes persisted input and caps retained entries', () => {
   const recovered = recoverAgentCycleJournal([{ cycleId: 'bad', status: 'running' }], t1);
   assert.deepEqual(recovered.journal, []);
 });
+
+test('journal rejects overlapping, repeated and out-of-order stage transitions', () => {
+  let journal = startAgentCycle([], 'cycle-004', t0);
+  journal = startAgentCycleStage(journal, 'cycle-004', 'Director', t1);
+  assert.throws(() => startAgentCycleStage(journal, 'cycle-004', 'Mission Planner', t2), /another stage is active/);
+  journal = completeAgentCycleStage(journal, 'cycle-004', 'Director', t2);
+  assert.throws(() => startAgentCycleStage(journal, 'cycle-004', 'Director', t2), /completed stage twice/);
+  assert.throws(() => startAgentCycleStage(journal, 'cycle-004', 'Mission Planner', t1), /non-monotonic timestamp/);
+  assert.throws(() => finishAgentCycle(journal, 'cycle-004', 'completed', t1), /non-monotonic timestamp/);
+});
+
+test('journal cannot overwrite a previously used cycle ID or finish with an active stage', () => {
+  let journal = startAgentCycle([], 'cycle-005', t0);
+  assert.throws(() => startAgentCycle(journal, 'cycle-005', t1), /already been used/);
+  journal = startAgentCycleStage(journal, 'cycle-005', 'Director', t1);
+  assert.throws(() => finishAgentCycle(journal, 'cycle-005', 'completed', t2), /stage is active/);
+});
+
+test('recovery rejects invalid timestamps and drops duplicate or impossible persisted records', () => {
+  assert.throws(() => recoverAgentCycleJournal([], 'not-a-date'));
+  const recovered = recoverAgentCycleJournal([
+    { cycleId: 'cycle-006', status: 'running', startedAt: t0, updatedAt: t0, completedStages: ['Director', 'Director'], activeStage: null },
+    { cycleId: 'cycle-007', status: 'completed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: 'Director' },
+    { cycleId: 'cycle-008', status: 'completed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: null },
+    { cycleId: 'cycle-008', status: 'failed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: null },
+  ], t1);
+  assert.equal(recovered.journal.length, 1);
+  assert.equal(recovered.journal[0].cycleId, 'cycle-008');
+});
