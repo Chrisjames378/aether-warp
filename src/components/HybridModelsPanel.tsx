@@ -952,10 +952,11 @@ export function HybridModelsPanel({
       </section>
 
       {/* Sub-navigation */}
-      <div className="grid grid-cols-5 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
+      <div role="group" aria-label="AI operations views" className="flex gap-1 overflow-x-auto bg-[#060913] p-1 rounded-lg border border-slate-800">
         <button
           type="button"
           onClick={() => setSubView('autoroute')}
+          aria-pressed={subView === 'autoroute'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'autoroute'
               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -969,6 +970,7 @@ export function HybridModelsPanel({
         <button
           type="button"
           onClick={() => setSubView('consensus')}
+          aria-pressed={subView === 'consensus'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'consensus'
               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -982,6 +984,7 @@ export function HybridModelsPanel({
         <button
           type="button"
           onClick={() => setSubView('matrix')}
+          aria-pressed={subView === 'matrix'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'matrix'
               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -989,12 +992,13 @@ export function HybridModelsPanel({
           }`}
         >
           <GitBranch className="w-3 h-3 shrink-0" />
-          <span>13 Agents</span>
+          <span>{AGENT_ROLES.length} Agents</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('evaluation')}
+          aria-pressed={subView === 'evaluation'}
           className={`py-1.5 px-1 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'evaluation'
               ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
@@ -1008,6 +1012,7 @@ export function HybridModelsPanel({
         <button
           type="button"
           onClick={() => setSubView('fleet')}
+          aria-pressed={subView === 'fleet'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'fleet'
               ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
@@ -1024,7 +1029,7 @@ export function HybridModelsPanel({
         <div className="px-3 py-2 rounded-xl bg-cyan-950/25 border border-cyan-500/40 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="text-cyan-300 font-semibold">
-              13-Stage Pipeline Active
+              {AGENT_ROLES.length}-Stage Pipeline Active
             </span>
             <span className="text-slate-300">
               {activeCycleStage ?? 'Initializing'}
