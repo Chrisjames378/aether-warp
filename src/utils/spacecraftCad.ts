@@ -70,6 +70,34 @@ export function validateCadMetadata(value: unknown): { dimensions: SpacecraftDim
 }
 
 /** Verify the sidecar against the exact selected GLB before accepting its dimensions. */
+
+/**
+ * Compare checksum-bound sidecar dimensions with actual GLB scene bounds.
+ * GLB is Y-up; Blender's Z-up axis is exported as glTF Y-up.
+ * Thus glTF X/Y/Z map to sidecar length/height/width.
+ */
+export function validateMeasuredGlbEnvelope(
+  metadataDimensions: SpacecraftDimensions,
+  measuredGlbSize: { x: number; y: number; z: number },
+  toleranceM = 0.02,
+): SpacecraftDimensions {
+  const expected = validateSpacecraftDimensions(metadataDimensions);
+  if (![measuredGlbSize.x, measuredGlbSize.y, measuredGlbSize.z].every((n) => Number.isFinite(n) && n > 0)) {
+    throw new Error('The GLB geometry has an empty or invalid measured bounding box.');
+  }
+  if (!Number.isFinite(toleranceM) || toleranceM < 0 || toleranceM > 10) {
+    throw new Error('Geometry comparison tolerance must be between 0 and 10 metres.');
+  }
+  const measured = { lengthM: measuredGlbSize.x, widthM: measuredGlbSize.z, heightM: measuredGlbSize.y };
+  for (const key of ['lengthM', 'widthM', 'heightM'] as const) {
+    const allowed = Math.max(toleranceM, expected[key] * 0.01);
+    if (Math.abs(measured[key] - expected[key]) > allowed) {
+      throw new Error(`CAD metadata ${key} (${expected[key]} m) does not match measured GLB geometry (${measured[key].toFixed(3)} m; tolerance ${allowed.toFixed(3)} m).`);
+    }
+  }
+  return measured;
+}
+
 export async function verifyCadMetadataForModel(value: unknown, glb: ArrayBuffer, modelName: string) {
   const metadata = validateCadMetadata(value);
   if (metadata.glbFileName !== modelName) throw new Error('This sidecar names a different GLB file.');

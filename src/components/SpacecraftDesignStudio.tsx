@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { validateCadUpload, validateGlbBinary, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -28,7 +28,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const [modelName, setModelName] = useState('');
   const [importError, setImportError] = useState('');
   const [dimensions, setDimensions] = useState({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT });
-  const [dimensionSource, setDimensionSource] = useState<'nominal' | 'checksum-verified FreeCAD metadata'>('nominal');
+  const [dimensionSource, setDimensionSource] = useState<'nominal' | 'geometry-verified FreeCAD metadata'>('nominal');
 
   useEffect(() => {
     if (!isOpen || blueprints || !mount.current) return;
@@ -221,9 +221,22 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     try {
       if (!modelData || !modelName) throw new Error('Import the matching GLB model first, then select its companion JSON sidecar.');
       const parsed: unknown = JSON.parse(await file.text());
-      const validated = await verifyCadMetadataForModel(parsed, modelData, modelName);
+      const sidecarDimensions = await verifyCadMetadataForModel(parsed, modelData, modelName);
+      const measuredSize = await new Promise<THREE.Vector3>((resolve, reject) => {
+        new GLTFLoader().parse(
+          modelData.slice(0),
+          '',
+          (gltf) => {
+            gltf.scene.updateMatrixWorld(true);
+            const bounds = new THREE.Box3().setFromObject(gltf.scene);
+            resolve(bounds.getSize(new THREE.Vector3()));
+          },
+          (error) => reject(error),
+        );
+      });
+      const validated = validateMeasuredGlbEnvelope(sidecarDimensions, measuredSize);
       setDimensions(validated);
-      setDimensionSource('checksum-verified FreeCAD metadata');
+      setDimensionSource('geometry-verified FreeCAD metadata');
       setImportError('');
     } catch (error) {
       setImportError(error instanceof Error ? error.message : 'The FreeCAD metadata file is invalid.');

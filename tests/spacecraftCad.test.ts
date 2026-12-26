@@ -6,6 +6,7 @@ import {
   validateCadMetadata,
   validateCadUpload,
   validateGlbBinary,
+  validateMeasuredGlbEnvelope,
   validateSpacecraftDimensions,
   verifyCadMetadataForModel,
 } from '../src/utils/spacecraftCad';
@@ -70,6 +71,16 @@ test('CAD sidecar checksum and filename must match the exact selected GLB', asyn
   const altered = bytes.slice();
   altered[0] ^= 1;
   await assert.rejects(() => verifyCadMetadataForModel(metadata, altered.buffer, 'ship.glb'), /checksum/);
+});
+
+
+test('sidecar dimensions must match the measured Y-up GLB geometry envelope', () => {
+  const sidecar = { lengthM: 142, widthM: 36, heightM: 24 };
+  assert.deepEqual(validateMeasuredGlbEnvelope(sidecar, { x: 142.5, y: 24, z: 36 }), {
+    lengthM: 142.5, widthM: 36, heightM: 24,
+  });
+  assert.throws(() => validateMeasuredGlbEnvelope(sidecar, { x: 142, y: 24, z: 80 }), /does not match measured GLB geometry/);
+  assert.throws(() => validateMeasuredGlbEnvelope(sidecar, { x: 0, y: 24, z: 36 }), /empty or invalid measured bounding box/);
 });
 
 test('CAD upload gate accepts only non-empty GLB files up to 100 MB', () => {
