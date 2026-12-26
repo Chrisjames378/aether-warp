@@ -517,6 +517,94 @@ export function createCadGeometryReview(topology: CadTopologyReport, overlapCand
 }
 
 
+export type CadSectionSegment = {
+  componentId: string;
+  componentName: string;
+  start: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+};
+
+/**
+ * Intersect visible imported triangle meshes with a world-space plane.
+ * Results are line segments in authored GLB coordinates; coplanar triangles are omitted
+ * to avoid treating an entire planar face as an ambiguous section boundary.
+ */
+export function intersectCadSectionPlane(
+  root: THREE.Object3D,
+  planePoint: { x: number; y: number; z: number },
+  planeNormal: { x: number; y: number; z: number },
+  tolerance = 1e-7,
+): CadSectionSegment[] {
+  if (![planePoint.x, planePoint.y, planePoint.z, planeNormal.x, planeNormal.y, planeNormal.z].every(Number.isFinite)) {
+    throw new Error('Section plane point and normal must contain finite coordinates.');
+  }
+  if (!Number.isFinite(tolerance) || tolerance <= 0 || tolerance > 0.01) {
+    throw new Error('Section tolerance must be greater than zero and no more than 0.01 GLB units.');
+  }
+  const normal = new THREE.Vector3(planeNormal.x, planeNormal.y, planeNormal.z);
+  if (normal.lengthSq() <= Number.EPSILON) throw new Error('Section plane normal must not be zero.');
+  normal.normalize();
+  const origin = new THREE.Vector3(planePoint.x, planePoint.y, planePoint.z);
+  const segments: CadSectionSegment[] = [];
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
+    const position = object.geometry.getAttribute('position');
+    if (!position) return;
+    const index = object.geometry.index;
+    const available = index?.count ?? position.count;
+    const start = Math.max(0, object.geometry.drawRange.start);
+    const end = Math.min(available, Number.isFinite(object.geometry.drawRange.count) ? start + object.geometry.drawRange.count : available);
+    const firstTriangle = Math.ceil(start / 3) * 3;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const edgeStart = new THREE.Vector3(), edgeEnd = new THREE.Vector3();
+    const intersections: THREE.Vector3[] = [];
+    const toleranceSquared = tolerance * tolerance;
+    const addUnique = (point: THREE.Vector3) => {
+      if (!intersections.some((existing) => existing.distanceToSquared(point) <= toleranceSquared)) intersections.push(point.clone());
+    };
+    for (let offset = firstTriangle; offset + 2 < end; offset += 3) {
+      const ia = index ? index.getX(offset) : offset;
+      const ib = index ? index.getX(offset + 1) : offset + 1;
+      const ic = index ? index.getX(offset + 2) : offset + 2;
+      a.fromBufferAttribute(position, ia).applyMatrix4(object.matrixWorld);
+      b.fromBufferAttribute(position, ib).applyMatrix4(object.matrixWorld);
+      c.fromBufferAttribute(position, ic).applyMatrix4(object.matrixWorld);
+      if (![a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z].every(Number.isFinite)) continue;
+      const vertices = [a, b, c];
+      const distances = vertices.map((vertex) => normal.dot(edgeStart.copy(vertex).sub(origin)));
+      if (distances.every((distance) => Math.abs(distance) <= tolerance)) continue;
+      intersections.length = 0;
+      for (let edge = 0; edge < 3; edge++) {
+        const next = (edge + 1) % 3;
+        const da = distances[edge], db = distances[next];
+        if (Math.abs(da) <= tolerance) addUnique(vertices[edge]);
+        if ((da < -tolerance && db > tolerance) || (da > tolerance && db < -tolerance)) {
+          const ratio = da / (da - db);
+          edgeStart.copy(vertices[edge]);
+          edgeEnd.copy(vertices[next]);
+          addUnique(edgeStart.lerp(edgeEnd, ratio));
+        }
+      }
+      if (intersections.length < 2) continue;
+      let first = intersections[0], second = intersections[1], maxDistance = first.distanceToSquared(second);
+      for (let i = 0; i < intersections.length; i++) for (let j = i + 1; j < intersections.length; j++) {
+        const distance = intersections[i].distanceToSquared(intersections[j]);
+        if (distance > maxDistance) { maxDistance = distance; first = intersections[i]; second = intersections[j]; }
+      }
+      if (maxDistance <= toleranceSquared) continue;
+      const componentId = typeof object.userData.cadComponentId === 'string' ? object.userData.cadComponentId : object.uuid;
+      segments.push({
+        componentId,
+        componentName: object.name.trim() || 'Unnamed mesh',
+        start: { x: first.x, y: first.y, z: first.z },
+        end: { x: second.x, y: second.y, z: second.z },
+      });
+    }
+  });
+  return segments;
+}
+
 /** Stable SHA-256 fingerprint for reproducible CAD evidence. It identifies exact source bytes, not engineering correctness. */
 export async function calculateCadModelSha256(glb: ArrayBuffer): Promise<string> {
   if (!(glb instanceof ArrayBuffer) || glb.byteLength === 0) throw new Error('A non-empty GLB byte buffer is required for evidence fingerprinting.');

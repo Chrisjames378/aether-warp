@@ -14,6 +14,7 @@ import {
   measureCadSurfaceCentroid,
   findCadComponentOverlaps,
   findCadComponentClearanceIssues,
+  intersectCadSectionPlane,
   createCadGeometryReview,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
@@ -375,4 +376,38 @@ test("component clearance screening distinguishes overlap, contact and sub-limit
   assert.equal(findings[1].clearanceDeficitUnits, 0.5);
   assert.deepEqual(findCadComponentClearanceIssues(manifest, 0).map((item) => item.status), ["ENVELOPE_CONTACT"]);
   assert.throws(() => findCadComponentClearanceIssues(manifest, -1), /clearance/);
+});
+
+
+test('section-plane intersection extracts world-space segments from visible imported triangles', () => {
+  const root = new THREE.Group();
+  const assembly = new THREE.Group();
+  assembly.name = 'Hull';
+  assembly.position.set(3, 0, 0);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  mesh.name = 'Pressure shell';
+  mesh.userData.cadComponentId = 'hull-shell';
+  assembly.add(mesh);
+  root.add(assembly);
+  const segments = intersectCadSectionPlane(root, { x: 3, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+  assert.ok(segments.length >= 4);
+  assert.ok(segments.every((segment) => segment.componentId === 'hull-shell' && segment.componentName === 'Pressure shell'));
+  assert.ok(segments.every((segment) => Math.abs(segment.start.x - 3) < 1e-7 && Math.abs(segment.end.x - 3) < 1e-7));
+  assert.ok(segments.every((segment) => [segment.start.x, segment.start.y, segment.start.z, segment.end.x, segment.end.y, segment.end.z].every(Number.isFinite)));
+  assert.equal(intersectCadSectionPlane(root, { x: 8, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }).length, 0);
+  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});
+
+test('section-plane intersection respects effective visibility and rejects invalid planes', () => {
+  const root = new THREE.Group();
+  const hiddenGroup = new THREE.Group();
+  hiddenGroup.visible = false;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  hiddenGroup.add(mesh);
+  root.add(hiddenGroup);
+  assert.deepEqual(intersectCadSectionPlane(root, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), []);
+  assert.throws(() => intersectCadSectionPlane(root, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }), /normal/);
+  assert.throws(() => intersectCadSectionPlane(root, { x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), /finite/);
+  assert.throws(() => intersectCadSectionPlane(root, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0), /tolerance/);
+  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
 });
