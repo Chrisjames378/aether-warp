@@ -155,6 +155,54 @@ export class AgentCycleJournalObject {
     } catch { return json({ error: 'Lease operation failed; state was not reset' }, 503); }
   }
 
+  private async handleRecovery(request: Request): Promise<Response> {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    try {
+      const length = Number(request.headers.get('content-length') || '0');
+      if (length > 4_096) return json({ error: 'Request too large' }, 413);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > 4_096) return json({ error: 'Request too large' }, 413);
+      let payload: Record<string, unknown>;
+      try { payload = JSON.parse(raw) as Record<string, unknown>; } catch { return json({ error: 'Invalid JSON' }, 400); }
+      if (!payload || Array.isArray(payload)
+        || Object.keys(payload).some((key) => !['ownerId', 'fencingToken', 'recoveredAt', 'confirm'].includes(key))
+        || payload.confirm !== 'RECOVER_ABANDONED_CYCLES'
+        || typeof payload.ownerId !== 'string' || payload.ownerId.length < 8 || payload.ownerId.length > 128
+        || !validRevision(payload.fencingToken) || payload.fencingToken <= 0
+        || typeof payload.recoveredAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(payload.recoveredAt)
+        || !Number.isFinite(Date.parse(payload.recoveredAt))) return json({ error: 'Invalid explicit recovery request' }, 400);
+      const result = await this.state.storage.transaction(async (tx) => {
+        const [current, activeLease] = await Promise.all([this.read(tx), this.lease(tx)]);
+        if (!activeLease || activeLease.expiresAt <= this.now()
+          || activeLease.ownerId !== payload.ownerId || activeLease.fencingToken !== payload.fencingToken) {
+          throw new Error('Recovery requires the current unexpired journal lease.');
+        }
+        const recoveredCycleIds: string[] = [];
+        const journal = current.journal.map((entry) => {
+          if (entry.status !== 'running') return entry;
+          recoveredCycleIds.push(entry.cycleId);
+          return {
+            ...entry,
+            status: 'interrupted' as const,
+            activeStage: null,
+            updatedAt: payload.recoveredAt as string,
+            recoveredAt: payload.recoveredAt as string,
+            lastError: 'An operator recovered this cycle after acquiring the exclusive journal lease; automatic replay was withheld.',
+            completedStages: [...entry.completedStages],
+          };
+        });
+        if (recoveredCycleIds.length === 0) return { recoveredCycleIds, snapshot: current };
+        if (!validJournal(journal)) throw new Error('Recovered journal failed validation.');
+        if (current.revision === Number.MAX_SAFE_INTEGER) throw new Error('Revision exhausted');
+        const snapshot = { revision: current.revision + 1, journal };
+        await tx.put(JOURNAL_KEY, snapshot.journal);
+        await tx.put(REVISION_KEY, snapshot.revision);
+        return { recoveredCycleIds, snapshot };
+      });
+      return json(result);
+    } catch { return json({ error: 'Journal recovery failed; state was not reset' }, 503); }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/internal/lease') return this.handleLease(request);
