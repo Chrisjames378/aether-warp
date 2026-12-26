@@ -171,7 +171,8 @@ test('engineering pre-review flags missing mesh and component metadata', () => {
   const empty = createCadEvidenceReview([]);
   assert.equal(empty.status, 'BLOCKED');
   const root = new THREE.Group();
-  root.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()));
+  const incompleteGeometry = new THREE.BufferGeometry(); incompleteGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+  root.add(new THREE.Mesh(incompleteGeometry, new THREE.MeshBasicMaterial()));
   const review = createCadEvidenceReview(extractCadComponentManifest(root));
   assert.ok(review.findings.some((finding) => finding.code === 'UNNAMED_COMPONENT'));
   assert.ok(review.findings.some((finding) => finding.code === 'NO_TRIANGLES'));
