@@ -9,7 +9,6 @@ class FakeStorage {
     const next = this.tail.then(() => fn({
       get: async <V = unknown>(key: string) => this.values.get(key) as V | undefined,
       put: async (key: string, value: unknown) => { this.values.set(key, value); },
-      delete: async (key: string) => this.values.delete(key),
     }));
     this.tail = next.then(() => undefined, () => undefined);
     return next;
