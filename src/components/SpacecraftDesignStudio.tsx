@@ -240,15 +240,16 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const evidenceReview = useMemo(() => createCadEvidenceReview(componentManifest), [componentManifest]);
   const selectedComponent = componentManifest.find((part) => part.id === selectedComponentId) ?? null;
   const selectedMeshProjection = selectedComponent && modelData ? selectedComponent : null;
-  const activeProjection = modelData ? blueprintProjections[drawing] : null;
+  const activeProjection = modelData && dimensionSource === 'geometry-verified FreeCAD metadata' ? blueprintProjections[drawing] : null;
   const projectedPath = useMemo(() => {
     if (!activeProjection) return null;
     const { minX, minY, maxX, maxY } = activeProjection.bounds;
     const spanX = Math.max(maxX - minX, 1e-9), spanY = Math.max(maxY - minY, 1e-9);
-    const fit = Math.min(drawingData.modelWidthMm / spanX, drawingData.modelHeightMm / spanY);
-    const offsetX = drawingData.x + (drawingData.modelWidthMm - spanX * fit) / 2;
-    const offsetY = drawingData.y + (drawingData.modelHeightMm - spanY * fit) / 2;
-    return activeProjection.points.map((point, index) => `${index ? 'L' : 'M'}${offsetX + (point.x - minX) * fit},${offsetY + (maxY - point.y) * fit}`).join(' ') + ' Z';
+    const mmPerModelUnit = 1000 / scale;
+    const projectedWidth = spanX * mmPerModelUnit, projectedHeight = spanY * mmPerModelUnit;
+    const offsetX = drawingData.x + (drawingData.modelWidthMm - projectedWidth) / 2;
+    const offsetY = drawingData.y + (drawingData.modelHeightMm - projectedHeight) / 2;
+    return activeProjection.points.map((point, index) => `${index ? 'L' : 'M'}${offsetX + (point.x - minX) * mmPerModelUnit},${offsetY + (maxY - point.y) * mmPerModelUnit}`).join(' ') + ' Z';
   }, [activeProjection, drawingData]);
 
   const handleMetadataFile = async (file?: File) => {
@@ -359,7 +360,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
                   <text x={drawingData.marginMm} y={drawingData.heightMm - 2}>CUSTOM SHEET · DIMENSIONS IN mm UNLESS NOTED</text>
                 </g>
               </svg>
-              <p className="mt-2 text-[10px] text-amber-300">SVG export uses a physical millimetre viewBox at the selected ratio, with a custom sheet sized around the model envelope. Imported GLB projections use a geometry-derived convex-hull silhouette; hidden-line removal and fabrication drawing rules are not included. Without an imported model, the outline remains illustrative.</p>
+              <p className="mt-2 text-[10px] text-amber-300">SVG export uses a physical millimetre viewBox at the selected ratio, with a custom sheet sized around the model envelope. Geometry-derived silhouettes are shown at physical scale only after the GLB is bound to checksum-verified FreeCAD metre metadata. Hidden-line removal and fabrication drawing rules are not included. Without verified metadata, the outline remains illustrative.</p>
             </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">{mode === 'interior' && firstPerson ? 'WASD / ARROWS · MOVE · DRAG TO LOOK · BOUNDED DECK WALK' : 'CLICK/TAP A MESH TO SELECT · ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN'}</div>{mode === 'interior' && firstPerson && <div className="absolute bottom-3 right-3 grid grid-cols-3 gap-1 rounded-xl border border-slate-700 bg-slate-950/85 p-2 touch-none" aria-label="Touch movement controls"><span /><button type="button" aria-label="Move forward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))}>↑</button><span /><button type="button" aria-label="Move left" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))}>←</button><button type="button" aria-label="Move backward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))}>↓</button><button type="button" aria-label="Move right" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))}>→</button></div>}<div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
           </main>
           <aside className="space-y-4 border-t border-slate-800 bg-[#0a1220] p-4 lg:border-l lg:border-t-0">
