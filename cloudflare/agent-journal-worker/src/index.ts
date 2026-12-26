@@ -170,10 +170,16 @@ export class AgentCycleJournalObject {
       if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return json({ error: 'Request too large' }, 413);
       let payload: Record<string, unknown>;
       try { payload = JSON.parse(raw) as Record<string, unknown>; } catch { return json({ error: 'Invalid JSON' }, 400); }
-      if (!payload || Array.isArray(payload) || Object.keys(payload).some((key) => !['expectedRevision', 'journal'].includes(key))
-        || !validRevision(payload.expectedRevision) || !validJournal(payload.journal)) return json({ error: 'Invalid journal write payload' }, 400);
+      if (!payload || Array.isArray(payload) || Object.keys(payload).some((key) => !['expectedRevision', 'journal', 'ownerId', 'fencingToken'].includes(key))
+        || !validRevision(payload.expectedRevision) || !validJournal(payload.journal)
+        || typeof payload.ownerId !== 'string' || payload.ownerId.length < 8 || payload.ownerId.length > 128
+        || !validRevision(payload.fencingToken) || payload.fencingToken <= 0) return json({ error: 'Invalid fenced journal write payload' }, 400);
       const result = await this.state.storage.transaction(async (tx) => {
-        const current = await this.read(tx);
+        const [current, activeLease] = await Promise.all([this.read(tx), this.lease(tx)]);
+        if (!activeLease || activeLease.expiresAt <= this.now()
+          || activeLease.ownerId !== payload.ownerId || activeLease.fencingToken !== payload.fencingToken) {
+          throw new Error('Journal lease is missing, expired, or fenced by a newer owner.');
+        }
         if (current.revision !== payload.expectedRevision) return { committed: false, snapshot: current };
         if (current.revision === Number.MAX_SAFE_INTEGER) throw new Error('Revision exhausted');
         const snapshot = { revision: current.revision + 1, journal: payload.journal as AgentCycleCheckpoint[] };
