@@ -130,6 +130,32 @@ test('imported GLB component manifest reports named mesh hierarchy and measured 
   mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
 });
 
+test('component manifest excludes meshes hidden directly or through a parent group', () => {
+  const root = new THREE.Group();
+  const visible = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  visible.name = 'Visible';
+  const hidden = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  hidden.name = 'Hidden';
+  const hiddenGroup = new THREE.Group();
+  hiddenGroup.visible = false;
+  const nested = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshBasicMaterial());
+  nested.name = 'Nested hidden';
+  hiddenGroup.add(nested);
+  const directlyHidden = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), new THREE.MeshBasicMaterial());
+  directlyHidden.name = 'Directly hidden';
+  directlyHidden.visible = false;
+  root.add(visible, hidden, hiddenGroup, directlyHidden);
+  const manifest = extractCadComponentManifest(root);
+  assert.deepEqual(manifest.map((component) => component.name), ['Visible', 'Hidden']);
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
+});
+
 test('component isolation uses exact mesh identity and restores the complete assembly', () => {
   const root = new THREE.Group();
   const first = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());

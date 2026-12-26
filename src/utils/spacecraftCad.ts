@@ -144,6 +144,14 @@ export function extractCadComponentManifest(root: THREE.Object3D): CadComponentR
   const records: CadComponentRecord[] = [];
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
+    // Match the rendered scene: a mesh under any hidden ancestor is excluded
+    // from the inspection manifest and its downstream geometry evidence.
+    let ancestor: THREE.Object3D | null = object;
+    while (ancestor && ancestor !== root.parent) {
+      if (!ancestor.visible) return;
+      if (ancestor === root) break;
+      ancestor = ancestor.parent;
+    }
     const bounds = new THREE.Box3().setFromObject(object);
     if (bounds.isEmpty()) return;
     const size = bounds.getSize(new THREE.Vector3());
