@@ -6,6 +6,8 @@ import {
   createBlueprintSheetLayout,
   extractCadComponentManifest,
   formatScaledEnvelope,
+  projectCadMeshOrthographic,
+  createCadEvidenceReview,
   metresToDrawingMillimetres,
   validateCadMetadata,
   validateCadUpload,
@@ -147,3 +149,31 @@ test('component isolation uses exact mesh identity and restores the complete ass
     }
   });
 });
+
+test('orthographic projection derives transformed mesh hulls for all three views', () => {
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 6), new THREE.MeshBasicMaterial());
+  mesh.position.set(3, 5, 7);
+  root.add(mesh);
+  const top = projectCadMeshOrthographic(root, 'top');
+  const side = projectCadMeshOrthographic(root, 'side');
+  const front = projectCadMeshOrthographic(root, 'front');
+  assert.ok(top && side && front);
+  assert.deepEqual([top.bounds.maxX - top.bounds.minX, top.bounds.maxY - top.bounds.minY], [2, 6]);
+  assert.deepEqual([side.bounds.maxX - side.bounds.minX, side.bounds.maxY - side.bounds.minY], [2, 4]);
+  assert.deepEqual([front.bounds.maxX - front.bounds.minX, front.bounds.maxY - front.bounds.minY], [6, 4]);
+  assert.equal(projectCadMeshOrthographic(new THREE.Group(), 'top'), null);
+  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});
+
+test('engineering pre-review flags missing mesh and component metadata', () => {
+  const empty = createCadEvidenceReview([]);
+  assert.equal(empty.status, 'BLOCKED');
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()));
+  const review = createCadEvidenceReview(extractCadComponentManifest(root));
+  assert.ok(review.findings.some((finding) => finding.code === 'UNNAMED_COMPONENT'));
+  assert.ok(review.findings.some((finding) => finding.code === 'NO_TRIANGLES'));
+  assert.match(review.disclaimer, /No load, fatigue, thermal/);
+});
+

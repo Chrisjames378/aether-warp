@@ -176,3 +176,75 @@ export function applyCadComponentIsolation(
     object.visible = selected === null || object.uuid === selected;
   });
 }
+
+export type CadOrthographicProjection = {
+  view: BlueprintView;
+  points: Array<{ x: number; y: number }>;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  path: string;
+};
+
+/** Project visible mesh vertices into a world-space orthographic plane and return their convex hull.
+ * This is a geometry-derived outer silhouette only; it does not perform hidden-line removal.
+ */
+export function projectCadMeshOrthographic(root: THREE.Object3D, view: BlueprintView): CadOrthographicProjection | null {
+  root.updateMatrixWorld(true);
+  const projected: Array<{ x: number; y: number }> = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    const position = object.geometry.getAttribute('position');
+    if (!position) return;
+    const vertex = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
+      const point = view === 'top' ? { x: vertex.x, y: vertex.z }
+        : view === 'side' ? { x: vertex.x, y: vertex.y }
+        : { x: vertex.z, y: vertex.y };
+      if (Number.isFinite(point.x) && Number.isFinite(point.y)) projected.push(point);
+    }
+  });
+  if (projected.length < 3) return null;
+  const sorted = projected.sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: typeof sorted[number], a: typeof sorted[number], b: typeof sorted[number]) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: typeof sorted = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
+    lower.push(point);
+  }
+  const upper: typeof sorted = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const point = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
+    upper.push(point);
+  }
+  lower.pop(); upper.pop();
+  const hull = [...lower, ...upper];
+  if (hull.length < 3) return null;
+  const xs = hull.map((p) => p.x), ys = hull.map((p) => p.y);
+  const bounds = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+  return { view, points: hull, bounds, path: hull.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join(' ') + ' Z' };
+}
+
+export type CadEvidenceReview = {
+  status: 'BLOCKED' | 'REVIEW' | 'NO FINDINGS';
+  findings: Array<{ code: string; severity: 'error' | 'warning'; message: string; componentId?: string }>;
+  disclaimer: string;
+};
+
+/** Deterministic metadata completeness screening; not an AI or engineering safety assessment. */
+export function createCadEvidenceReview(manifest: CadComponentRecord[]): CadEvidenceReview {
+  const findings: CadEvidenceReview['findings'] = [];
+  if (!manifest.length) findings.push({ code: 'NO_MESHES', severity: 'error', message: 'No inspectable mesh geometry was found.' });
+  for (const part of manifest) {
+    if (!part.name.trim() || /^Mesh \\d+$/.test(part.name)) findings.push({ code: 'UNNAMED_COMPONENT', severity: 'warning', message: 'Component has no descriptive engineering name.', componentId: part.id });
+    if (part.triangles <= 0) findings.push({ code: 'NO_TRIANGLES', severity: 'error', message: 'Component contains no triangle geometry.', componentId: part.id });
+    if (!part.materials.length) findings.push({ code: 'MATERIAL_METADATA_MISSING', severity: 'warning', message: 'No material name metadata is available.', componentId: part.id });
+  }
+  return {
+    status: findings.some((finding) => finding.severity === 'error') ? 'BLOCKED' : findings.length ? 'REVIEW' : 'NO FINDINGS',
+    findings,
+    disclaimer: 'Metadata screening only. No load, fatigue, thermal, radiation, propulsion, life-support or flight-safety analysis is performed.',
+  };
+}
+
