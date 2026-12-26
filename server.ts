@@ -1063,6 +1063,7 @@ async function startServer() {
           costUsd: costEstimate,
         });
         let res;
+        let reservationSettled = false;
         try {
           res = await callHybridModelWithFallback(
             modelMap[role],
@@ -1075,12 +1076,25 @@ async function startServer() {
             toolCalls: (res.toolCallsExecuted ?? []).length,
             costUsd: res.costUsd,
           });
+          reservationSettled = true;
           if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
             cycleBudgetHalted = true;
             throw new Error('Autonomous cycle halted: a specialist exceeded its reserved workflow budget.');
           }
         } catch (stageError) {
-          cycleBudget.release(reservationId);
+          if (!reservationSettled) {
+            // A rejected provider request may still have incurred billable work.
+            // Charge the full reservation when usage is unavailable; if safe
+            // settlement fails, leave it active so it continues blocking admission.
+            try {
+              const failureSettlement = cycleBudget.settleFailure(reservationId);
+              if (!failureSettlement.withinReservation || !failureSettlement.workflowWithinLimits) {
+                cycleBudgetHalted = true;
+              }
+            } catch {
+              cycleBudgetHalted = true;
+            }
+          }
           throw stageError;
         }
         agentMemory.record(role, res.text, res.modelId);
