@@ -1,0 +1,56 @@
+# Aether Warp CAD hand-off macro for FreeCAD.
+# Run with a saved, dimensioned FreeCAD document open.
+# Exports native STEP geometry, a review mesh (STL), and SI dimension metadata.
+import FreeCAD as App
+import Import
+import Mesh
+import json
+import os
+
+doc = App.ActiveDocument
+if doc is None:
+    raise RuntimeError("Open the dimensioned spacecraft document before running this macro.")
+
+out_dir = os.path.join(os.path.dirname(doc.FileName), "aether-warp-export")
+if not os.path.isdir(out_dir):
+    os.makedirs(out_dir)
+
+objects = [obj for obj in doc.Objects if hasattr(obj, "Shape") and not obj.Shape.isNull()]
+if not objects:
+    raise RuntimeError("No valid Part::Feature geometry found in the active document.")
+
+step_path = os.path.join(out_dir, "aether-warp-spacecraft.step")
+stl_path = os.path.join(out_dir, "aether-warp-spacecraft.stl")
+json_path = os.path.join(out_dir, "aether-warp-dimensions.json")
+
+Import.export(objects, step_path)
+Mesh.export(objects, stl_path)
+
+bounds = None
+for obj in objects:
+    box = obj.Shape.BoundBox
+    if bounds is None:
+        bounds = [box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax]
+    else:
+        bounds = [min(bounds[0], box.XMin), min(bounds[1], box.YMin), min(bounds[2], box.ZMin),
+                  max(bounds[3], box.XMax), max(bounds[4], box.YMax), max(bounds[5], box.ZMax)]
+
+# FreeCAD's default document length unit is mm. Convert explicitly to metres.
+metadata = {
+    "schemaVersion": 1,
+    "source": "FreeCAD",
+    "document": doc.Name,
+    "units": "m",
+    "dimensions": {
+        "lengthM": (bounds[3] - bounds[0]) / 1000.0,
+        "widthM": (bounds[4] - bounds[1]) / 1000.0,
+        "heightM": (bounds[5] - bounds[2]) / 1000.0
+    },
+    "boundingBoxMm": bounds,
+    "objects": [obj.Name for obj in objects],
+    "validation": "Review units, placements, constraints and tolerances before engineering release."
+}
+with open(json_path, "w") as handle:
+    json.dump(metadata, handle, indent=2)
+
+App.Console.PrintMessage("Aether Warp export complete: " + out_dir + "\\n")
