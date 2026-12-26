@@ -13,31 +13,41 @@ export interface AgentCycleCheckpoint {
 
 const MAX_JOURNAL_ENTRIES = 20;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const STAGE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/;
+const ISO_DATE = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/;
 
 function validTimestamp(value: unknown): value is string {
   return typeof value === 'string' && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
 }
 
+function isAtOrAfter(candidate: string, previous: string): boolean {
+  return Date.parse(candidate) >= Date.parse(previous);
+}
+
 function cleanError(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  return value.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
+  return value.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 240);
 }
 
 function validCheckpoint(value: unknown): value is AgentCycleCheckpoint {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   const allowed = ['cycleId', 'status', 'startedAt', 'updatedAt', 'completedStages', 'activeStage', 'lastError', 'recoveredAt'];
+  const completed = Array.isArray(item.completedStages) ? item.completedStages : [];
   return Object.keys(item).every((key) => allowed.includes(key))
     && typeof item.cycleId === 'string' && ID.test(item.cycleId)
     && ['running', 'completed', 'failed', 'interrupted'].includes(String(item.status))
     && validTimestamp(item.startedAt) && validTimestamp(item.updatedAt)
-    && (item.recoveredAt === undefined || validTimestamp(item.recoveredAt))
-    && (item.lastError === undefined || typeof item.lastError === 'string')
+    && isAtOrAfter(item.updatedAt as string, item.startedAt as string)
+    && (item.recoveredAt === undefined || (validTimestamp(item.recoveredAt) && item.status === 'interrupted'))
+    && (item.lastError === undefined || (typeof item.lastError === 'string' && item.lastError.length <= 240))
     && Array.isArray(item.completedStages)
-    && item.completedStages.length <= 13
-    && item.completedStages.every((stage) => typeof stage === 'string' && stage.length > 0 && stage.length <= 80)
-    && (item.activeStage === null || (typeof item.activeStage === 'string' && item.activeStage.length <= 80));
+    && completed.length <= 13
+    && completed.every((stage) => typeof stage === 'string' && STAGE.test(stage))
+    && new Set(completed).size === completed.length
+    && (item.activeStage === null || (typeof item.activeStage === 'string' && STAGE.test(item.activeStage)
+      && !completed.includes(item.activeStage)))
+    && (item.status === 'running' || item.activeStage === null);
 }
 
 function append(journal: readonly AgentCycleCheckpoint[], entry: AgentCycleCheckpoint): AgentCycleCheckpoint[] {
@@ -49,7 +59,14 @@ export function recoverAgentCycleJournal(value: unknown, recoveredAt = new Date(
   journal: AgentCycleCheckpoint[];
   recoveredCycleIds: string[];
 } {
-  const entries = Array.isArray(value) ? value.filter(validCheckpoint).slice(-MAX_JOURNAL_ENTRIES) : [];
+  if (!validTimestamp(recoveredAt)) throw new TypeError('Invalid agent cycle recovery timestamp.');
+  const source = Array.isArray(value) ? value.filter(validCheckpoint).slice(-MAX_JOURNAL_ENTRIES) : [];
+  const seen = new Set<string>();
+  const entries = source.filter((entry) => {
+    if (seen.has(entry.cycleId)) return false;
+    seen.add(entry.cycleId);
+    return true;
+  });
   const recoveredCycleIds: string[] = [];
   const journal = entries.map((entry) => {
     if (entry.status !== 'running') return { ...entry, completedStages: [...entry.completedStages] };
@@ -73,6 +90,7 @@ export function startAgentCycle(
   timestamp = new Date().toISOString(),
 ): AgentCycleCheckpoint[] {
   if (!ID.test(cycleId) || !validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle identity or timestamp.');
+  if (journal.some((item) => item.cycleId === cycleId)) throw new Error('Agent cycle ID has already been used.');
   const entry: AgentCycleCheckpoint = {
     cycleId, status: 'running', startedAt: timestamp, updatedAt: timestamp,
     completedStages: [], activeStage: null,
@@ -88,7 +106,11 @@ export function startAgentCycleStage(
 ): AgentCycleCheckpoint[] {
   const current = journal.find((item) => item.cycleId === cycleId);
   if (!current || current.status !== 'running') throw new Error('Cannot start a stage for a non-running agent cycle.');
-  if (!stage || stage.length > 80 || !validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle stage or timestamp.');
+  if (!STAGE.test(stage) || !validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
+    throw new TypeError('Invalid agent cycle stage or non-monotonic timestamp.');
+  }
+  if (current.activeStage !== null) throw new Error('Cannot start a new stage while another stage is active.');
+  if (current.completedStages.includes(stage)) throw new Error('Cannot execute a completed stage twice in one cycle.');
   return append(journal, { ...current, activeStage: stage, updatedAt: timestamp });
 }
 
@@ -102,10 +124,10 @@ export function completeAgentCycleStage(
   if (!current || current.status !== 'running' || current.activeStage !== stage) {
     throw new Error('Agent cycle stage completion does not match the active stage.');
   }
-  if (!validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle timestamp.');
-  const completedStages = current.completedStages.includes(stage)
-    ? current.completedStages
-    : [...current.completedStages, stage].slice(-13);
+  if (!validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
+    throw new TypeError('Invalid agent cycle completion timestamp.');
+  }
+  const completedStages = [...current.completedStages, stage].slice(-13);
   return append(journal, { ...current, completedStages, activeStage: null, updatedAt: timestamp });
 }
 
@@ -118,7 +140,10 @@ export function finishAgentCycle(
 ): AgentCycleCheckpoint[] {
   const current = journal.find((item) => item.cycleId === cycleId);
   if (!current || current.status !== 'running') throw new Error('Cannot finish a non-running agent cycle.');
-  if (!validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle timestamp.');
+  if (current.activeStage !== null) throw new Error('Cannot finish an agent cycle while a stage is active.');
+  if (!validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
+    throw new TypeError('Invalid agent cycle terminal timestamp.');
+  }
   const safeError = cleanError(error);
   return append(journal, {
     ...current, status, activeStage: null, updatedAt: timestamp,
