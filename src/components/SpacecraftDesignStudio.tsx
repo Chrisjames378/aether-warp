@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { validateCadUpload, validateGlbBinary } from '../utils/spacecraftCad';
+import { validateCadMetadata, validateCadUpload, validateGlbBinary } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -26,6 +26,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const [modelData, setModelData] = useState<ArrayBuffer | null>(null);
   const [modelName, setModelName] = useState('');
   const [importError, setImportError] = useState('');
+  const [dimensions, setDimensions] = useState({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT });
+  const [dimensionSource, setDimensionSource] = useState<'nominal' | 'FreeCAD metadata'>('nominal');
 
   useEffect(() => {
     if (!isOpen || blueprints || !mount.current) return;
@@ -164,10 +166,27 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   }, [isOpen, blueprints, mode, deck, autoRotate, modelData]);
 
   const drawingData = useMemo(() => {
-    const dims = drawing === 'front' ? [WIDTH, HEIGHT] : drawing === 'side' ? [LENGTH, HEIGHT] : [LENGTH, WIDTH];
+    const dims = drawing === 'front' ? [dimensions.widthM, dimensions.heightM] : drawing === 'side' ? [dimensions.lengthM, dimensions.heightM] : [dimensions.lengthM, dimensions.widthM];
     const factor = 190 / Math.max(...dims);
     return { w: dims[0] * factor, h: dims[1] * factor, factor, x: (500 - dims[0] * factor) / 2, y: (300 - dims[1] * factor) / 2 };
-  }, [drawing, scale]);
+  }, [drawing, scale, dimensions]);
+
+  const handleMetadataFile = async (file?: File) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.json') || file.size > 1024 * 1024) {
+      setImportError('Choose a FreeCAD dimensions JSON sidecar no larger than 1 MB.');
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const validated = validateCadMetadata(parsed);
+      setDimensions(validated);
+      setDimensionSource('FreeCAD metadata');
+      setImportError('');
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'The FreeCAD metadata file is invalid.');
+    }
+  };
 
   const handleCadFile = async (file?: File) => {
     if (!file) return;
@@ -222,14 +241,14 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
                   {drawing === 'front' && <><ellipse cx="250" cy="150" rx={drawingData.w / 2} ry={drawingData.h / 2} /><circle cx="250" cy="150" r={Math.min(drawingData.w, drawingData.h) * .28} /><path d="M250 35V265 M80 150H420" strokeDasharray="4 4" /></>}
                   <path d={`M${drawingData.x} ${drawingData.y - 12}V${drawingData.y + drawingData.h + 12} M${drawingData.x + drawingData.w} ${drawingData.y - 12}V${drawingData.y + drawingData.h + 12} M${drawingData.x} ${drawingData.y - 8}H${drawingData.x + drawingData.w}`} strokeWidth=".8" />
                 </g>
-                <g fill="#a5e9fa" fontFamily="monospace" fontSize="9"><text x="16" y="20">AETHER WARP · {drawing.toUpperCase()} ORTHOGRAPHIC</text><text x="16" y="286">NOMINAL ENVELOPE 142 m × 36 m × 24 m</text><text x="400" y="20">1:{scale}</text><text x="400" y="286">CONCEPT</text></g>
+                <g fill="#a5e9fa" fontFamily="monospace" fontSize="9"><text x="16" y="20">AETHER WARP · {drawing.toUpperCase()} ORTHOGRAPHIC</text><text x="16" y="286">${dimensionSource === 'nominal' ? 'NOMINAL' : 'IMPORTED'} ENVELOPE ${dimensions.lengthM} m × ${dimensions.widthM} m × ${dimensions.heightM} m</text><text x="400" y="20">1:{scale}</text><text x="400" y="286">CONCEPT</text></g>
               </svg>
               <p className="mt-2 text-[10px] text-amber-300">Concept drawing only. Scale is a reference ratio; validate the imported CAD geometry and dimensions before engineering or fabrication use.</p>
             </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN</div><div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
           </main>
           <aside className="space-y-4 border-t border-slate-800 bg-[#0a1220] p-4 lg:border-l lg:border-t-0">
-            <div><h3 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-slate-200"><Layers className="h-4 w-4 text-cyan-300" />Inspection controls</h3><p className="text-xs text-slate-400">Model envelope: 142 m × 36 m × 24 m</p><p className="mt-1 text-[10px] text-slate-500">Orbit around the entire hull and zoom in to inspect assemblies.</p></div>
-            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p>{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p></div>
+            <div><h3 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-slate-200"><Layers className="h-4 w-4 text-cyan-300" />Inspection controls</h3><p className="text-xs text-slate-400">Model envelope: {dimensions.lengthM} m × {dimensions.widthM} m × {dimensions.heightM} m</p><p className="mt-1 text-[10px] text-slate-500">Dimensions: {dimensionSource}</p><p className="mt-1 text-[10px] text-slate-500">Orbit around the entire hull and zoom in to inspect assemblies.</p></div>
+            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p><label className="mt-2 block text-[11px] font-semibold text-slate-200">FreeCAD dimensions sidecar (.json)</label><input type="file" accept=".json,application/json" onChange={(event) => void handleMetadataFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200" />{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT }); setDimensionSource('nominal'); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p></div>
             <div className="border-t border-slate-800 pt-3"><label htmlFor="aether-scale" className="mb-2 block text-[11px] font-semibold text-slate-200">Drawing scale</label><select id="aether-scale" value={scale} onChange={(e) => setScale(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200">{SCALES.map((s) => <option key={s} value={s}>1:{s}</option>)}</select></div>
             <button onClick={() => { setBlueprints(true); setDrawing('top'); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-700/60 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-200"><Ruler className="h-4 w-4" />Open engineering blueprints</button>
             <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-[10px] leading-relaxed text-amber-200"><strong>Concept model — not certified CAD.</strong><br />Blueprints become true-to-scale engineering drawings after a dimensioned STEP/GLB/CAD model is imported and checked.</div>
