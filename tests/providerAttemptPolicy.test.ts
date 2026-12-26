@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS } from '../server/providerAttemptPolicy';
+import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS, MAX_PROVIDER_ATTEMPTS, resolveProviderAttemptLimit } from '../server/providerAttemptPolicy';
 
 test('provider failover has a conservative default attempt ceiling', () => {
   assert.equal(DEFAULT_MAX_PROVIDER_ATTEMPTS, 4);
@@ -17,8 +17,6 @@ test('provider failover accepts explicit bounded limits', () => {
   assert.throws(() => canAttemptProvider(0, 13), /integer from 1 to 12/);
   assert.throws(() => canAttemptProvider(Number.MAX_SAFE_INTEGER + 1), /non-negative safe integer/);
 });
-
-import { MAX_PROVIDER_ATTEMPTS, resolveProviderAttemptLimit } from '../server/providerAttemptPolicy';
 
 test('budgeted workflows allow one provider attempt until failed-attempt usage is measurable', () => {
   assert.equal(resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, true), 1);
