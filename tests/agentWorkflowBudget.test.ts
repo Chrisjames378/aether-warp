@@ -40,6 +40,17 @@ test('workflow budget records actual over-reservation usage without hiding a lim
   assert.equal(budget.snapshot().exhausted, true);
 });
 
+test('workflow budget conservatively charges failed stages at the full reservation', () => {
+  const budget = new AgentWorkflowBudget(limits());
+  budget.reserve('stage-failed-01', usage(4_000, 5, 0.8));
+  const settled = budget.settleFailure('stage-failed-01');
+  assert.equal(settled.withinReservation, true);
+  assert.equal(settled.workflowWithinLimits, true);
+  assert.deepEqual(budget.snapshot().committed, usage(4_000, 5, 0.8));
+  assert.equal(budget.snapshot().activeReservations, 0);
+  assert.throws(() => budget.settleFailure('stage-failed-01'), /missing or already settled/);
+});
+
 test('workflow budget releases failed stages and rejects duplicate or unknown settlements', () => {
   const budget = new AgentWorkflowBudget(limits());
   budget.reserve('stage-primary-01', usage(4_000, 5, 0.8));
