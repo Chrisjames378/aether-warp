@@ -44,7 +44,10 @@ test('journal rejects mismatched stage completion and finishing an interrupted c
 
 test('journal caps valid retained entries and rejects malformed persisted history', () => {
   let journal: AgentCycleCheckpoint[] = [];
-  for (let i = 0; i < 25; i++) journal = startAgentCycle(journal, `cycle-${String(i).padStart(3, '0')}`, t0);
+  for (let i = 0; i < 25; i++) {
+    const cycleId = `cycle-${String(i).padStart(3, '0')}`;
+    journal = finishAgentCycle(startAgentCycle(journal, cycleId, t0), cycleId, 'completed', t0);
+  }
   assert.equal(getAgentCycleJournalSnapshot(journal).length, 20);
   assert.throws(
     () => recoverAgentCycleJournal([{ cycleId: 'bad', status: 'running' }], t1),
