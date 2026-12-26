@@ -1241,7 +1241,6 @@ async function startServer() {
         );
       }
 
-      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
       const cycleBudgetSnapshot = cycleBudget.snapshot();
       await appendAgentLog(
         'Director',
@@ -1256,6 +1255,7 @@ async function startServer() {
       if (cycleBudgetHalted) {
         throw new Error('Autonomous cycle halted by aggregate workflow budget protection.');
       }
+      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
       missionState.totalCyclesCompleted += 1;
       if (safetyApproved) {
         missionState.progress = Math.min(
@@ -1335,6 +1335,16 @@ async function startServer() {
       broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
     }
   }
+
+  // Bounded operational history: stage names and lifecycle metadata only; no prompts or model output.
+  app.get('/api/agent-cycles', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      cycles: getAgentCycleJournalSnapshot(missionState.agentCycleJournal),
+      storage: 'best-effort local state file; not durable across ephemeral/serverless instances',
+      automaticReplay: false,
+    });
+  });
 
   // Health
   app.get('/health', async (_req, res) => {
