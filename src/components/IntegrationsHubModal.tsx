@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { IntegrationStatusItem, OutreachDispatchRecord } from '../shared/warpTypes';
+import { AEGIS_YARD_INTEGRATION } from '../shared/aegisYardIntegration';
 
 interface IntegrationsHubModalProps {
   isOpen: boolean;
@@ -472,6 +473,27 @@ export function IntegrationsHubModal({
               ))}
             </div>
           </div>
+
+          {/* Aegis Yard companion engineering workspace */}
+          <section aria-label="Aegis Yard spacecraft engineering integration" className="rounded-xl border border-cyan-500/25 bg-gradient-to-br from-cyan-950/25 via-[#0b1120] to-[#070b17] p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-300">Engineering companion · linked workspace</p>
+                <h3 className="mt-1 text-sm font-semibold text-slate-100">{AEGIS_YARD_INTEGRATION.name}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">Connect Aegis Yard's spacecraft viewport, 4D/5D planning, CAD tooling and blueprint workflows to the Aether Warp engineering pipeline. Runtime data exchange is not enabled yet.</p>
+              </div>
+              <a href={AEGIS_YARD_INTEGRATION.application} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20">
+                <ExternalLink className="h-3.5 w-3.5" />Open Aegis Yard
+              </a>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {AEGIS_YARD_INTEGRATION.capabilities.map((capability) => <div key={capability} className="rounded-lg border border-slate-800 bg-[#060913]/80 px-3 py-2 text-[11px] text-slate-300">{capability}</div>)}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+              <a href={AEGIS_YARD_INTEGRATION.repository} target="_blank" rel="noreferrer" className="text-cyan-300 hover:text-cyan-200">Review source repository</a>
+              <span>Linked · adapter and shared-schema work pending</span>
+            </div>
+          </section>
 
           {/* Portable Mission Blueprint Snapshot (.json) */}
           <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

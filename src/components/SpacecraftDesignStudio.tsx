@@ -9,6 +9,10 @@ type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
 type Deck = 'bridge' | 'habitation' | 'engineering' | 'cargo';
 type Drawing = 'top' | 'side' | 'front';
 const SCALES = [100, 250, 500, 1000];
+// Explicit nominal concept envelope used only until a verified FreeCAD sidecar is loaded.
+const LENGTH = 142;
+const WIDTH = 36;
+const HEIGHT = 24;
 
 export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
