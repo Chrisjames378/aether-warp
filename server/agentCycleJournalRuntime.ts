@@ -4,7 +4,7 @@ import {
   recoverAgentCycleJournal,
 } from './agentCycleJournal';
 import { AgentCycleJournalCoordinator } from './agentCycleJournalCoordinator';
-import { AgentCycleJournalBackend } from './agentCycleJournalRuntimeConfig';
+import type { AgentCycleJournalBackend } from './agentCycleJournalRuntimeConfig';
 
 export interface AgentCycleJournalRuntimeOptions {
   backend: AgentCycleJournalBackend;
