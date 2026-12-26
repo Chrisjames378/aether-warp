@@ -24,6 +24,9 @@ if not objects:
 
 # Preserve the imported dimensions and apply transforms for predictable browser rendering.
 for obj in objects:
+    # FreeCAD STL is exported in millimetres; glTF scene units are metres.
+    # Apply the conversion to mesh geometry so Three.js receives SI dimensions.
+    obj.scale = tuple(component * 0.001 for component in obj.scale)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
