@@ -90,4 +90,8 @@ test('retains a bounded process-local history and reports dropped records', () =
   assert.equal(snapshot.capacity, 100);
   assert.equal(snapshot.retained, 100);
   assert.equal(snapshot.dropped, 5);
+  const empty = getModelEvaluationHistory(0);
+  assert.equal(empty.records.length, 0);
+  assert.equal(empty.retained, 100);
+  assert.equal(empty.dropped, 5);
 });
