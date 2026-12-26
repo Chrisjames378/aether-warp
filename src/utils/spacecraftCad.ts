@@ -176,3 +176,54 @@ export function applyCadComponentIsolation(
     object.visible = selected === null || object.uuid === selected;
   });
 }
+
+
+export type CadProjectionView = 'top' | 'side' | 'front';
+export type CadProjectedPoint = { x: number; y: number };
+
+/** Project the actual transformed mesh vertices onto an orthographic plane. Coordinates retain GLB units. */
+export function projectCadMeshOrthographic(mesh: THREE.Mesh, view: CadProjectionView): CadProjectedPoint[] {
+  const position = mesh.geometry.getAttribute('position');
+  if (!position || position.count < 3) return [];
+  mesh.updateWorldMatrix(true, false);
+  const points: CadProjectedPoint[] = [];
+  const seen = new Set<string>();
+  const vertex = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    const point = view === 'top' ? { x: vertex.x, y: vertex.z }
+      : view === 'side' ? { x: vertex.x, y: vertex.y }
+      : { x: vertex.z, y: vertex.y };
+    const key = point.x.toFixed(6) + ':' + point.y.toFixed(6);
+    if (!seen.has(key)) { seen.add(key); points.push(point); }
+  }
+  if (points.length < 3) return points;
+  const sorted = points.sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: CadProjectedPoint, a: CadProjectedPoint, b: CadProjectedPoint) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: CadProjectedPoint[] = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop();
+    lower.push(point);
+  }
+  const upper: CadProjectedPoint[] = [];
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    const point = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop();
+    upper.push(point);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
+/** Produce conservative review prompts from imported metadata; this is not a structural or safety certification. */
+export function createCadEvidenceReview(manifest: CadComponentRecord[]) {
+  const findings: { severity: 'review' | 'info'; code: string; componentId: string | null; message: string }[] = [];
+  if (!manifest.length) findings.push({ severity: 'review', code: 'NO_MESHES', componentId: null, message: 'No measurable mesh components were found; verify the source CAD export.' });
+  for (const part of manifest) {
+    if (!part.name || part.name.startsWith('Mesh ')) findings.push({ severity: 'review', code: 'UNNAMED_COMPONENT', componentId: part.id, message: 'Assign a meaningful engineering part name in the source CAD assembly.' });
+    if (part.triangles <= 0) findings.push({ severity: 'review', code: 'NO_TRIANGLES', componentId: part.id, message: 'Component has no triangle faces; inspect the source geometry.' });
+    if (!part.materials.length) findings.push({ severity: 'info', code: 'NO_MATERIAL_METADATA', componentId: part.id, message: 'No material name is supplied; material properties remain unknown.' });
+  }
+  return { status: findings.some((finding) => finding.severity === 'review') ? 'needs-review' as const : 'metadata-only' as const, findings, disclaimer: 'Automated metadata screening only. No load, fatigue, thermal, radiation, propulsion, life-support or flight-safety analysis is performed.' };
+}
