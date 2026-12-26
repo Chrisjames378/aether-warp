@@ -2074,6 +2074,7 @@ export async function runAgentEnsemble(params: {
       toolCalls: toolEstimate,
       costUsd: costEstimate,
     });
+    let settled = false;
     try {
       const result = await invoke();
       const settlement = params.workflowBudget.settle(reservationId, {
@@ -2081,12 +2082,16 @@ export async function runAgentEnsemble(params: {
         toolCalls: (result.toolCallsExecuted ?? []).length,
         costUsd: result.costUsd,
       });
+      settled = true;
       if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
         throw new HybridRouterError('Ensemble halted: a model stage exceeded its reserved workflow budget.', 429);
       }
       return result;
     } catch (error) {
-      params.workflowBudget.release(reservationId);
+      // A rejected provider request may still have incurred billable work.
+      // Without trustworthy partial usage, charge the full reservation rather
+      // than releasing capacity and allowing unmetered retries.
+      if (!settled) params.workflowBudget.settleFailure(reservationId);
       throw error;
     }
   };
