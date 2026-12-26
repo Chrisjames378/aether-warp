@@ -85,3 +85,12 @@ The test remains an in-process contract test. It does not replace a deployed Clo
 `server/agentCycleJournalCoordinator.ts` adds the application-facing orchestration layer over the atomic journal-store interface. It supports one-time bootstrap from local history into an empty remote journal, treats an existing remote history as authoritative when the local copy is empty, refuses to overwrite divergent non-empty histories, and performs bounded compare-and-swap retries for updates. Invalid transformed journals and repeated conflicts fail closed. A configured remote-store error is propagated; it never silently falls back to local JSON.
 
 Tests cover bootstrap, remote authority, divergent-history protection, committed update revisions, validation and unavailable-store behavior. This coordinator is implemented and tested independently; it is **not yet wired into `server.ts`**. The live application therefore continues to use its existing local JSON journal until the asynchronous startup and cycle-stage persistence migration is reviewed and staging-tested.
+
+
+## Local mission-state file integrity
+
+`server/atomicJsonFile.ts` writes the complete JSON document to a unique temporary file in the target directory, opens it with owner-only permissions (`0600`), flushes the file, atomically renames it over the prior state, and attempts to flush the parent directory where supported. Failed serialization or pre-rename writes leave the previous file intact and clean up the temporary file. `persistState()` now reports write failures instead of silently swallowing them.
+
+Startup parses persisted state through `parsePersistedJson()` and fails closed on malformed JSON or a non-object root. It no longer silently starts from defaults when an existing state file is corrupt or a migration throws, avoiding accidental overwrite of recoverable mission history. Restore should be performed from a separately verified backup; the application does not automatically repair or replace corrupt state.
+
+Regression tests cover complete replacement, preservation after serialization failure, invalid paths/values, malformed JSON, and owner-only file permissions. These local filesystem guarantees do not make the journal shared across serverless instances or replace the planned Cloudflare Durable Object backend. A persistence error is logged, but current callers are not yet uniformly gated on a confirmed write; that remains a critical integration requirement before relying on autonomous cycles in production.
