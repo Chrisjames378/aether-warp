@@ -43,4 +43,5 @@ test('journal store rejects duplicate cycle IDs and invalid revisions', async ()
   const entry = startAgentCycle([], 'store-cycle-005', t0)[0];
   await assert.rejects(() => store.compareAndSwap(0, [entry, entry]), /duplicate cycle ID/);
   await assert.rejects(() => store.compareAndSwap(-1, []), /non-negative safe integer/);
+  await assert.rejects(() => store.compareAndSwap(0, [{ cycleId: 'bad', status: 'running' } as never]), /invalid or duplicate cycle ID/);
 });
