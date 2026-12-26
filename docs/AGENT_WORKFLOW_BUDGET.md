@@ -106,3 +106,8 @@ Tests verify that successful checkpoint callbacks allow progression and failed w
 
 
 Cycle completion is committed as one final local-state snapshot: the completed journal status, cycle counter, approved progress/milestones and telemetry are written together. This avoids recording a completed cycle in one write while leaving its associated progress counters for a later best-effort save. If the final atomic write fails, the on-disk journal remains at its prior running checkpoint and startup recovery will classify it as interrupted; the process does not claim a durable completion.
+
+
+## Strict journal recovery validation
+
+Startup recovery now distinguishes a legacy state file with no `agentCycleJournal` field (migrated as an empty journal) from a present but malformed journal. A present journal must be an array of no more than 20 valid checkpoints with unique cycle IDs. Invalid records, impossible stage states, duplicate IDs, and oversized histories now stop startup with an explicit error instead of being filtered out. This prevents a damaged checkpoint from being silently discarded and then overwritten by a fresh cycle. Regression tests cover the legacy-missing-field migration and malformed/duplicate-history refusal.
