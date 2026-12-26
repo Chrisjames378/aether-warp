@@ -94,3 +94,12 @@ Tests cover bootstrap, remote authority, divergent-history protection, committed
 Startup parses persisted state through `parsePersistedJson()` and fails closed on malformed JSON or a non-object root. It no longer silently starts from defaults when an existing state file is corrupt or a migration throws, avoiding accidental overwrite of recoverable mission history. Restore should be performed from a separately verified backup; the application does not automatically repair or replace corrupt state.
 
 Regression tests cover complete replacement, preservation after serialization failure, invalid paths/values, malformed JSON, and owner-only file permissions. These local filesystem guarantees do not make the journal shared across serverless instances or replace the planned Cloudflare Durable Object backend. A persistence error is logged, but current callers are not yet uniformly gated on a confirmed write; that remains a critical integration requirement before relying on autonomous cycles in production.
+
+
+## Fail-closed autonomous-cycle checkpoints
+
+`server/agentCycleCheckpoint.ts` wraps required journal writes and converts filesystem failures into an explicit cycle-halting error. The autonomous cycle now requires a successful durable write when it creates the cycle record, marks each stage active before invoking its provider, marks each stage complete before advancing, and records the terminal completed status. If a required write fails, execution exits through the cycle error path rather than starting the next provider stage. The failure-stage journal update is also attempted strictly; if that write fails, the prior on-disk running checkpoint is left for startup recovery to mark interrupted.
+
+The ordinary `persistState()` path remains best-effort for non-critical UI/telemetry mutations and logs failures. This change specifically closes the unsafe autonomous execution gap; it does not make the local JSON file multi-instance durable. The Cloudflare coordinator is still not wired into runtime, and production deployment/staging verification remain outstanding.
+
+Tests verify that successful checkpoint callbacks allow progression and failed writes raise a clear error with the original storage failure retained as the cause.
