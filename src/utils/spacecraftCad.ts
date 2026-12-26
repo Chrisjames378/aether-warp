@@ -135,7 +135,7 @@ import * as THREE from 'three';
 
 export type CadComponentRecord = {
   id: string; meshUuid: string; name: string; path: string; vertices: number; triangles: number;
-  sizeM: { x: number; y: number; z: number }; centerM: { x: number; y: number; z: number }; materials: string[];
+  sizeM: { x: number; y: number; z: number }; centerM: { x: number; y: number; z: number }; surfaceAreaUnits2: number; materials: string[];
 };
 
 /** Build a read-only inspection manifest from the imported glTF scene graph. Values use the GLB authored units. */
@@ -156,7 +156,7 @@ export function extractCadComponentManifest(root: THREE.Object3D): CadComponentR
     let current: THREE.Object3D | null = object;
     while (current && current !== root) { if (current.name.trim()) path.unshift(current.name.trim()); current = current.parent; }
     const componentPath = path.length ? path.join(' / ') : 'Mesh ' + (records.length + 1);
-    records.push({ id: records.length + ':' + componentPath, meshUuid: object.uuid, name: object.name.trim() || ('Mesh ' + (records.length + 1)), path: componentPath, vertices, triangles: Math.floor(indexCount / 3), sizeM: { x: size.x, y: size.y, z: size.z }, centerM: { x: center.x, y: center.y, z: center.z }, materials: [...new Set(materials)] });
+    records.push({ id: records.length + ':' + componentPath, meshUuid: object.uuid, name: object.name.trim() || ('Mesh ' + (records.length + 1)), path: componentPath, vertices, triangles: Math.floor(indexCount / 3), sizeM: { x: size.x, y: size.y, z: size.z }, centerM: { x: center.x, y: center.y, z: center.z }, surfaceAreaUnits2: measureCadSurfaceArea(object), materials: [...new Set(materials)] });
   });
   return records;
 }
