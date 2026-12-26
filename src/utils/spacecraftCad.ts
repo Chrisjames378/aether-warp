@@ -349,3 +349,22 @@ export function measureCadSurfaceCentroid(root: THREE.Object3D): { x: number; y:
   });
   return total > 0 ? { x: x / total, y: y / total, z: z / total } : null;
 }
+
+
+export type CadOverlapCandidate = { firstComponentId: string; secondComponentId: string; overlap: { x: number; y: number; z: number }; intersectionVolumeUnits3: number };
+
+/** Broad-phase component envelope overlaps. Results are candidates, not exact solid collision findings. */
+export function findCadComponentOverlaps(manifest: CadComponentRecord[], tolerance = 1e-6): CadOverlapCandidate[] {
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1) throw new Error("Overlap tolerance must be between 0 and 1 GLB units.");
+  const results: CadOverlapCandidate[] = [];
+  for (let i = 0; i < manifest.length; i++) for (let j = i + 1; j < manifest.length; j++) {
+    const a = manifest[i], b = manifest[j];
+    const overlap = {
+      x: Math.min(a.centerM.x + a.sizeM.x / 2, b.centerM.x + b.sizeM.x / 2) - Math.max(a.centerM.x - a.sizeM.x / 2, b.centerM.x - b.sizeM.x / 2),
+      y: Math.min(a.centerM.y + a.sizeM.y / 2, b.centerM.y + b.sizeM.y / 2) - Math.max(a.centerM.y - a.sizeM.y / 2, b.centerM.y - b.sizeM.y / 2),
+      z: Math.min(a.centerM.z + a.sizeM.z / 2, b.centerM.z + b.sizeM.z / 2) - Math.max(a.centerM.z - a.sizeM.z / 2, b.centerM.z - b.sizeM.z / 2),
+    };
+    if (overlap.x > tolerance && overlap.y > tolerance && overlap.z > tolerance) results.push({ firstComponentId: a.id, secondComponentId: b.id, overlap, intersectionVolumeUnits3: overlap.x * overlap.y * overlap.z });
+  }
+  return results;
+}

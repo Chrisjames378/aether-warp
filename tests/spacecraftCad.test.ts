@@ -10,7 +10,7 @@ import {
   measureCadSurfaceArea,
   analyzeCadMeshTopology,
   measureCadEnclosedVolume,
-  measureCadSurfaceCentroid,
+  measureCadSurfaceCentroid,\n  findCadComponentOverlaps,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -210,4 +210,17 @@ test("closed box topology yields a volume and open triangles are rejected", () =
   const centroid = measureCadSurfaceCentroid(box);
   assert.ok(centroid && Math.abs(centroid.x) < 1e-9);
   box.geometry.dispose(); (box.material as THREE.Material).dispose(); open.dispose(); (tri.material as THREE.Material).dispose();
+});
+
+
+test("component overlap broad phase flags only positive three-axis intersections", () => {
+  const base = { meshUuid: "m", name: "part", path: "part", vertices: 8, triangles: 12, sizeM: { x: 2, y: 2, z: 2 }, centerM: { x: 0, y: 0, z: 0 }, surfaceAreaUnits2: 24, materials: [] };
+  const result = findCadComponentOverlaps([
+    { ...base, id: "a" },
+    { ...base, id: "b", centerM: { x: 1, y: 0, z: 0 } },
+    { ...base, id: "c", centerM: { x: 2, y: 0, z: 0 } },
+  ]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].intersectionVolumeUnits3, 4);
+  assert.throws(() => findCadComponentOverlaps([], -1));
 });
