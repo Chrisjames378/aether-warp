@@ -149,6 +149,21 @@ export class AgentWorkflowBudget {
     });
   }
 
+  /**
+   * Conservatively account a failed stage at its full reserved estimate.
+   * Provider failures may occur after billable work has started, but callers
+   * often cannot obtain reliable partial usage from a rejected request.
+   */
+  settleFailure(reservationId: string): Readonly<{
+    withinReservation: boolean;
+    workflowWithinLimits: boolean;
+    actual: Readonly<AgentWorkflowUsage>;
+  }> {
+    const reserved = this.reservations.get(reservationId);
+    if (!reserved) throw new Error('Workflow budget reservation is missing or already settled.');
+    return this.settle(reservationId, { ...reserved });
+  }
+
   release(reservationId: string): boolean {
     return this.reservations.delete(reservationId);
   }
