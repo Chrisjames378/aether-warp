@@ -362,7 +362,7 @@ function persistStateStrict(): void {
 
 function persistState(): void {
   try {
-    persistAgentCycleCheckpoint(persistStateStrict);
+    persistStateStrict();
   } catch (error) {
     console.error(
       '[AETHER-WARP] State persistence failed; latest changes may not survive restart.',
