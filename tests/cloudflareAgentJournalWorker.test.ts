@@ -26,8 +26,8 @@ function env(storage = new FakeStorage()) {
     },
   };
 }
-function request(method: string, token = TOKEN, body?: unknown, headers: Record<string, string> = {}) {
-  return new Request('https://journal.example/v1/agent-cycle-journal', {
+function request(method: string, token = TOKEN, body?: unknown, headers: Record<string, string> = {}, pathname = '/v1/agent-cycle-journal') {
+  return new Request(`https://journal.example${pathname}`, {
     method,
     headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -45,9 +45,16 @@ test('Worker provides authenticated snapshot and compare-and-swap writes', async
   const read = await worker.fetch(request('GET'), target);
   assert.equal(read.status, 200);
   assert.deepEqual(await read.json(), { revision: 0, journal: [] });
-  const write = await worker.fetch(request('POST', TOKEN, { expectedRevision: 0, journal: [] }), target);
+  const unfenced = await worker.fetch(request('POST', TOKEN, { expectedRevision: 0, journal: [] }), target);
+  assert.equal(unfenced.status, 400);
+  const leaseResponse = await worker.fetch(request('POST', TOKEN,
+    { action: 'acquire', ownerId: 'worker-test-owner-01', ttlMs: 30_000 }, {}, '/v1/agent-cycle-journal/lease'), target);
+  assert.equal(leaseResponse.status, 200);
+  const lease = (await leaseResponse.json() as { lease: { ownerId: string; fencingToken: number } }).lease;
+  const fencedPayload = { expectedRevision: 0, journal: [], ownerId: lease.ownerId, fencingToken: lease.fencingToken };
+  const write = await worker.fetch(request('POST', TOKEN, fencedPayload), target);
   assert.equal(write.status, 200);
-  const stale = await worker.fetch(request('POST', TOKEN, { expectedRevision: 0, journal: [] }), target);
+  const stale = await worker.fetch(request('POST', TOKEN, fencedPayload), target);
   assert.equal(stale.status, 409);
 });
 
@@ -113,4 +120,30 @@ test('Durable lease validates owner identity, fencing token and TTL bounds', asy
     body: JSON.stringify({ action: 'acquire', ownerId: 'short', ttlMs: 1 }),
   });
   assert.equal((await object.fetch(invalid)).status, 400);
+});
+
+
+test('Worker rejects journal writes from an expired or superseded lease owner', async () => {
+  let now = 5_000_000;
+  const storage = new FakeStorage();
+  const object = new AgentCycleJournalObject({ storage }, () => now);
+  const leaseRequest = (body: unknown) => new Request('https://journal.example/internal/lease', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const first = await object.fetch(leaseRequest({ action: 'acquire', ownerId: 'worker-owner-first', ttlMs: 5_000 }));
+  const firstLease = (await first.json() as { lease: { fencingToken: number } }).lease;
+  now += 5_001;
+  const second = await object.fetch(leaseRequest({ action: 'acquire', ownerId: 'worker-owner-second', ttlMs: 10_000 }));
+  const secondLease = (await second.json() as { lease: { fencingToken: number } }).lease;
+  assert.equal(secondLease.fencingToken, firstLease.fencingToken + 1);
+  const staleWrite = await object.fetch(new Request('https://journal.example/internal/journal', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: 0, journal: [], ownerId: 'worker-owner-first', fencingToken: firstLease.fencingToken }),
+  }));
+  assert.equal(staleWrite.status, 503);
+  const validWrite = await object.fetch(new Request('https://journal.example/internal/journal', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ expectedRevision: 0, journal: [], ownerId: 'worker-owner-second', fencingToken: secondLease.fencingToken }),
+  }));
+  assert.equal(validWrite.status, 200);
 });

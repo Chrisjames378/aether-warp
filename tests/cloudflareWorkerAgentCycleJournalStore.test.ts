@@ -37,11 +37,15 @@ test('Worker client writes and reports stale compare-and-swap conflicts', async 
   const store = new CloudflareWorkerAgentCycleJournalStore({
     workerUrl: URL,
     authToken: TOKEN,
-    fetcher: async (_input, init) => {
+    fetcher: async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/lease')) return response({ acquired: true, lease: { ownerId: 'client-owner-0001', fencingToken: 1, expiresAt: Date.now() + 30_000 } });
       call += 1;
       if (init?.method === 'POST') {
         const payload = JSON.parse(String(init.body));
         assert.equal(payload.expectedRevision, 0);
+        assert.equal(payload.ownerId, 'client-owner-0001');
+        assert.equal(payload.fencingToken, 1);
         assert.equal(payload.journal[0].cycleId, entry.cycleId);
         return call === 1
           ? response({ committed: true, snapshot: { revision: 1, journal: [entry] } })
@@ -50,6 +54,7 @@ test('Worker client writes and reports stale compare-and-swap conflicts', async 
       return response({ revision: 0, journal: [] });
     },
   });
+  await store.acquireLease('client-owner-0001');
   const committed = await store.compareAndSwap(0, [entry]);
   assert.equal(committed.committed, true);
   const conflict = await store.compareAndSwap(0, [entry]);
@@ -92,4 +97,13 @@ test('Worker client bounds timeouts and rejects oversized responses', async () =
     }),
   });
   await assert.rejects(() => oversized.read(), /size limit/);
+});
+
+
+test('Worker client refuses writes until it owns a fenced lease', async () => {
+  const store = new CloudflareWorkerAgentCycleJournalStore({
+    workerUrl: URL, authToken: TOKEN, fetcher: async () => response({ error: 'unexpected' }, 400),
+  });
+  const entry = startAgentCycle([], 'worker-client-no-lease', t0)[0];
+  await assert.rejects(() => store.compareAndSwap(0, [entry]), /require an active fenced lease/);
 });
