@@ -13,7 +13,7 @@ Set `MODEL_CALL_TELEMETRY_TOKEN` to a unique server-side secret with at least 32
 
 ## Recorded fields
 
-Successful calls include model/provider identifiers, status, latency, token counts, usage provenance, estimated USD cost and the pricing basis when available. Input/output token counts are labelled provider-reported only when both are supplied by the provider adapter. Otherwise token totals are marked estimated or unavailable.
+Successful calls include model/provider identifiers, status, latency, token counts, usage provenance, estimated USD cost and the pricing basis when available. Calls within one provider-fallback request share a generated `requestId`, allowing failed attempts and the eventual successful route to be grouped without retaining prompts or responses. Calls made outside fallback routing may not have a request ID. Input/output token counts are labelled provider-reported only when both are supplied by the provider adapter. Otherwise token totals are marked estimated or unavailable.
 
 The `estimatedCostUsd` field is always an application estimate, not a provider invoice or confirmed charge. Failure events contain only a bounded error class; raw error messages are deliberately excluded.
 
