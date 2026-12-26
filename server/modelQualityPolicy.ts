@@ -14,6 +14,9 @@ export interface ModelEvaluationSummary {
   meanLatencyMs: number;
   p95LatencyMs: number;
   meanCostUsd: number;
+  minimumTaskSuccess: number;
+  minimumGroundedness: number;
+  minimumSchemaValidity: number;
 }
 
 export type ModelPromotionDecision =
@@ -24,6 +27,10 @@ export type ModelPromotionDecision =
 
 const MIN_SAMPLES = 5;
 const MIN_QUALITY_GAIN = 0.03;
+// Per-sample floors stop a strong mean from hiding a catastrophic weak task.
+const MIN_TASK_SUCCESS = 0.5;
+const MIN_GROUNDEDNESS = 0.5;
+const MIN_SCHEMA_VALIDITY = 0.8;
 
 function isUnitScore(value: number): boolean {
   return Number.isFinite(value) && value >= 0 && value <= 1;
@@ -73,6 +80,9 @@ export function summarizeModelEvaluation(
     meanLatencyMs: Number(mean(samples.map((sample) => sample.latencyMs)).toFixed(2)),
     p95LatencyMs: percentile(samples.map((sample) => sample.latencyMs), 0.95),
     meanCostUsd: Number(mean(samples.map((sample) => sample.costUsd)).toFixed(6)),
+    minimumTaskSuccess: Number(Math.min(...samples.map((sample) => sample.taskSuccess)).toFixed(4)),
+    minimumGroundedness: Number(Math.min(...samples.map((sample) => sample.groundedness)).toFixed(4)),
+    minimumSchemaValidity: Number(Math.min(...samples.map((sample) => sample.schemaValidity)).toFixed(4)),
   };
 }
 
@@ -107,6 +117,17 @@ export function evaluateModelPromotion(
     };
   }
 
+  if (candidate.minimumTaskSuccess < MIN_TASK_SUCCESS ||
+      candidate.minimumGroundedness < MIN_GROUNDEDNESS ||
+      candidate.minimumSchemaValidity < MIN_SCHEMA_VALIDITY) {
+    return {
+      status: 'blocked',
+      reason: `A candidate sample fell below a per-task quality floor (task success ${MIN_TASK_SUCCESS.toFixed(2)}, groundedness ${MIN_GROUNDEDNESS.toFixed(2)}, schema validity ${MIN_SCHEMA_VALIDITY.toFixed(2)}).`,
+      candidate,
+      ...(baseline ? { baseline } : {}),
+    };
+  }
+
   if (limits.maxMeanCostUsd !== undefined && candidate.meanCostUsd > limits.maxMeanCostUsd) {
     return { status: 'blocked', reason: 'Candidate exceeds the configured mean-cost limit.', candidate, ...(baseline ? { baseline } : {}) };
   }
@@ -127,6 +148,17 @@ export function evaluateModelPromotion(
     return {
       status: 'hold',
       reason: 'Baseline has a safety failure; resolve the evaluation set before model promotion.',
+      candidate,
+      baseline,
+    };
+  }
+
+  if (baseline.minimumTaskSuccess < MIN_TASK_SUCCESS ||
+      baseline.minimumGroundedness < MIN_GROUNDEDNESS ||
+      baseline.minimumSchemaValidity < MIN_SCHEMA_VALIDITY) {
+    return {
+      status: 'hold',
+      reason: 'Baseline contains a sample below the per-task quality floors; review or repair the evaluation set before comparison.',
       candidate,
       baseline,
     };

@@ -434,3 +434,12 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 - Every case has bounded retries and latency, explicit allowed/required tools where applicable, and evidence/citation gates for research-heavy tasks. The runner now rejects unknown specialist-role identifiers.
 - Added regression tests requiring complete one-to-one coverage of all 13 registered roles and rejecting unregistered roles.
 - These are offline deterministic screening contracts. They do not invoke models, prove semantic accuracy, establish provider availability, or replace expert review. Live comparative inference remains gated on explicit credential and spend approval.
+
+
+## Per-task quality floor gates — 27 Dec 2026
+
+- Model promotion screening now reports the minimum observed task-success, groundedness and schema-validity scores in addition to aggregate quality, safety, latency and cost.
+- A candidate is blocked if any individual sample falls below task success 0.50, groundedness 0.50 or schema validity 0.80, even when its aggregate weighted score is high.
+- A baseline containing a sample below the same floors holds the comparison until the evaluation set is reviewed; this prevents a weak reference set from being treated as an acceptable target.
+- The thresholds are explicit conservative screening defaults, not universal definitions of model quality. Evaluation design, task mix, sample independence and expert review still determine whether a result is meaningful.
+- A promotion-candidate decision remains a human-review recommendation only and never changes active routing or model configuration.

@@ -22,6 +22,9 @@ test('evaluation summary uses weighted quality and reports operational metrics',
   assert.equal(summary.meanLatencyMs, 500);
   assert.equal(summary.p95LatencyMs, 500);
   assert.equal(summary.meanCostUsd, 0.01);
+  assert.equal(summary.minimumTaskSuccess, 0.9);
+  assert.equal(summary.minimumGroundedness, 0.9);
+  assert.equal(summary.minimumSchemaValidity, 1);
 });
 
 test('promotion requires enough candidate and baseline samples', () => {
@@ -61,4 +64,25 @@ test('invalid metric ranges and negative operational values are rejected', () =>
   assert.throws(() => summarizeModelEvaluation(samples({ taskSuccess: 1.1 })), /invalid metrics/);
   assert.throws(() => summarizeModelEvaluation(samples({ latencyMs: -1 })), /invalid metrics/);
   assert.throws(() => summarizeModelEvaluation(samples({ costUsd: Number.NaN })), /invalid metrics/);
+});
+
+
+test('a weak candidate task cannot be hidden by a strong average', () => {
+  const candidate = samples();
+  candidate[0] = { ...candidate[0], taskSuccess: 0.2 };
+  const result = evaluateModelPromotion(candidate, samples({ taskSuccess: 0.7, groundedness: 0.7, schemaValidity: 0.9 }));
+  assert.equal(result.status, 'blocked');
+  assert.match(result.reason, /per-task quality floor/);
+  assert.equal(result.candidate.minimumTaskSuccess, 0.2);
+});
+
+test('a weak baseline task holds comparison until the evaluation set is reviewed', () => {
+  const baseline = samples({ taskSuccess: 0.7, groundedness: 0.7, schemaValidity: 0.9 });
+  baseline[0] = { ...baseline[0], schemaValidity: 0.4 };
+  const result = evaluateModelPromotion(
+    samples({ taskSuccess: 0.98, groundedness: 0.98, schemaValidity: 1 }),
+    baseline,
+  );
+  assert.equal(result.status, 'hold');
+  assert.match(result.reason, /per-task quality floors/);
 });
