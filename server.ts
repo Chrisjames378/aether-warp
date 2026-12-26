@@ -79,7 +79,7 @@ import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeTo
 import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
-import { writeJsonFileAtomically } from './server/atomicJsonFile';
+import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
 import {
   AgentCycleCheckpoint,
   completeAgentCycleStage,
@@ -236,7 +236,10 @@ function loadInitialState(): PersistedState {
 
   try {
     if (fs.existsSync(DATA_FILE)) {
-      const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8')) as Partial<PersistedState>;
+      const raw = parsePersistedJson<Partial<PersistedState>>(
+        fs.readFileSync(DATA_FILE, 'utf-8'),
+        'AETHER-WARP mission state',
+      );
       const cutoff = Date.now() - 60 * 60 * 1000;
       const loadedHistory = Array.isArray(raw.telemetryHistory)
         ? raw.telemetryHistory.filter((pt) => Date.parse(pt.timestamp) >= cutoff).slice(-120)
@@ -293,8 +296,12 @@ function loadInitialState(): PersistedState {
         agentCycleJournal: recoverAgentCycleJournal(raw.agentCycleJournal).journal,
       };
     }
-  } catch {
-    // Fall back to clean defaults if file is corrupt
+  } catch (error) {
+    // Never silently reset mission state or its recovery journal after a read/migration failure.
+    throw new Error(
+      'AETHER-WARP could not safely load its persisted mission state; startup halted to protect existing data.',
+      { cause: error },
+    );
   }
   return defaults;
 }
