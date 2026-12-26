@@ -254,3 +254,24 @@ export function centerCadInteriorBounds(
     max: { x: bounds.max.x - modelCenter.x, y: bounds.max.y - modelCenter.y, z: bounds.max.z - modelCenter.z },
   };
 }
+
+
+/** Transform authored GLB bounds through a column-major 4×4 matrix into world-space AABB bounds. */
+export function transformCadInteriorBounds(bounds: CadBounds3, matrixElements: readonly number[]): CadBounds3 {
+  if (matrixElements.length !== 16 || !matrixElements.every(Number.isFinite)) throw new Error('Interior transform must contain 16 finite matrix elements.');
+  const axes = ['x', 'y', 'z'] as const;
+  for (const axis of axes) if (!Number.isFinite(bounds.min[axis]) || !Number.isFinite(bounds.max[axis]) || bounds.max[axis] <= bounds.min[axis]) throw new Error('Room bounds must contain finite coordinates and positive volume.');
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+    const w = matrixElements[3] * x + matrixElements[7] * y + matrixElements[11] * z + matrixElements[15];
+    if (!Number.isFinite(w) || Math.abs(w) < 1e-12) throw new Error('Interior transform produced an invalid homogeneous coordinate.');
+    const point = {
+      x: (matrixElements[0] * x + matrixElements[4] * y + matrixElements[8] * z + matrixElements[12]) / w,
+      y: (matrixElements[1] * x + matrixElements[5] * y + matrixElements[9] * z + matrixElements[13]) / w,
+      z: (matrixElements[2] * x + matrixElements[6] * y + matrixElements[10] * z + matrixElements[14]) / w,
+    };
+    for (const axis of axes) { if (!Number.isFinite(point[axis])) throw new Error('Interior transform produced non-finite bounds.'); min[axis] = Math.min(min[axis], point[axis]); max[axis] = Math.max(max[axis], point[axis]); }
+  }
+  return { min, max };
+}

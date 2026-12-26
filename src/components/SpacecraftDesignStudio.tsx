@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, findCadComponentClearanceIssues, intersectCadSectionPlane, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
-import { centerCadInteriorBounds, findCadInteriorRoute, resolveCadInteriorRooms, resolveCadInteriorPortals, validateCadInteriorMetadata, type CadInteriorMetadata } from '../utils/spacecraftInterior';
+import { centerCadInteriorBounds, transformCadInteriorBounds, findCadInteriorRoute, resolveCadInteriorRooms, resolveCadInteriorPortals, validateCadInteriorMetadata, type CadInteriorMetadata } from '../utils/spacecraftInterior';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded' | 'section';
 type Deck = 'bridge' | 'habitation' | 'engineering' | 'cargo';
@@ -144,7 +144,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         let cameraTarget = new THREE.Vector3(0, 0, 0);
         let cameraExtent = maxDimension;
         if (focusedRoom && focusedResolution?.matchedMeshPaths.length) {
-          const centeredBounds = centerCadInteriorBounds(focusedRoom.walkableBounds, center);
+          const worldRoomBounds = transformCadInteriorBounds(focusedRoom.walkableBounds, gltf.scene.matrixWorld.elements);
+          const centeredBounds = centerCadInteriorBounds(worldRoomBounds, center);
           const roomBounds = new THREE.Box3(new THREE.Vector3(centeredBounds.min.x, centeredBounds.min.y, centeredBounds.min.z), new THREE.Vector3(centeredBounds.max.x, centeredBounds.max.y, centeredBounds.max.z));
           cameraTarget = roomBounds.getCenter(new THREE.Vector3());
           const roomSize = roomBounds.getSize(new THREE.Vector3());

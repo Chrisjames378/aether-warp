@@ -116,3 +116,21 @@ test('room bounds centering rejects invalid centers and degenerate bounds', () =
     { x: 0, y: 0, z: 0 },
   ), /positive volume/);
 });
+
+
+test('interior bounds transform through translation, rotation and non-uniform scale before centering', async () => {
+  const { transformCadInteriorBounds } = await import('../src/utils/spacecraftInterior');
+  const transformed = transformCadInteriorBounds(
+    { min: { x: 0, y: 0, z: 0 }, max: { x: 2, y: 1, z: 3 } },
+    [0, 0, -2, 0, 0, 1, 0, 0, 1, 0, 0, 0, 10, 3, -4, 1],
+  );
+  assert.deepEqual(transformed, { min: { x: 10, y: 3, z: -8 }, max: { x: 13, y: 4, z: -4 } });
+  assert.deepEqual(centerCadInteriorBounds(transformed, { x: 11.5, y: 3.5, z: -6 }), { min: { x: -1.5, y: -0.5, z: -2 }, max: { x: 1.5, y: 0.5, z: 2 } });
+});
+
+test('interior bounds transform rejects malformed matrices and invalid homogeneous results', async () => {
+  const { transformCadInteriorBounds } = await import('../src/utils/spacecraftInterior');
+  const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
+  assert.throws(() => transformCadInteriorBounds(bounds, [1, 0, 0]), /16 finite matrix elements/);
+  assert.throws(() => transformCadInteriorBounds(bounds, Array(16).fill(0)), /invalid homogeneous coordinate/);
+});
