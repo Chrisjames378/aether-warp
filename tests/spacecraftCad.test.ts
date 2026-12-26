@@ -228,6 +228,16 @@ test("component overlap broad phase flags only positive three-axis intersections
 });
 
 
+test("component envelope screening rejects malformed, duplicate and non-finite component records", () => {
+  const base = { meshUuid: "m", name: "part", path: "part", vertices: 8, triangles: 12, sizeM: { x: 2, y: 2, z: 2 }, centerM: { x: 0, y: 0, z: 0 }, surfaceAreaUnits2: 24, materials: [] };
+  assert.throws(() => findCadComponentOverlaps(null as unknown as []), /array/);
+  assert.throws(() => findCadComponentOverlaps([{ ...base, id: " " }]), /stable ID/);
+  assert.throws(() => findCadComponentOverlaps([{ ...base, id: "same" }, { ...base, id: "same" }]), /Duplicate component ID/);
+  assert.throws(() => findCadComponentOverlaps([{ ...base, id: "bad", sizeM: { x: 0, y: 1, z: 1 } }]), /envelope size/);
+  assert.throws(() => findCadComponentOverlaps([{ ...base, id: "bad", centerM: { x: Number.NaN, y: 0, z: 0 } }]), /envelope centre/);
+  assert.throws(() => findCadComponentOverlaps([{ ...base, id: "bad", sizeM: { x: Number.MAX_VALUE, y: 1, z: 1 }, centerM: { x: Number.MAX_VALUE, y: 0, z: 0 } }]), /unrepresentable/);
+});
+
 test("topology screening rejects non-finite vertex coordinates for volume", () => {
   const root = new THREE.Group();
   const geometry = new THREE.BufferGeometry();

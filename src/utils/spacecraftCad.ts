@@ -355,7 +355,20 @@ export type CadOverlapCandidate = { firstComponentId: string; secondComponentId:
 
 /** Broad-phase component envelope overlaps. Results are candidates, not exact solid collision findings. */
 export function findCadComponentOverlaps(manifest: CadComponentRecord[], tolerance = 1e-6): CadOverlapCandidate[] {
+  if (!Array.isArray(manifest)) throw new Error("Component manifest must be an array.");
   if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1) throw new Error("Overlap tolerance must be between 0 and 1 GLB units.");
+  const ids = new Set<string>();
+  for (const [index, component] of manifest.entries()) {
+    if (!component || typeof component.id !== "string" || !component.id.trim()) throw new Error(`Component at index ${index} has no stable ID.`);
+    if (ids.has(component.id)) throw new Error(`Duplicate component ID: ${component.id}.`);
+    ids.add(component.id);
+    for (const axis of ["x", "y", "z"] as const) {
+      const size = component.sizeM?.[axis], center = component.centerM?.[axis];
+      if (typeof size !== "number" || !Number.isFinite(size) || size <= 0) throw new Error(`Component ${component.id} has an invalid ${axis} envelope size.`);
+      if (typeof center !== "number" || !Number.isFinite(center)) throw new Error(`Component ${component.id} has an invalid ${axis} envelope centre.`);
+      if (!Number.isFinite(center - size / 2) || !Number.isFinite(center + size / 2)) throw new Error(`Component ${component.id} has an unrepresentable ${axis} envelope.`);
+    }
+  }
   const results: CadOverlapCandidate[] = [];
   for (let i = 0; i < manifest.length; i++) for (let j = i + 1; j < manifest.length; j++) {
     const a = manifest[i], b = manifest[j];
@@ -364,7 +377,11 @@ export function findCadComponentOverlaps(manifest: CadComponentRecord[], toleran
       y: Math.min(a.centerM.y + a.sizeM.y / 2, b.centerM.y + b.sizeM.y / 2) - Math.max(a.centerM.y - a.sizeM.y / 2, b.centerM.y - b.sizeM.y / 2),
       z: Math.min(a.centerM.z + a.sizeM.z / 2, b.centerM.z + b.sizeM.z / 2) - Math.max(a.centerM.z - a.sizeM.z / 2, b.centerM.z - b.sizeM.z / 2),
     };
-    if (overlap.x > tolerance && overlap.y > tolerance && overlap.z > tolerance) results.push({ firstComponentId: a.id, secondComponentId: b.id, overlap, intersectionVolumeUnits3: overlap.x * overlap.y * overlap.z });
+    if (overlap.x > tolerance && overlap.y > tolerance && overlap.z > tolerance) {
+      const intersectionVolumeUnits3 = overlap.x * overlap.y * overlap.z;
+      if (!Number.isFinite(intersectionVolumeUnits3)) throw new Error("Component envelope intersection exceeds numeric limits.");
+      results.push({ firstComponentId: a.id, secondComponentId: b.id, overlap, intersectionVolumeUnits3 });
+    }
   }
   return results;
 }
