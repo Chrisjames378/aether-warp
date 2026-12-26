@@ -5,6 +5,7 @@ const MAX_EVENTS = 500;
 
 export interface ModelCallTelemetryEvent {
   id: string;
+  requestId?: string;
   occurredAt: string;
   modelId: string;
   provider: string;
@@ -30,11 +31,12 @@ function safeErrorClass(error: unknown): string {
   return 'UnknownError';
 }
 
-export function recordModelCallSuccess(result: HybridCallResult): void {
+export function recordModelCallSuccess(result: HybridCallResult, requestId?: string): void {
   const hasProviderUsage =
     Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
   append({
     id: randomUUID(),
+    ...(requestId ? { requestId } : {}),
     occurredAt: new Date().toISOString(),
     modelId: result.modelId,
     provider: result.provider,
@@ -49,9 +51,10 @@ export function recordModelCallSuccess(result: HybridCallResult): void {
   });
 }
 
-export function recordModelCallFailure(modelId: string, provider: string, latencyMs: number, error: unknown): void {
+export function recordModelCallFailure(modelId: string, provider: string, latencyMs: number, error: unknown, requestId?: string): void {
   append({
     id: randomUUID(),
+    ...(requestId ? { requestId } : {}),
     occurredAt: new Date().toISOString(),
     modelId,
     provider,
