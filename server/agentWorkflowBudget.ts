@@ -54,11 +54,18 @@ function validateUsage(value: AgentWorkflowUsage, prefix: string): AgentWorkflow
 }
 
 const ZERO = (): AgentWorkflowUsage => ({ totalTokens: 0, toolCalls: 0, costUsd: 0 });
-const add = (a: AgentWorkflowUsage, b: AgentWorkflowUsage): AgentWorkflowUsage => ({
-  totalTokens: a.totalTokens + b.totalTokens,
-  toolCalls: a.toolCalls + b.toolCalls,
-  costUsd: a.costUsd + b.costUsd,
-});
+function add(a: AgentWorkflowUsage, b: AgentWorkflowUsage): AgentWorkflowUsage {
+  const totalTokens = a.totalTokens + b.totalTokens;
+  const toolCalls = a.toolCalls + b.toolCalls;
+  const costUsd = a.costUsd + b.costUsd;
+  // Keep the in-memory ledger exact: JavaScript numbers cannot safely represent
+  // arbitrarily large integer counters, and Infinity would corrupt snapshots.
+  if (!Number.isSafeInteger(totalTokens) || !Number.isSafeInteger(toolCalls)
+    || !Number.isFinite(costUsd)) {
+    throw new Error('Workflow budget accounting overflow: cumulative usage cannot be represented safely.');
+  }
+  return { totalTokens, toolCalls, costUsd };
+}
 
 /**
  * In-memory, workflow-scoped admission accounting for sequential or parallel
@@ -111,8 +118,12 @@ export class AgentWorkflowBudget {
     const reserved = this.reservations.get(reservationId);
     if (!reserved) throw new Error('Workflow budget reservation is missing or already settled.');
     const actual = validateUsage(actualUsage, 'actualUsage');
+    // Calculate before mutating either ledger collection. If cumulative
+    // accounting would overflow, retain the reservation so the caller can
+    // inspect/reconcile it instead of silently losing the unsettled stage.
+    const nextCommitted = add(this.committed, actual);
     this.reservations.delete(reservationId);
-    this.committed = add(this.committed, actual);
+    this.committed = nextCommitted;
     const withinReservation = actual.totalTokens <= reserved.totalTokens
       && actual.toolCalls <= reserved.toolCalls
       && actual.costUsd <= reserved.costUsd;
