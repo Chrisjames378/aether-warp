@@ -122,14 +122,20 @@ export class AgentWorkflowBudget {
     // accounting would overflow, retain the reservation so the caller can
     // inspect/reconcile it instead of silently losing the unsettled stage.
     const nextCommitted = add(this.committed, actual);
+    // Other concurrently running stages still own reserved capacity. Include
+    // those reservations in the post-settlement projection so one stage cannot
+    // report the workflow as safe while silently consuming another stage's
+    // admission headroom.
+    const otherReserved = this.sumReservations(reservationId);
+    const projectedWithOutstanding = add(nextCommitted, otherReserved);
     this.reservations.delete(reservationId);
     this.committed = nextCommitted;
     const withinReservation = actual.totalTokens <= reserved.totalTokens
       && actual.toolCalls <= reserved.toolCalls
       && actual.costUsd <= reserved.costUsd;
-    const withinLimits = this.committed.totalTokens <= this.limits.maxTotalTokens
-      && this.committed.toolCalls <= this.limits.maxToolCalls
-      && this.committed.costUsd <= this.limits.maxCostUsd;
+    const withinLimits = projectedWithOutstanding.totalTokens <= this.limits.maxTotalTokens
+      && projectedWithOutstanding.toolCalls <= this.limits.maxToolCalls
+      && projectedWithOutstanding.costUsd <= this.limits.maxCostUsd;
     return Object.freeze({
       withinReservation,
       workflowWithinLimits: withinLimits,
@@ -160,9 +166,12 @@ export class AgentWorkflowBudget {
     });
   }
 
-  private sumReservations(): AgentWorkflowUsage {
+  private sumReservations(excludeReservationId?: string): AgentWorkflowUsage {
     let total = ZERO();
-    for (const usage of this.reservations.values()) total = add(total, usage);
+    for (const [reservationId, usage] of this.reservations) {
+      if (reservationId === excludeReservationId) continue;
+      total = add(total, usage);
+    }
     return total;
   }
 }
