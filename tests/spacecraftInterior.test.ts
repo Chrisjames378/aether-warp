@@ -41,3 +41,21 @@ test('room resolution reports missing imported geometry rather than substituting
     { roomId: 'galley', matchedMeshPaths: [], missingMeshPaths: ['Habitation / Galley'] },
   ]);
 });
+
+
+test('portal resolution distinguishes matched, missing and unmapped portal geometry', async () => {
+  const { resolveCadInteriorPortals } = await import('../src/utils/spacecraftInterior');
+  const metadata = validateCadInteriorMetadata({
+    ...sample,
+    portals: [
+      sample.portals[0],
+      { id: 'door-missing', fromRoomId: 'crew-quarters', toRoomId: 'galley', meshPath: 'Habitation / Door 02' },
+      { id: 'logical-link', fromRoomId: 'crew-quarters', toRoomId: 'galley' },
+    ],
+  });
+  assert.deepEqual(resolveCadInteriorPortals(metadata, [{ path: 'Habitation / Door 01' }]), [
+    { portalId: 'door-crew-galley', fromRoomId: 'crew-quarters', toRoomId: 'galley', matchedMeshPath: 'Habitation / Door 01', missingMeshPath: null, geometryStatus: 'matched' },
+    { portalId: 'door-missing', fromRoomId: 'crew-quarters', toRoomId: 'galley', matchedMeshPath: null, missingMeshPath: 'Habitation / Door 02', geometryStatus: 'missing' },
+    { portalId: 'logical-link', fromRoomId: 'crew-quarters', toRoomId: 'galley', matchedMeshPath: null, missingMeshPath: null, geometryStatus: 'unmapped' },
+  ]);
+});

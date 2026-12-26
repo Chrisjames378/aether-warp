@@ -126,3 +126,39 @@ export function resolveCadInteriorRooms(
     missingMeshPaths: room.meshPaths.filter((path) => !available.has(path)),
   }));
 }
+
+
+export interface CadInteriorPortalResolution {
+  portalId: string;
+  fromRoomId: string;
+  toRoomId: string;
+  matchedMeshPath: string | null;
+  missingMeshPath: string | null;
+  geometryStatus: 'matched' | 'missing' | 'unmapped';
+}
+
+/**
+ * Resolve optional portal mesh paths against imported geometry.
+ * A logical room link without a portal mesh remains explicitly unmapped;
+ * a matching mesh path is association evidence, not proof of an operable door.
+ */
+export function resolveCadInteriorPortals(
+  metadata: CadInteriorMetadata,
+  components: readonly { path: string }[],
+): CadInteriorPortalResolution[] {
+  const available = new Set(components.map((component) => component.path));
+  return metadata.portals.map((portal) => {
+    if (!portal.meshPath) {
+      return { portalId: portal.id, fromRoomId: portal.fromRoomId, toRoomId: portal.toRoomId, matchedMeshPath: null, missingMeshPath: null, geometryStatus: 'unmapped' };
+    }
+    const matched = available.has(portal.meshPath);
+    return {
+      portalId: portal.id,
+      fromRoomId: portal.fromRoomId,
+      toRoomId: portal.toRoomId,
+      matchedMeshPath: matched ? portal.meshPath : null,
+      missingMeshPath: matched ? null : portal.meshPath,
+      geometryStatus: matched ? 'matched' : 'missing',
+    };
+  });
+}
