@@ -486,6 +486,14 @@ export function IntegrationsHubModal({
                 <ExternalLink className="h-3.5 w-3.5" />Open Aegis Yard
               </a>
             </div>
+            <div className="relative h-36 overflow-hidden rounded-lg border border-cyan-900/50 sm:h-44">
+              <img src="https://raw.githubusercontent.com/Chrisjames378/Aegis-Yard/main/src/assets/images/hero_aegis_drydock_1798283940048.jpg" alt="Aegis Yard spacecraft drydock concept artwork" loading="lazy" className="h-full w-full object-cover object-center" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#06101e]/85 via-[#06101e]/35 to-transparent" />
+              <div className="absolute bottom-3 left-3 max-w-[75%]">
+                <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-200">Visual engineering workspace</p>
+                <p className="mt-1 text-sm font-semibold text-white">Spacecraft · drydock · fleet systems</p>
+              </div>
+            </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {AEGIS_YARD_INTEGRATION.capabilities.map((capability) => <div key={capability} className="rounded-lg border border-slate-800 bg-[#060913]/80 px-3 py-2 text-[11px] text-slate-300">{capability}</div>)}
             </div>
