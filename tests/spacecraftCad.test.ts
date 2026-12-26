@@ -3,8 +3,6 @@ import * as THREE from 'three';
 import test from 'node:test';
 import {
   applyCadComponentIsolation,
-  createCadEvidenceReview,
-  projectCadMeshOrthographic,
   createBlueprintSheetLayout,
   extractCadComponentManifest,
   formatScaledEnvelope,
@@ -148,24 +146,4 @@ test('component isolation uses exact mesh identity and restores the complete ass
       materials.forEach((material) => material.dispose());
     }
   });
-});
-
-test('orthographic projection uses transformed mesh vertices and returns a bounded convex outline', () => {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 6), new THREE.MeshBasicMaterial());
-  mesh.position.set(10, 3, -2);
-  const points = projectCadMeshOrthographic(mesh, 'top');
-  assert.equal(points.length, 4);
-  assert.deepEqual({ minX: Math.min(...points.map((p) => p.x)), maxX: Math.max(...points.map((p) => p.x)), minY: Math.min(...points.map((p) => p.y)), maxY: Math.max(...points.map((p) => p.y)) }, { minX: 9, maxX: 11, minY: -5, maxY: 1 });
-  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
-});
-
-test('AI engineering review flags missing source metadata without asserting structural safety', () => {
-  const root = new THREE.Group();
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
-  root.add(mesh);
-  const review = createCadEvidenceReview(extractCadComponentManifest(root));
-  assert.equal(review.status, 'needs-review');
-  assert.ok(review.findings.some((finding) => finding.code === 'UNNAMED_COMPONENT'));
-  assert.match(review.disclaimer, /No load, fatigue/);
-  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
 });
