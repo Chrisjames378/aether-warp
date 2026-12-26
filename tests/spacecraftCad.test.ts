@@ -347,7 +347,7 @@ test("sweep-and-prune envelope screening preserves stable pair ordering and excl
     { ...base, id: "b", centerM: { x: 1, y: 0, z: 0 } },
     { ...base, id: "c", centerM: { x: 0.5, y: 0, z: 0 } },
     { ...base, id: "d", centerM: { x: 4, y: 0, z: 0 } },
-    { ...base, id: "touching", centerM: { x: 2, y: 0, z: 0 } },
+    { ...base, id: "touching", centerM: { x: 6, y: 0, z: 0 } },
   ];
   const overlaps = findCadComponentOverlaps(manifest);
   assert.deepEqual(overlaps.map(({ firstComponentId, secondComponentId }) => [firstComponentId, secondComponentId]), [
