@@ -171,7 +171,7 @@ export class CloudflareWorkerAgentCycleJournalStore implements AgentCycleJournal
   async recoverAbandonedCycles(recoveredAt = new Date().toISOString()): Promise<{ recoveredCycleIds: string[]; snapshot: VersionedAgentCycleJournal }> {
     const lease = this.lease;
     if (!lease || lease.expiresAt <= Date.now()) throw new Error('Explicit recovery requires an active journal lease.');
-    if (!Number.isFinite(Date.parse(recoveredAt)) || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(recoveredAt)) {
+    if (!Number.isFinite(Date.parse(recoveredAt)) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(recoveredAt)) {
       throw new TypeError('Recovery timestamp must be a valid UTC ISO timestamp.');
     }
     const endpoint = new URL('/v1/agent-cycle-journal/recover', this.endpoint).toString();

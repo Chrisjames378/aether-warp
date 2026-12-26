@@ -169,7 +169,7 @@ export class AgentCycleJournalObject {
         || payload.confirm !== 'RECOVER_ABANDONED_CYCLES'
         || typeof payload.ownerId !== 'string' || payload.ownerId.length < 8 || payload.ownerId.length > 128
         || !validRevision(payload.fencingToken) || payload.fencingToken <= 0
-        || typeof payload.recoveredAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(payload.recoveredAt)
+        || typeof payload.recoveredAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(payload.recoveredAt)
         || !Number.isFinite(Date.parse(payload.recoveredAt))) return json({ error: 'Invalid explicit recovery request' }, 400);
       const result = await this.state.storage.transaction(async (tx) => {
         const [current, activeLease] = await Promise.all([this.read(tx), this.lease(tx)]);
