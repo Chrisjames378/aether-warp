@@ -100,3 +100,29 @@ test('cycle admission rejects a second running cycle from a concurrent writer', 
     /already running/,
   );
 });
+
+test('Cloudflare runtime retains its last confirmed snapshot when a remote update fails', async () => {
+  const seed = new InMemoryAgentCycleJournalStore();
+  let failWrites = false;
+  const store = {
+    read: () => seed.read(),
+    compareAndSwap: async (revision: number, journal: Parameters<typeof seed.compareAndSwap>[1]) => {
+      if (failWrites) throw new Error('remote write unavailable');
+      return seed.compareAndSwap(revision, journal);
+    },
+  };
+  const runtime = new AgentCycleJournalRuntime({
+    backend: 'cloudflare',
+    initialJournal: [],
+    coordinator: new AgentCycleJournalCoordinator(store),
+  });
+  await runtime.initialize();
+  const before = runtime.snapshot();
+  failWrites = true;
+  await assert.rejects(
+    () => runtime.update((journal) => startAgentCycle(journal, 'runtime-remote-fail', t0)),
+    /remote write unavailable/,
+  );
+  assert.deepEqual(runtime.snapshot(), before);
+  assert.deepEqual((await seed.read()).journal, before);
+});
