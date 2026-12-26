@@ -5,7 +5,7 @@ This is a separately deployable Cloudflare Worker control-plane adapter. It is n
 ## Contract
 
 - `GET /v1/agent-cycle-journal`: authenticated read of the versioned snapshot.
-- `POST /v1/agent-cycle-journal`: authenticated compare-and-swap write with JSON `{ "expectedRevision": 0, "journal": [] }`.
+- `POST /v1/agent-cycle-journal`: authenticated, lease-fenced compare-and-swap write with JSON `{ "expectedRevision": 0, "journal": [], "ownerId": "backend-instance-id", "fencingToken": 1 }`. The Durable Object validates lease owner, fencing token and expiry inside the same transaction as the revision check and journal write; unfenced and stale-owner writes are rejected.
 - A stale revision returns HTTP 409 and the current snapshot.
 - `GET /v1/agent-cycle-journal/lease`: authenticated read of the current unexpired lease.
 - `POST /v1/agent-cycle-journal/lease`: authenticated lease action using `{ "action": "acquire", "ownerId": "backend-instance-id", "ttlMs": 30000 }`, `{ "action": "heartbeat", "ownerId": "...", "fencingToken": 1, "ttlMs": 30000 }`, or `{ "action": "release", "ownerId": "...", "fencingToken": 1 }`.
@@ -24,7 +24,7 @@ This is a separately deployable Cloudflare Worker control-plane adapter. It is n
 - maps HTTP 409 to a normal stale-write result; and
 - fails closed on network, authentication, schema or service errors. It never silently falls back to local JSON.
 
-The journal lease endpoint is currently a separately tested coordination primitive; the journal CAS write endpoint does not yet require a lease/fencing token, and the Node runtime does not yet acquire, heartbeat or release leases. Do not treat the lease endpoint as an active write fence or enable multi-instance Cloudflare journal mode. The client is deliberately not wired into `server.ts` yet. The existing cycle journal still uses local JSON persistence. Wiring requires an asynchronous persistence migration and a staging Worker URL/secret; neither is available or activated here. Do not put the token in `VITE_*` variables.
+The lease is now enforced by the journal CAS endpoint. The Node runtime acquires a unique process lease before remote bootstrap, heartbeats every 10 seconds with a 30-second TTL, disables further updates after heartbeat loss, and releases on graceful shutdown or failed startup validation. The Cloudflare backend remains opt-in (`AGENT_JOURNAL_BACKEND=local` by default). Do not enable it until a staging Worker and server-side secret have been configured and restart/takeover/recovery tests have passed. Do not put the token in `VITE_*` variables.
 
 ## Deploy gate
 
