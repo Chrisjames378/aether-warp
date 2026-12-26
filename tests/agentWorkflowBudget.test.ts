@@ -91,3 +91,21 @@ test('workflow budget bounds the number of concurrent reservations', () => {
   budget.reserve('stage-reservation-recovered', usage(1, 1, 0.001));
   assert.equal(budget.snapshot().activeReservations, 256);
 });
+test('workflow budget preserves reservations when cumulative counters would lose integer precision', () => {
+  const budget = new AgentWorkflowBudget({
+    maxTotalTokens: 10_000_000,
+    maxToolCalls: 10_000_000,
+    maxCostUsd: 10,
+  });
+  budget.reserve('stage-primary-01', usage(1, 1, 0.1));
+  // Seed a valid, large committed total through repeated safe settlements.
+  const large = Number.MAX_SAFE_INTEGER - 1;
+  budget.reserve('stage-seed-001', usage(large, 1, 0.1));
+  budget.settle('stage-seed-001', usage(large, 1, 0.1));
+  assert.throws(
+    () => budget.settle('stage-primary-01', usage(10, 1, 0.1)),
+    /accounting overflow/,
+  );
+  assert.equal(budget.snapshot().activeReservations, 1);
+  assert.equal(budget.snapshot().committed.totalTokens, large);
+});
