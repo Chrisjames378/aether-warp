@@ -83,7 +83,14 @@ test('Worker client fails closed on HTTP errors, malformed snapshots and invalid
     fetcher: async () => response({ committed: true, snapshot: { revision: 0, journal: [] } }),
   });
   const entry = startAgentCycle([], 'worker-client-cycle-02', t0)[0];
-  await assert.rejects(() => inconsistent.compareAndSwap(0, [entry]), /inconsistent/);
+  const leasedInconsistent = new CloudflareWorkerAgentCycleJournalStore({
+    workerUrl: URL, authToken: TOKEN,
+    fetcher: async (input) => String(input).endsWith('/lease')
+      ? response({ acquired: true, lease: { ownerId: 'client-inconsistent-01', fencingToken: 1, expiresAt: Date.now() + 30_000 } })
+      : response({ committed: true, snapshot: { revision: 0, journal: [] } }),
+  });
+  await leasedInconsistent.acquireLease('client-inconsistent-01');
+  await assert.rejects(() => leasedInconsistent.compareAndSwap(0, [entry]), /inconsistent/);
 });
 
 test('Worker client bounds timeouts and rejects oversized responses', async () => {
