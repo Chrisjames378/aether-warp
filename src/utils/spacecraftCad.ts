@@ -35,6 +35,27 @@ export function formatScaledEnvelope(dimensions: SpacecraftDimensions, scale: nu
   };
 }
 
+/** Validate the binary glTF 2.0 header before passing untrusted bytes to GLTFLoader. */
+export function validateGlbBinary(buffer: ArrayBuffer) {
+  if (buffer.byteLength < 12) return { valid: false, reason: 'The GLB file is truncated (header is incomplete).' };
+  const view = new DataView(buffer);
+  if (view.getUint32(0, true) !== 0x46546c67) return { valid: false, reason: 'The file does not contain a valid GLB signature.' };
+  if (view.getUint32(4, true) !== 2) return { valid: false, reason: 'Only binary glTF 2.0 files are supported.' };
+  const declaredLength = view.getUint32(8, true);
+  if (declaredLength !== buffer.byteLength) return { valid: false, reason: 'The GLB header length does not match the uploaded file.' };
+  return { valid: true as const, reason: '' };
+}
+
+/** Validate FreeCAD's SI sidecar metadata without trusting its declared units. */
+export function validateCadMetadata(value: unknown): SpacecraftDimensions {
+  if (!value || typeof value !== 'object') throw new Error('CAD metadata must be a JSON object.');
+  const metadata = value as Record<string, unknown>;
+  if (metadata.schemaVersion !== 1 || metadata.units !== 'm') {
+    throw new Error('Unsupported CAD metadata schema or units; expected schemaVersion 1 and metres.');
+  }
+  return validateSpacecraftDimensions(metadata.dimensions);
+}
+
 export function validateCadUpload(file: { name?: string; size?: number; type?: string }) {
   const name = file.name?.toLowerCase() ?? '';
   const extension = name.split('.').pop();

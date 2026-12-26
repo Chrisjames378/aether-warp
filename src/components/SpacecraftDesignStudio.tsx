@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { validateCadUpload } from '../utils/spacecraftCad';
+import { validateCadUpload, validateGlbBinary } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -174,6 +174,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     if (!validation.valid) { setImportError(validation.reason); return; }
     try {
       const buffer = await file.arrayBuffer();
+      const binaryCheck = validateGlbBinary(buffer);
+      if (!binaryCheck.valid) { setImportError(binaryCheck.reason); return; }
       setModelData(buffer);
       setModelName(file.name);
       setImportError('');

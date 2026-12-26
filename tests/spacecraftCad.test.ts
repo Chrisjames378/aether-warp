@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   formatScaledEnvelope,
   metresToDrawingMillimetres,
+  validateCadMetadata,
   validateCadUpload,
+  validateGlbBinary,
   validateSpacecraftDimensions,
 } from '../src/utils/spacecraftCad';
 
@@ -20,6 +22,28 @@ test('engineering scale conversion uses physical dimensions rather than a decora
     lengthMm: 568, widthMm: 144, heightMm: 96,
   });
   assert.throws(() => metresToDrawingMillimetres(142, 0));
+});
+
+test('GLB header validation rejects malformed, wrong-version and mismatched-length files', () => {
+  const valid = new ArrayBuffer(12);
+  const view = new DataView(valid);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, 12, true);
+  assert.equal(validateGlbBinary(valid).valid, true);
+  assert.equal(validateGlbBinary(new ArrayBuffer(8)).valid, false);
+  view.setUint32(4, 1, true);
+  assert.equal(validateGlbBinary(valid).valid, false);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, 16, true);
+  assert.equal(validateGlbBinary(valid).valid, false);
+});
+
+test('FreeCAD metadata must explicitly declare the supported SI schema', () => {
+  assert.deepEqual(validateCadMetadata({
+    schemaVersion: 1, units: 'm', dimensions: { lengthM: 142, widthM: 36, heightM: 24 },
+  }), { lengthM: 142, widthM: 36, heightM: 24 });
+  assert.throws(() => validateCadMetadata({ schemaVersion: 1, units: 'mm', dimensions: { lengthM: 142, widthM: 36, heightM: 24 } }));
 });
 
 test('CAD upload gate accepts only non-empty GLB files up to 100 MB', () => {
