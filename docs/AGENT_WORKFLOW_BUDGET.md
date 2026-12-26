@@ -114,3 +114,15 @@ Startup recovery now distinguishes a legacy state file with no `agentCycleJourna
 
 
 Terminal checkpoint rollback: when the final completed-cycle snapshot cannot be persisted, the application restores the prior in-memory running journal before entering the failure handler. This prevents a later best-effort state write (for example, one triggered by logging) from accidentally publishing a completion that did not pass its required checkpoint. The cycle remains failed/interrupted unless a subsequent explicit checkpoint succeeds. Regression tests cover both rollback on failure and retaining completion after a successful write.
+
+
+## Explicit journal backend configuration
+
+`server/agentCycleJournalRuntimeConfig.ts` validates the intended backend selection before the runtime migration:
+
+- `AGENT_JOURNAL_BACKEND` accepts only `local` or `cloudflare`; it defaults to `local`.
+- Cloudflare mode requires a bare HTTPS Worker origin and a server-only authentication token of at least 32 characters.
+- Invalid or incomplete Cloudflare configuration throws instead of silently downgrading to local storage.
+- The resolver is covered by tests for defaults, accepted configuration, unknown backends, insecure/non-origin URLs and invalid tokens.
+
+**Not yet activated:** this is a configuration contract only. `server.ts` still uses the local JSON journal; selecting Cloudflare does not yet switch runtime persistence. The next integration step must wire this validated selection into awaited startup and every cycle checkpoint, then add runtime-level tests before deployment.
