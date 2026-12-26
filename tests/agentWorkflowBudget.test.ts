@@ -108,3 +108,20 @@ test('workflow budget keeps an unsettled reservation if cumulative accounting ov
   );
   assert.equal(budget.release('stage-primary-01'), true);
 });
+test('workflow settlement includes other active reservations in the aggregate limit check', () => {
+  const budget = new AgentWorkflowBudget({ maxTotalTokens: 1_000, maxToolCalls: 10, maxCostUsd: 1 });
+  budget.reserve('stage-primary-01', usage(500, 5, 0.5));
+  budget.reserve('stage-verifier-01', usage(500, 5, 0.5));
+
+  // The primary stage used more than its reservation. Although committed
+  // usage alone is still below the limit, the verifier's active reservation
+  // means the workflow is no longer within aggregate capacity.
+  const settled = budget.settle('stage-primary-01', usage(700, 5, 0.5));
+  assert.equal(settled.withinReservation, false);
+  assert.equal(settled.workflowWithinLimits, false);
+  const snapshot = budget.snapshot();
+  assert.equal(snapshot.committed.totalTokens, 700);
+  assert.equal(snapshot.reserved.totalTokens, 500);
+  assert.equal(snapshot.remaining.totalTokens, 0);
+  assert.equal(snapshot.activeReservations, 1);
+});
