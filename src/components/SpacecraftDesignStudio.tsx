@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, findCadComponentClearanceIssues, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, findCadComponentClearanceIssues, intersectCadSectionPlane, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
-type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
+type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded' | 'section';
 type Deck = 'bridge' | 'habitation' | 'engineering' | 'cargo';
 type Drawing = 'top' | 'side' | 'front';
 const SCALES = [100, 250, 500, 1000];
@@ -35,6 +35,12 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const [blueprintProjections, setBlueprintProjections] = useState<Record<Drawing, ReturnType<typeof projectCadMeshOrthographic>>>({ top: null, side: null, front: null });
   const [geometryMetrics, setGeometryMetrics] = useState<{ topology: ReturnType<typeof analyzeCadMeshTopology>; enclosedVolumeUnits3: number | null; surfaceCentroid: ReturnType<typeof measureCadSurfaceCentroid>; overlapCandidates: ReturnType<typeof findCadComponentOverlaps>; review: ReturnType<typeof createCadGeometryReview> } | null>(null);
   const [clearanceThreshold, setClearanceThreshold] = useState('');
+  const [sectionPosition, setSectionPosition] = useState(0);
+  const [sectionRevision, setSectionRevision] = useState(0);
+  const [sectionSegmentCount, setSectionSegmentCount] = useState(0);
+  const sectionVisualRef = useRef<THREE.Group | null>(null);
+  const sectionRootRef = useRef<THREE.Object3D | null>(null);
+  const sectionHalfWidthRef = useRef(1);
 
   useEffect(() => {
     if (!isOpen || blueprints || !mount.current) return;
@@ -80,6 +86,11 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     scene.add(exterior, interior, exploded);
     const importedRoot = new THREE.Group();
     scene.add(importedRoot);
+    const sectionVisual = new THREE.Group();
+    sectionVisual.visible = mode === 'section';
+    scene.add(sectionVisual);
+    sectionVisualRef.current = sectionVisual;
+    sectionRootRef.current = null;
     let selectionHelper: THREE.BoxHelper | null = null;
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -111,6 +122,9 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         const center = bounds.getCenter(new THREE.Vector3());
         gltf.scene.position.sub(center);
         gltf.scene.updateMatrixWorld(true);
+        sectionRootRef.current = gltf.scene;
+        sectionHalfWidthRef.current = Math.max(size.x / 2, 1e-6);
+        setSectionRevision((revision) => revision + 1);
         setBlueprintProjections({ top: projectCadMeshOrthographic(gltf.scene, 'top'), side: projectCadMeshOrthographic(gltf.scene, 'side'), front: projectCadMeshOrthographic(gltf.scene, 'front') });
         if (selectedComponentId) {
           const selectedMesh = gltf.scene.getObjectByProperty('uuid', manifest.find((part) => part.id === selectedComponentId)?.meshUuid ?? '');
@@ -225,6 +239,16 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     tick();
     return () => {
       disposed = true; cancelAnimationFrame(raf); observer.disconnect(); controls.dispose();
+      sectionVisual.children.forEach((child) => {
+        if (child instanceof THREE.LineSegments) {
+          child.geometry.dispose();
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          materials.forEach((material) => material.dispose());
+        }
+      });
+      sectionVisual.clear();
+      if (sectionVisualRef.current === sectionVisual) sectionVisualRef.current = null;
+      sectionRootRef.current = null;
       if (selectionHelper) { selectionHelper.geometry.dispose(); const helperMaterial = selectionHelper.material; if (Array.isArray(helperMaterial)) helperMaterial.forEach((m) => m.dispose()); else helperMaterial.dispose(); scene.remove(selectionHelper); }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -240,6 +264,30 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
     };
   }, [isOpen, blueprints, mode, deck, autoRotate, modelData, firstPerson, isolatedComponentId, selectedComponentId]);
+
+  useEffect(() => {
+    const visual = sectionVisualRef.current;
+    if (!visual) return;
+    visual.children.forEach((child) => {
+      if (child instanceof THREE.LineSegments) {
+        child.geometry.dispose();
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.forEach((material) => material.dispose());
+      }
+    });
+    visual.clear();
+    visual.visible = mode === 'section';
+    const root = sectionRootRef.current;
+    if (mode !== 'section' || !root) { setSectionSegmentCount(0); return; }
+    const segments = intersectCadSectionPlane(root, { x: sectionPosition * sectionHalfWidthRef.current, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    const coordinates = segments.flatMap((segment) => [segment.start.x, segment.start.y, segment.start.z, segment.end.x, segment.end.y, segment.end.z]);
+    if (coordinates.length) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(coordinates, 3));
+      visual.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x55e8ff, depthTest: false, transparent: true, opacity: 0.95 })));
+    }
+    setSectionSegmentCount(segments.length);
+  }, [mode, sectionPosition, sectionRevision, modelData]);
 
   const drawingData = useMemo(() => createBlueprintSheetLayout(dimensions, drawing, scale), [drawing, scale, dimensions]);
   const evidenceReview = useMemo(() => createCadEvidenceReview(componentManifest), [componentManifest]);
@@ -321,7 +369,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const downloadEvidenceReport = async () => {
     const modelSha256 = modelData ? await calculateCadModelSha256(modelData) : null;
     const report = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       generatedAt: new Date().toISOString(),
       application: 'Aether Warp Spacecraft Design Studio',
       model: { fileName: modelName || null, byteLength: modelData?.byteLength ?? null, sha256: modelSha256, digestAlgorithm: modelSha256 ? 'SHA-256' : null },
@@ -330,6 +378,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       geometryMetrics,
       geometryReview: geometryMetrics?.review ?? null,
       componentClearanceScreening: { requiredClearanceUnits: clearanceFindings === null ? null : clearanceThresholdUnits, units: 'authored GLB units', method: 'axis-aligned component bounding-box distance', findings: clearanceFindings },
+      sectionInspection: { axis: 'X', positionFraction: sectionPosition, planeCoordinateUnits: modelData ? sectionPosition * sectionHalfWidthRef.current : null, units: 'authored GLB units', segmentCount: sectionSegmentCount, method: 'world-transformed visible triangle/plane intersections' },
+
       components: componentManifest.map(({ id, name, path, vertices, triangles, sizeM, centerM, surfaceAreaUnits2, materials }) => ({ id, name, path, vertices, triangles, sizeM, centerM, surfaceAreaUnits2, materials })),
       limitations: ['This is a reproducibility and geometry-screening record, not structural, thermal, propulsion, life-support or flight-safety certification.', 'SHA-256 identifies exact source bytes but does not establish model accuracy.', 'Envelope overlap findings are broad-phase candidates, not exact solid collision results.', 'Clearance distances are between axis-aligned component bounding boxes in authored GLB units, not exact surface-to-surface CAD measurements; rotated or irregular parts may produce conservative flags.'],
     };
@@ -356,7 +406,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
           <button type="button" onClick={onClose} aria-label="Close design studio" className="rounded-lg border border-slate-700 p-2 text-slate-300"><X className="h-4 w-4" /></button>
         </header>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 p-3">
-          {(['exterior', 'interior', 'cutaway', 'exploded'] as ViewMode[]).map((v) => <button key={v} type="button" onClick={() => { setMode(v); setBlueprints(false); }} className={`rounded-lg border px-3 py-2 text-[11px] capitalize ${mode === v && !blueprints ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{v === 'cutaway' ? 'Hull cutaway' : v === 'exploded' ? 'Exploded view' : v}</button>)}
+          {(['exterior', 'interior', 'cutaway', 'exploded', 'section'] as ViewMode[]).map((v) => <button key={v} type="button" disabled={v === 'section' && !modelData} onClick={() => { setMode(v); setBlueprints(false); }} className={`rounded-lg border px-3 py-2 text-[11px] capitalize disabled:cursor-not-allowed disabled:opacity-40 ${mode === v && !blueprints ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{v === 'cutaway' ? 'Hull cutaway' : v === 'exploded' ? 'Exploded view' : v === 'section' ? 'True section' : v}</button>)}
+          {mode === 'section' && modelData && <label className="flex min-w-[170px] items-center gap-2 rounded-lg border border-cyan-900/70 px-2 py-2 text-[10px] text-cyan-100">X cut <input aria-label="Section plane X position" type="range" min={-1} max={1} step={0.01} value={sectionPosition} onChange={(event) => setSectionPosition(Number(event.target.value))} className="min-w-0 flex-1 accent-cyan-400" /><span className="w-10 text-right tabular-nums">{sectionPosition.toFixed(2)}</span></label>}
           <button type="button" onClick={() => setBlueprints((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-slate-300"><Ruler className="h-3.5 w-3.5" />{blueprints ? 'Back to 3D' : 'Scaled blueprints'}</button>
           {!blueprints && mode === 'interior' && <button type="button" aria-pressed={firstPerson} onClick={() => setFirstPerson((v) => !v)} className={`rounded-lg border px-3 py-2 text-[11px] ${firstPerson ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{firstPerson ? 'Exit walk mode' : 'Walk interior · WASD'}</button>}
           {!blueprints && <button type="button" onClick={() => setAutoRotate((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-cyan-200"><RotateCcw className="h-3.5 w-3.5" />{autoRotate ? 'Stop orbit' : '360° auto orbit'}</button>}
@@ -385,7 +436,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
                 </g>
               </svg>
               <p className="mt-2 text-[10px] text-amber-300">SVG export uses a physical millimetre viewBox at the selected ratio, with a custom sheet sized around the model envelope. Geometry-derived silhouettes are shown at physical scale only after the GLB is bound to checksum-verified FreeCAD metre metadata. Hidden-line removal and fabrication drawing rules are not included. Without verified metadata, the outline remains illustrative.</p>
-            </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">{mode === 'interior' && firstPerson ? 'WASD / ARROWS · MOVE · DRAG TO LOOK · BOUNDED DECK WALK' : 'CLICK/TAP A MESH TO SELECT · ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN'}</div>{mode === 'interior' && firstPerson && <div className="absolute bottom-3 right-3 grid grid-cols-3 gap-1 rounded-xl border border-slate-700 bg-slate-950/85 p-2 touch-none" aria-label="Touch movement controls"><span /><button type="button" aria-label="Move forward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))}>↑</button><span /><button type="button" aria-label="Move left" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))}>←</button><button type="button" aria-label="Move backward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))}>↓</button><button type="button" aria-label="Move right" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))}>→</button></div>}<div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
+            </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">{mode === 'interior' && firstPerson ? 'WASD / ARROWS · MOVE · DRAG TO LOOK · BOUNDED DECK WALK' : mode === 'section' ? `TRUE GLB SECTION · X=${(sectionPosition * sectionHalfWidthRef.current).toFixed(3)} AUTHORED UNITS · ${sectionSegmentCount} SEGMENTS` : 'CLICK/TAP A MESH TO SELECT · ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN'}</div>{mode === 'interior' && firstPerson && <div className="absolute bottom-3 right-3 grid grid-cols-3 gap-1 rounded-xl border border-slate-700 bg-slate-950/85 p-2 touch-none" aria-label="Touch movement controls"><span /><button type="button" aria-label="Move forward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }))}>↑</button><span /><button type="button" aria-label="Move left" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }))}>←</button><button type="button" aria-label="Move backward" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }))}>↓</button><button type="button" aria-label="Move right" className="h-10 w-10 rounded bg-cyan-900/70 text-cyan-100" onPointerDown={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))} onPointerUp={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerLeave={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))} onPointerCancel={() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }))}>→</button></div>}<div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'section' ? 'Imported triangle geometry · X-plane intersection' : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
           </main>
           <aside className="space-y-4 border-t border-slate-800 bg-[#0a1220] p-4 lg:border-l lg:border-t-0">
             <div><h3 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-slate-200"><Layers className="h-4 w-4 text-cyan-300" />Inspection controls</h3><p className="text-xs text-slate-400">Model envelope: {dimensions.lengthM} m × {dimensions.widthM} m × {dimensions.heightM} m</p><p className="mt-1 text-[10px] text-slate-500">Dimensions: {dimensionSource}</p>{geometryMetrics && <div className="mt-2 rounded border border-slate-700 p-2"><p className="text-[10px] font-semibold text-cyan-200">Geometry diagnostics</p><label className="mt-2 block text-[9px] text-slate-300" htmlFor="cad-clearance-threshold">Required component clearance · authored GLB units</label><input id="cad-clearance-threshold" type="number" min="0" max="1000000" step="any" inputMode="decimal" value={clearanceThreshold} onChange={(event) => setClearanceThreshold(event.target.value)} placeholder="Optional · enter threshold" className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[10px] text-slate-200" />{clearanceThreshold.trim() !== '' && clearanceFindings === null && <p role="alert" className="text-[9px] text-rose-300">Enter a finite value from 0 to 1,000,000 GLB units.</p>}{clearanceFindings !== null && <div className="mt-1 rounded border border-slate-700 p-2"><p className="text-[9px] text-cyan-200">Clearance findings: {clearanceFindings.length} · threshold {clearanceThresholdUnits} GLB units</p>{clearanceFindings.length === 0 ? <p className="text-[9px] text-slate-400">No envelope pairs fall below this threshold.</p> : clearanceFindings.slice(0, 12).map((finding) => <p key={finding.firstComponentId + finding.secondComponentId} className="text-[9px] text-amber-200">{finding.status.replaceAll('_', ' ')} · {finding.firstComponentId} / {finding.secondComponentId} · gap {finding.measuredGapUnits.toFixed(4)} · deficit {finding.clearanceDeficitUnits.toFixed(4)} GLB units</p>)}{clearanceFindings.length > 12 && <p className="text-[9px] text-slate-400">Showing 12 of {clearanceFindings.length} findings; the evidence export contains all results.</p>}</div>}<p className="text-[8px] text-slate-500">AABB screening only; not surface-to-surface clearance. Leave blank to omit this check.</p><p className="mt-1 text-[9px] text-slate-400">{geometryMetrics.topology.meshCount} meshes · {geometryMetrics.topology.triangleCount.toLocaleString()} triangles · {geometryMetrics.topology.degenerateTriangles} degenerate</p><p className="text-[9px] text-slate-400">Boundary edges: {geometryMetrics.topology.boundaryEdges} · non-manifold edges: {geometryMetrics.topology.nonManifoldEdges}</p><p className="text-[9px] text-slate-400">Closed meshes: {geometryMetrics.topology.closedMeshCount}</p><p className="text-[9px] text-amber-200">Potential component envelope overlaps: {geometryMetrics.overlapCandidates.length}</p><p className="text-[9px] text-slate-400">{geometryMetrics.enclosedVolumeUnits3 === null ? 'Enclosed volume unavailable: topology did not pass closed-mesh screening.' : `Enclosed volume: ${geometryMetrics.enclosedVolumeUnits3.toFixed(3)} GLB units³`}</p>{geometryMetrics.surfaceCentroid && <p className="text-[9px] text-slate-400">Surface centroid: {geometryMetrics.surfaceCentroid.x.toFixed(3)}, {geometryMetrics.surfaceCentroid.y.toFixed(3)}, {geometryMetrics.surfaceCentroid.z.toFixed(3)} GLB units</p>}<p className="mt-1 text-[9px] text-amber-200">Screening: {geometryMetrics.review.status.replaceAll('_', ' ')}</p>{geometryMetrics.review.findings.map((finding) => <p key={finding.code} className="text-[8px] text-amber-200">{finding.code}: {finding.message}</p>)}<p className="mt-1 text-[8px] text-slate-500">Heuristic mesh screening only; not structural, collision, or flight certification.</p></div>}<p className="mt-1 text-[10px] text-slate-500">Orbit around the entire hull and zoom in to inspect assemblies.</p></div>
