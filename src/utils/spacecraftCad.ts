@@ -237,7 +237,7 @@ export function createCadEvidenceReview(manifest: CadComponentRecord[]): CadEvid
   const findings: CadEvidenceReview['findings'] = [];
   if (!manifest.length) findings.push({ code: 'NO_MESHES', severity: 'error', message: 'No inspectable mesh geometry was found.' });
   for (const part of manifest) {
-    if (!part.name.trim() || /^Mesh \d+$/.test(part.name)) findings.push({ code: 'UNNAMED_COMPONENT', severity: 'warning', message: 'Component has no descriptive engineering name.', componentId: part.id });
+    if (!part.name.trim() || /^Mesh(?: \d+)?$/i.test(part.name.trim())) findings.push({ code: 'UNNAMED_COMPONENT', severity: 'warning', message: 'Component has no descriptive engineering name.', componentId: part.id });
     if (part.triangles <= 0) findings.push({ code: 'NO_TRIANGLES', severity: 'error', message: 'Component contains no triangle geometry.', componentId: part.id });
     if (!part.materials.length) findings.push({ code: 'MATERIAL_METADATA_MISSING', severity: 'warning', message: 'No material name metadata is available.', componentId: part.id });
   }
