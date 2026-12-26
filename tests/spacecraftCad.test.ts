@@ -225,3 +225,17 @@ test("component overlap broad phase flags only positive three-axis intersections
   assert.equal(result[0].intersectionVolumeUnits3, 4);
   assert.throws(() => findCadComponentOverlaps([], -1));
 });
+
+
+test("topology screening rejects non-finite vertex coordinates for volume", () => {
+  const root = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  mesh.geometry.getAttribute("position").setX(0, Number.NaN);
+  root.add(mesh);
+  const report = analyzeCadMeshTopology(root);
+  assert.equal(report.nonFiniteVertices, 1);
+  assert.equal(measureCadEnclosedVolume(root), null);
+  geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});

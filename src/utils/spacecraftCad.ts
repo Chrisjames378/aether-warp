@@ -277,12 +277,12 @@ export function measureCadSurfaceArea(root: THREE.Object3D): number {
 
 
 
-export type CadTopologyReport = { meshCount: number; triangleCount: number; degenerateTriangles: number; boundaryEdges: number; nonManifoldEdges: number; closedMeshCount: number };
+export type CadTopologyReport = { meshCount: number; triangleCount: number; degenerateTriangles: number; nonFiniteVertices: number; boundaryEdges: number; nonManifoldEdges: number; closedMeshCount: number };
 
 /** Coordinate-welded edge-count screening; not a substitute for CAD-kernel validation. */
 export function analyzeCadMeshTopology(root: THREE.Object3D): CadTopologyReport {
   root.updateMatrixWorld(true);
-  const report: CadTopologyReport = { meshCount: 0, triangleCount: 0, degenerateTriangles: 0, boundaryEdges: 0, nonManifoldEdges: 0, closedMeshCount: 0 };
+  const report: CadTopologyReport = { meshCount: 0, triangleCount: 0, degenerateTriangles: 0, nonFiniteVertices: 0, boundaryEdges: 0, nonManifoldEdges: 0, closedMeshCount: 0 };
   const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
   const key = (p: THREE.Vector3) => Math.round(p.x * 1e6) + "," + Math.round(p.y * 1e6) + "," + Math.round(p.z * 1e6);
   root.traverse((object) => {
@@ -291,7 +291,7 @@ export function analyzeCadMeshTopology(root: THREE.Object3D): CadTopologyReport 
     if (!position) return;
     report.meshCount++;
     const keys: string[] = [];
-    for (let i = 0; i < position.count; i++) { v.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld); keys.push(key(v)); }
+    for (let i = 0; i < position.count; i++) { v.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld); if (![v.x, v.y, v.z].every(Number.isFinite)) report.nonFiniteVertices++; keys.push(key(v)); }
     const counts = new Map<string, number>();
     const addEdge = (x: string, y: string) => { const edge = x < y ? x + "|" + y : y + "|" + x; counts.set(edge, (counts.get(edge) || 0) + 1); };
     const index = object.geometry.index, count = index ? index.count : position.count;
@@ -312,7 +312,7 @@ export function analyzeCadMeshTopology(root: THREE.Object3D): CadTopologyReport 
 /** Volume in authored GLB units³; returns null unless all visible mesh surfaces pass the closed-edge heuristic. */
 export function measureCadEnclosedVolume(root: THREE.Object3D): number | null {
   const topology = analyzeCadMeshTopology(root);
-  if (!topology.meshCount || topology.closedMeshCount !== topology.meshCount || topology.degenerateTriangles) return null;
+  if (!topology.meshCount || topology.closedMeshCount !== topology.meshCount || topology.degenerateTriangles || topology.nonFiniteVertices) return null;
   root.updateMatrixWorld(true);
   let volume = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), cross = new THREE.Vector3();
