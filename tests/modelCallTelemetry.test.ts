@@ -54,6 +54,18 @@ test('records failures without error messages, prompts or credentials', () => {
   assert.equal(JSON.stringify(event).includes('api-key-value'), false);
 });
 
+test('groups fallback attempt events by request ID without exposing request content', () => {
+  resetModelCallTelemetryForTests();
+  const requestId = 'c7e31a31-8c0d-4b19-a9ef-70b8a2ef1a00';
+  recordModelCallFailure('openai-gpt-6.2-sol', 'OpenAI', 90, new Error('private provider detail'), requestId);
+  recordModelCallSuccess(result({ inputTokens: 80, outputTokens: 40 }), requestId);
+  const events = getModelCallTelemetry().events;
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map((event) => event.requestId), [requestId, requestId]);
+  assert.deepEqual(events.map((event) => event.status), ['error', 'success']);
+  assert.equal(JSON.stringify(events).includes('private provider detail'), false);
+});
+
 test('bounds retained events and reports dropped telemetry', () => {
   resetModelCallTelemetryForTests();
   for (let i = 0; i < 505; i++) recordModelCallSuccess(result({ latencyMs: i }));
