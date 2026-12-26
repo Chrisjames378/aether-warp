@@ -62,3 +62,12 @@ Regression tests cover overlapping and repeated stages, duplicate cycle IDs, fin
 A production Cloudflare Durable Object or database adapter must implement the same atomic compare-and-swap contract, authenticate server-side access, apply schema validation, and prove concurrent-writer and restart tests before the server switches away from its current local JSON file. This interface alone does not improve deployment durability and must not be described as persistent storage.
 
 Tests cover revision increments, stale-writer rejection, defensive snapshots, duplicate IDs and invalid revisions.
+
+
+## Cloudflare Durable Object journal adapter
+
+`server/cloudflareDurableObjectAgentCycleJournalStore.ts` implements the journal store port against one Cloudflare Durable Object storage instance. It reads the revision and journal inside a storage transaction and commits the next journal plus revision together using the transaction object. A stale revision returns the current snapshot without writing. Persisted records are validated strictly; corrupt state, partial key pairs, duplicate IDs and revision exhaustion fail closed rather than being silently reset.
+
+The adapter is tested with a serialized fake storage implementation for restart across adapter instances, competing compare-and-swap writers and corruption rejection. These are contract tests, not a live Cloudflare integration test.
+
+**Not activated:** this repository still has no Aether Warp Durable Object class, Wrangler binding/migration, authenticated Worker endpoint or Vercel-to-Worker service credential. The adapter is not wired into the Express runtime. Before activation, create a dedicated SQLite-backed Durable Object namespace in the correct Cloudflare account, add a migration, deploy a Worker with a fixed singleton object identity, expose only authenticated server-to-server operations, and run a staging integration test. Cloudflare documents that Durable Object storage provides strongly consistent transactional storage and that transaction operations must be performed through the transaction object ([storage API](https://developers.cloudflare.com/durable-objects/api/storage-api/)). Billing/usage and deployment approval must be checked before provisioning.
