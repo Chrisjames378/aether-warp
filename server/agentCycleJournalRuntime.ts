@@ -38,12 +38,13 @@ export class AgentCycleJournalRuntime {
     if (this.options.backend === 'cloudflare') {
       const coordinator = this.options.coordinator!;
       const remote = await coordinator.initialize(this.journal);
-      const recovered = recoverAgentCycleJournal(remote.journal).journal;
-      const needsRecoveryWrite = JSON.stringify(recovered) !== JSON.stringify(remote.journal);
-      const committed = needsRecoveryWrite
-        ? await coordinator.update((current) => recoverAgentCycleJournal(current).journal)
-        : remote;
-      this.journal = getAgentCycleJournalSnapshot(committed.journal);
+      // A shared store cannot distinguish a crashed owner from another live
+      // server instance without a lease. Never interrupt another instance's
+      // active work or automatically replay it; require explicit operator recovery.
+      if (remote.journal.some((entry) => entry.status === 'running')) {
+        throw new Error('Remote agent journal contains an active or abandoned cycle; startup is blocked until an operator verifies and recovers it.');
+      }
+      this.journal = getAgentCycleJournalSnapshot(remote.journal);
     } else {
       this.journal = recoverAgentCycleJournal(this.journal).journal;
     }
