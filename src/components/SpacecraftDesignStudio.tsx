@@ -240,6 +240,9 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       if (!binaryCheck.valid) { setImportError(binaryCheck.reason); return; }
       setModelData(buffer);
       setModelName(file.name);
+      // A newly selected model must never inherit the previous model's verified envelope.
+      setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT });
+      setDimensionSource('nominal');
       setImportError('');
       setMode('exterior');
       setBlueprints(false);
