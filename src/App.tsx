@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -73,18 +73,41 @@ import {
   formatTransitDuration,
   formatWarpVelocityUnit,
 } from './utils/warpPhysics';
-import { CameraPreset, StarshipViewport } from './components/StarshipViewport';
-import { HybridModelsPanel } from './components/HybridModelsPanel';
+
+
 import { BillingModal } from './components/BillingModal';
-import { WarpHistoryChart } from './components/WarpHistoryChart';
+
 import { TransitPredictionDialog } from './components/TransitPredictionDialog';
-import { MetricProfileChart } from './components/MetricProfileChart';
+
 import { MissionReportPrintModal } from './components/MissionReportPrintModal';
 import { IntegrationsHubModal } from './components/IntegrationsHubModal';
 import { ShowcaseView } from './components/ShowcaseView';
 import { SpacecraftSystemsModal } from './components/SpacecraftSystemsModal';
 import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
+import { AgentTrustStrip } from './components/AgentTrustStrip';
+import { SpacecraftDesignStudio } from './components/SpacecraftDesignStudio';
+
+import type { CameraPreset } from './components/StarshipViewport';
+
+const StarshipViewport = lazy(() =>
+  import('./components/StarshipViewport').then((module) => ({ default: module.StarshipViewport })),
+);
+const HybridModelsPanel = lazy(() =>
+  import('./components/HybridModelsPanel').then((module) => ({ default: module.HybridModelsPanel })),
+);
+const WarpHistoryChart = lazy(() =>
+  import('./components/WarpHistoryChart').then((module) => ({ default: module.WarpHistoryChart })),
+);
+const MetricProfileChart = lazy(() =>
+  import('./components/MetricProfileChart').then((module) => ({ default: module.MetricProfileChart })),
+);
+
+const VisualizationFallback = ({ label }: { label: string }) => (
+  <div className="w-full min-h-[120px] flex items-center justify-center rounded-lg border border-slate-800 bg-[#060913] text-[11px] font-mono text-slate-500">
+    Loading {label}...
+  </div>
+);
 
 const AGENT_COLORS: Record<string, string> = {
   'Mission Planner': 'text-teal-300',
@@ -103,19 +126,19 @@ const AGENT_COLORS: Record<string, string> = {
 };
 
 const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
-  'Mission Planner': 'openai-gpt-4.1-mini',
-  Director: 'openai-gpt-4o-mini',
-  'Propulsion Physicist': 'openai-gpt-4o',
-  'Red-Team Critic': 'openai-o3-mini',
-  'Naval CAD': 'openai-gpt-4.1-mini',
-  'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-  'Astrophysics Nav': 'openai-gpt-4o',
-  'Colony Robotics': 'openai-gpt-4o-mini',
-  'Quantum Metrologist': 'openai-gpt-4.1-mini',
-  'Materials Scientist': 'openai-gpt-4.1-mini',
-  'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-  'Interstellar Diplomat': 'openai-gpt-4o-mini',
-  'Fleet Safety Officer': 'openai-o3-mini',
+  'Mission Planner': 'openai-gpt-6.2-sol',
+  Director: 'openai-gpt-6.2-sol',
+  'Propulsion Physicist': 'openai-gpt-6.3-astra',
+  'Red-Team Critic': 'openai-gpt-6.3-astra',
+  'Naval CAD': 'openai-gpt-6.2-sol',
+  'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+  'Astrophysics Nav': 'openai-gpt-6.3-astra',
+  'Colony Robotics': 'openai-gpt-6.2-sol',
+  'Quantum Metrologist': 'openai-gpt-6.3-astra',
+  'Materials Scientist': 'openai-gpt-6.2-sol',
+  'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+  'Interstellar Diplomat': 'openai-gpt-6-luna',
+  'Fleet Safety Officer': 'openai-gpt-6.3-astra',
 };
 
 export default function App() {
@@ -221,6 +244,7 @@ export default function App() {
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isSystemsLabOpen, setIsSystemsLabOpen] = useState(false);
+  const [isDesignStudioOpen, setIsDesignStudioOpen] = useState(false);
   const [isScienceBrowserOpen, setIsScienceBrowserOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [manualInitialTab, setManualInitialTab] = useState<
@@ -1203,6 +1227,8 @@ export default function App() {
       'tokens',
       'costUsd',
       'latencyMs',
+      'toolsAvailable',
+      'nativeToolsExecuted',
       'message',
     ].join(',');
     const rows = filteredAgentLogs.map((log) =>
@@ -1214,6 +1240,8 @@ export default function App() {
         log.tokens ?? 0,
         Number(log.costUsd || 0).toFixed(6),
         log.latencyMs ?? 0,
+        esc((log.toolsAvailable ?? []).join('|')),
+        esc((log.nativeToolsExecuted ?? []).join('|')),
         esc(log.message),
       ].join(','),
     );
@@ -1686,6 +1714,16 @@ export default function App() {
               <span>Integrations</span>
             </button>
 
+            <a
+              href="/fleet-lab/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/40 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Fleet Design Lab</span>
+            </a>
+
             <button
               type="button"
               onClick={() => switchViewMode('showcase')}
@@ -1734,6 +1772,8 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      <AgentTrustStrip agentCount={AGENT_ROLES.length} cycleActive={cycleActive} />
 
       {/* Main Asymmetric Split Console */}
       <main className="no-print flex-1 max-w-[1800px] w-full mx-auto p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
@@ -2163,8 +2203,9 @@ export default function App() {
                 </div>
               </button>
 
-              <WarpHistoryChart
-                history={
+              <Suspense fallback={<VisualizationFallback label="telemetry chart" />}>
+                <WarpHistoryChart
+                  history={
                   telemetryHistory.length > 0
                     ? telemetryHistory
                     : [
@@ -2178,7 +2219,8 @@ export default function App() {
                         },
                       ]
                 }
-              />
+                />
+              </Suspense>
             </div>
           </div>
 
@@ -2301,12 +2343,18 @@ export default function App() {
                   3D Alcubierre Starship Digital Twin
                 </h2>
               </div>
-              <span className="text-xs font-mono text-slate-400 tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono text-slate-400 tabular-nums">
                 Wall Grad {telemetry.wallGradientPeak.toFixed(4)}
               </span>
+                <button type="button" onClick={() => setIsDesignStudioOpen(true)} className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20">
+                  Open Design Studio ↗
+                </button>
+              </div>
             </div>
             <div className="flex-1 flex min-h-[380px]">
-              <StarshipViewport
+              <Suspense fallback={<VisualizationFallback label="3D spacecraft viewport" />}>
+                <StarshipViewport
                 warpSpeed={warpSpeed}
                 cameraPreset={cameraPreset}
                 onSelectPreset={setCameraPreset}
@@ -2320,13 +2368,16 @@ export default function App() {
                 bowShockFluxWm2={telemetry.bowShockFluxWm2}
                 activeFault={flightState.activeFault}
                 faultTitle={flightState.faultTitle}
-                flightState={flightState}
-              />
+                  flightState={flightState}
+                />
+              </Suspense>
             </div>
-            <MetricProfileChart
+            <Suspense fallback={<VisualizationFallback label="metric profile chart" />}>
+              <MetricProfileChart
               profile={telemetry.radialProfile}
-              warpSpeed={warpSpeed}
-            />
+                warpSpeed={warpSpeed}
+              />
+            </Suspense>
             {/* 5-Phase Interstellar Flight Profile Computer + Live 1 Hz Flight Clock & Fault Deck */}
             <div
               className={`p-3 rounded-lg bg-[#060913] border space-y-2.5 ${
@@ -2710,6 +2761,22 @@ export default function App() {
                         <p className="text-xs leading-relaxed text-slate-300">
                           {log.message}
                         </p>
+                        {((log.toolsAvailable?.length ?? 0) > 0 || (log.nativeToolsExecuted?.length ?? 0) > 0) && (
+                          <div className="pt-1.5 mt-1 border-t border-slate-800 space-y-1">
+                            {(log.toolsAvailable?.length ?? 0) > 0 && (
+                              <p className="text-[10px] leading-relaxed text-slate-500">
+                                <span className="text-slate-400 font-semibold">Tools available:</span>{' '}
+                                {log.toolsAvailable?.join(' · ')}
+                              </p>
+                            )}
+                            <p className="text-[10px] leading-relaxed text-slate-500">
+                              <span className="text-emerald-400 font-semibold">Tools executed:</span>{' '}
+                              {log.nativeToolsExecuted?.length
+                                ? log.nativeToolsExecuted.join(' · ')
+                                : 'None'}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
@@ -2718,7 +2785,8 @@ export default function App() {
             )}
 
             {rightTab === 'hybrid' && (
-              <HybridModelsPanel
+              <Suspense fallback={<VisualizationFallback label="AI model and agent console" />}>
+                <HybridModelsPanel
                 models={hybridModels}
                 routingStrategy={routingStrategy}
                 agentModelMap={agentModelMap}
@@ -2743,7 +2811,8 @@ export default function App() {
                   }
                 }}
                 onToast={showToast}
-              />
+                />
+              </Suspense>
             )}
 
             {rightTab === 'dossier' && (
@@ -2990,6 +3059,7 @@ export default function App() {
           onImportBlueprint={handleImportBlueprint}
           onToast={showToast}
         />
+        <SpacecraftDesignStudio isOpen={isDesignStudioOpen} onClose={() => setIsDesignStudioOpen(false)} />
         <SpacecraftSystemsModal
           isOpen={isSystemsLabOpen}
           onClose={() => setIsSystemsLabOpen(false)}

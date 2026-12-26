@@ -52,6 +52,30 @@ export const ALL_MANAGED_PROVIDERS: readonly HybridProviderName[] = [
 ];
 
 export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig> = {
+  'openai-gpt-6.3-astra': {
+    provider: 'OpenAI',
+    envKey: 'OPENAI_API_KEY',
+    baseUrl: 'https://api.openai.com/v1/responses',
+    targetModel: 'gpt-6.3-astra',
+  },
+  'openai-gpt-6.2-sol': {
+    provider: 'OpenAI',
+    envKey: 'OPENAI_API_KEY',
+    baseUrl: 'https://api.openai.com/v1/responses',
+    targetModel: 'gpt-6.2-sol',
+  },
+  'openai-gpt-6.1-terra': {
+    provider: 'OpenAI',
+    envKey: 'OPENAI_API_KEY',
+    baseUrl: 'https://api.openai.com/v1/responses',
+    targetModel: 'gpt-6.1-terra',
+  },
+  'openai-gpt-6-luna': {
+    provider: 'OpenAI',
+    envKey: 'OPENAI_API_KEY',
+    baseUrl: 'https://api.openai.com/v1/responses',
+    targetModel: 'gpt-6-luna',
+  },
   'openai-gpt-4o-mini': {
     provider: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
@@ -142,10 +166,15 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
     baseUrl: 'https://api.together.xyz/v1/chat/completions',
     targetModel: 'mistralai/Mixtral-8x22B-Instruct-v0.1',
   },
-  'gemini-3.1-flash-lite': {
+  'gemini-3.5-flash-lite': {
     provider: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
-    targetModel: 'gemini-3.1-flash-lite',
+    targetModel: 'gemini-3.5-flash-lite',
+  },
+  'gemini-3.8-flash': {
+    provider: 'Google Gemini',
+    envKey: 'GEMINI_API_KEY',
+    targetModel: 'gemini-3.8-flash',
   },
   'gemini-4-hydrogen-low': {
     provider: 'Google Gemini',
@@ -172,6 +201,11 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
     envKey: 'GEMINI_API_KEY',
     targetModel: 'gemini-4-neon',
   },
+  'gemini-helium': {
+    provider: 'Google Gemini',
+    envKey: 'GEMINI_API_KEY',
+    targetModel: 'gemini-helium',
+  },
   'gemini-4-carbon': {
     provider: 'Google Gemini',
     envKey: 'GEMINI_API_KEY',
@@ -185,7 +219,7 @@ export const MODEL_PROVIDER_CONFIG: Record<HybridModelId, ProviderEndpointConfig
   'ollama-local': {
     provider: 'Local Ollama',
     envKey: 'OLLAMA_URL',
-    targetModel: 'llama3',
+    targetModel: 'llama3:latest',
   },
   'local-echo': {
     provider: 'Local Diagnostic',

@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { createHash, randomUUID } from 'node:crypto';
+import { GoogleGenAI } from '@google/genai';
 import {
   AGENT_ROLES,
   AgentRole,
@@ -21,6 +22,16 @@ import {
 } from './providerConfig';
 import { executeWithResilience, providerResilience } from './resilience';
 import { agentMemory, AGENT_TOOL_ALLOWLISTS } from './agentMemory';
+import { calculateModelCostUsd } from './modelPricing';
+import { callOpenAiResponses } from './openAiResponses';
+import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
+import { callGeminiInteraction } from './geminiInteractions';
+import { calculateGeminiModelCostUsd, getGeminiPublishedPricing } from './geminiPricing';
+import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './nativeAgentTools';
+import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
+import { AgentWorkflowBudget } from './agentWorkflowBudget';
+import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
+import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS, resolveProviderAttemptLimit } from './providerAttemptPolicy';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -33,6 +44,10 @@ export class HybridRouterError extends Error {
 }
 
 export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
   'openai-gpt-4o-mini',
   'openai-gpt-4.1-mini',
   'openai-gpt-4o',
@@ -48,12 +63,14 @@ export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
   'xai-grok-3-mini',
   'cohere-command-r-plus',
   'together-mixtral-8x22b',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
   'gemini-4-hydrogen-low',
   'gemini-4-hydrogen-medium',
   'gemini-4-hydrogen-high',
   'gemini-4-hydrogen-xhigh',
   'gemini-4-neon',
+  'gemini-helium',
   'gemini-4-carbon',
   'gemini-4-argon',
   'ollama-local',
@@ -62,6 +79,98 @@ export const VALID_HYBRID_MODEL_IDS: readonly HybridModelId[] = [
 ];
 
 export const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
+  {
+    id: 'openai-gpt-6.3-astra',
+    label: 'OpenAI GPT-6.3 Astra (Frontier Research & Engineering)',
+    provider: 'OpenAI',
+    tier: 'deep-reasoning',
+    thinkingDepth: 'High / XHigh / Max reasoning',
+    costPer1kUsd: 0.024,
+    inputUsdPerMillion: 8,
+    outputUsdPerMillion: 40,
+    cachedInputUsdPerMillion: 0.4,
+    longContextThresholdTokens: 272_000,
+    longInputUsdPerMillion: 16,
+    longOutputUsdPerMillion: 60,
+    longCachedInputUsdPerMillion: 0.8,
+    maxInputTokens: 922_000,
+    pricingSource: 'https://developers.openai.com/api/docs/pricing',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['deep-analysis', 'coding', 'mathematics', 'science', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Current flagship for the hardest research, complex engineering synthesis, code review, and independent red-team work. Provider access must be verified at runtime.',
+  },
+  {
+    id: 'openai-gpt-6.2-sol',
+    label: 'OpenAI GPT-6.2 Sol (Advanced Generalist & Coding)',
+    provider: 'OpenAI',
+    tier: 'reasoning',
+    thinkingDepth: 'Low / Medium / High / XHigh / Max reasoning',
+    costPer1kUsd: 0.006,
+    inputUsdPerMillion: 2,
+    outputUsdPerMillion: 10,
+    cachedInputUsdPerMillion: 0.1,
+    longContextThresholdTokens: 272_000,
+    longInputUsdPerMillion: 4,
+    longOutputUsdPerMillion: 15,
+    longCachedInputUsdPerMillion: 0.2,
+    maxInputTokens: 922_000,
+    pricingSource: 'https://developers.openai.com/api/docs/pricing',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['analysis', 'coding', 'mathematics', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'High-capability everyday model for software engineering, technical planning, structured synthesis, and specialist work.',
+  },
+  {
+    id: 'openai-gpt-6.1-terra',
+    label: 'OpenAI GPT-6.1 Terra (Visual Reasoning & Fast Precision)',
+    provider: 'OpenAI',
+    tier: 'fast',
+    thinkingDepth: 'None / Low / Medium / High / XHigh / Max reasoning',
+    costPer1kUsd: 0.003,
+    inputUsdPerMillion: 1,
+    outputUsdPerMillion: 5,
+    cachedInputUsdPerMillion: 0.05,
+    longContextThresholdTokens: 272_000,
+    longInputUsdPerMillion: 2,
+    longOutputUsdPerMillion: 7.5,
+    longCachedInputUsdPerMillion: 0.1,
+    maxInputTokens: 922_000,
+    pricingSource: 'https://developers.openai.com/api/docs/pricing',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['visual-reasoning', 'structured-writing', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Efficient model for visual inspection, routine technical review, and precision workflows where latency and cost matter.',
+  },
+  {
+    id: 'openai-gpt-6-luna',
+    label: 'OpenAI GPT-6 Luna (Low-Cost High-Volume)',
+    provider: 'OpenAI',
+    tier: 'eco',
+    thinkingDepth: 'Fast / focused reasoning',
+    costPer1kUsd: 0.0003,
+    inputUsdPerMillion: 0.1,
+    outputUsdPerMillion: 0.5,
+    cachedInputUsdPerMillion: 0.01,
+    longContextThresholdTokens: 272_000,
+    longInputUsdPerMillion: 0.2,
+    longOutputUsdPerMillion: 0.75,
+    longCachedInputUsdPerMillion: 0.02,
+    maxInputTokens: 922_000,
+    pricingSource: 'https://developers.openai.com/api/docs/pricing',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    capabilities: ['summarization', 'classification', 'structured-output', 'functions', 'web-search', 'file-search', 'computer-use', 'multimodal'],
+    lifecycle: 'current',
+    description: 'Low-cost model for intake, classification, triage, routine summaries, and high-volume assistant tasks.',
+  },
   {
     id: 'openai-gpt-4o-mini',
     label: 'OpenAI GPT-4o Mini (Lightweight)',
@@ -205,76 +314,149 @@ export const BASE_MODEL_CATALOG: Omit<HybridModelDescriptor, 'available'>[] = [
       'Open-weight MoE synthesis via api.together.xyz when TOGETHER_API_KEY is configured.',
   },
   {
-    id: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash Lite',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Google Gemini 3.5 Flash-Lite (High-Volume Multimodal)',
     provider: 'Google Gemini',
     tier: 'eco',
-    thinkingDepth: 'Minimal Latency',
-    costPer1kUsd: 0.0004,
-    description: 'Secondary lightweight failover when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Minimal / Low / Medium / High',
+    costPer1kUsd: 0.0014,
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 2.5,
+    cachedInputUsdPerMillion: 0.03,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-3.5-flash-lite',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['multimodal', 'document-parsing', 'function-calling', 'google-search', 'file-search', 'structured-output'],
+    lifecycle: 'current',
+    description: 'Current low-latency, low-cost subagent model for extraction, triage, routing and high-throughput multimodal tasks.',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    label: 'Google Gemini 3.8 Flash (Long-Horizon Agents & Coding)',
+    provider: 'Google Gemini',
+    tier: 'reasoning',
+    thinkingDepth: 'Low / Medium / High',
+    costPer1kUsd: 0.00225,
+    inputUsdPerMillion: 0.75,
+    outputUsdPerMillion: 3.75,
+    cachedInputUsdPerMillion: 0.075,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-3.8-flash',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['long-horizon-agents', 'coding', 'multimodal', 'function-calling', 'google-search', 'file-search', 'code-execution', 'computer-use', 'structured-output'],
+    lifecycle: 'current',
+    description: 'Google’s most intelligent Flash model for long-horizon software engineering, autonomous agent workflows and complex enterprise tasks. Paid-tier price rises from USD 0.75/3.75 to 1.50/7.50 per million input/output tokens on 2027-01-01.',
   },
   {
     id: 'gemini-4-hydrogen-low',
-    label: 'Gemini 4 Hydrogen (Low)',
+    label: 'Gemini 4 Hydrogen (Legacy · Low)',
     provider: 'Google Gemini',
     tier: 'fast',
-    thinkingDepth: 'ThinkingLevel.LOW',
+    thinkingDepth: 'Legacy thinking level: low',
     costPer1kUsd: 0.0012,
-    description: 'Fast Gemini analytical tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-medium',
-    label: 'Gemini 4 Hydrogen (Medium)',
+    label: 'Gemini 4 Hydrogen (Legacy · Medium)',
     provider: 'Google Gemini',
     tier: 'fast',
-    thinkingDepth: 'ThinkingLevel.MEDIUM',
+    thinkingDepth: 'Legacy thinking level: medium',
     costPer1kUsd: 0.0026,
-    description: 'Balanced Gemini synthesis tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-high',
-    label: 'Gemini 4 Hydrogen (High)',
+    label: 'Gemini 4 Hydrogen (Legacy · High)',
     provider: 'Google Gemini',
     tier: 'reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
+    thinkingDepth: 'Legacy thinking level: high',
     costPer1kUsd: 0.0045,
-    description: 'High-reasoning Gemini tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-hydrogen-xhigh',
-    label: 'Gemini 4 Hydrogen (XHigh)',
+    label: 'Gemini 4 Hydrogen (Legacy · XHigh)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.XHIGH',
+    thinkingDepth: 'Legacy thinking level: xhigh',
     costPer1kUsd: 0.0085,
-    description: 'Extended Gemini synthesis tier when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Legacy Hydrogen option retained for existing configurations; prefer Helium, Neon or Carbon for new work.',
   },
   {
     id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon (Coding & STEM)',
+    label: 'Google Gemini 4 Neon (Frontier Coding & Science)',
     provider: 'Google Gemini',
     tier: 'reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
-    costPer1kUsd: 0.012,
-    description: 'Gemini coding/STEM model when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Low / Medium / High / XHigh',
+    costPer1kUsd: 0.009,
+    inputUsdPerMillion: 3,
+    outputUsdPerMillion: 15,
+    cachedInputUsdPerMillion: 0.15,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-4-neon',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['deep-reasoning', 'coding', 'mathematics', 'science', 'multimodal', 'function-calling', 'google-search', 'file-search', 'computer-use'],
+    lifecycle: 'current',
+    description: 'Frontier model for complex engineering, knowledge work and science with a 1M-token context window.',
+  },
+  {
+    id: 'gemini-helium',
+    label: 'Google Gemini Helium (Advanced Fast Agent)',
+    provider: 'Google Gemini',
+    tier: 'reasoning',
+    thinkingDepth: 'Minimal / Low / Medium / High / XHigh',
+    costPer1kUsd: 0.0045,
+    inputUsdPerMillion: 1.5,
+    outputUsdPerMillion: 7.5,
+    cachedInputUsdPerMillion: 0.075,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-helium',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['multimodal', 'parallel-subagents', 'function-calling', 'google-search', 'file-search', 'computer-use', 'structured-output'],
+    lifecycle: 'current',
+    description: 'Fast advanced model for high-volume workloads, parallel subagents and complex everyday tasks.',
   },
   {
     id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon (Deep Proofs)',
+    label: 'Google Gemini 4 Carbon (Deep Science & Engineering)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
-    costPer1kUsd: 0.022,
-    description: 'Gemini deep-proof model when GEMINI_API_KEY is active.',
+    thinkingDepth: 'Low / Medium / High',
+    costPer1kUsd: 0.012,
+    inputUsdPerMillion: 4,
+    outputUsdPerMillion: 20,
+    cachedInputUsdPerMillion: 0.2,
+    pricingSource: 'https://aistudio.google.com/docs/models/gemini-4-carbon',
+    pricingVerifiedAt: '2026-12-22',
+    contextWindowTokens: 1_048_576,
+    maxInputTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    capabilities: ['deep-reasoning', 'coding', 'mathematics', 'science', 'multimodal', 'function-calling', 'google-search', 'file-search', 'computer-use'],
+    lifecycle: 'current',
+    description: 'Google’s most capable reasoning model for demanding software engineering, mathematics and scientific problem solving.',
   },
   {
     id: 'gemini-4-argon',
-    label: 'Gemini 4 Argon (Frontier)',
+    label: 'Gemini 4 Argon (Legacy / Specialised)',
     provider: 'Google Gemini',
     tier: 'deep-reasoning',
-    thinkingDepth: 'ThinkingLevel.HIGH',
+    thinkingDepth: 'XHigh',
     costPer1kUsd: 0.026,
-    description: 'Gemini frontier model when GEMINI_API_KEY is active.',
+    lifecycle: 'legacy',
+    description: 'Specialised legacy long-decode model retained for compatibility; not a default routing target.',
   },
   {
     id: 'ollama-local',
@@ -315,63 +497,102 @@ export const STRATEGY_AGENT_PRESETS: Record<
   Record<AgentRole, HybridModelId>
 > = {
   eco: {
-    'Mission Planner': 'openai-gpt-4o-mini',
-    Director: 'openai-gpt-4o-mini',
-    'Propulsion Physicist': 'openai-gpt-4.1-mini',
-    'Red-Team Critic': 'openai-gpt-4.1-mini',
-    'Naval CAD': 'openai-gpt-4o-mini',
-    'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-    'Astrophysics Nav': 'openai-gpt-4o-mini',
-    'Colony Robotics': 'openai-gpt-4o-mini',
-    'Quantum Metrologist': 'openai-gpt-4o-mini',
-    'Materials Scientist': 'openai-gpt-4o-mini',
-    'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-    'Interstellar Diplomat': 'openai-gpt-4o-mini',
-    'Fleet Safety Officer': 'openai-gpt-4.1-mini',
+    'Mission Planner': 'openai-gpt-6-luna',
+    Director: 'openai-gpt-6-luna',
+    'Propulsion Physicist': 'openai-gpt-6.2-sol',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+    'Astrophysics Nav': 'openai-gpt-6.2-sol',
+    'Colony Robotics': 'openai-gpt-6-luna',
+    'Quantum Metrologist': 'openai-gpt-6.2-sol',
+    'Materials Scientist': 'openai-gpt-6.2-sol',
+    'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+    'Interstellar Diplomat': 'openai-gpt-6-luna',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
   balanced: {
-    'Mission Planner': 'openai-gpt-4.1-mini',
-    Director: 'openai-gpt-4o-mini',
-    'Propulsion Physicist': 'openai-gpt-4o',
-    'Red-Team Critic': 'openai-o3-mini',
-    'Naval CAD': 'openai-gpt-4.1-mini',
-    'Exo-Suit BioMed': 'openai-gpt-4o-mini',
-    'Astrophysics Nav': 'openai-gpt-4o',
-    'Colony Robotics': 'openai-gpt-4o-mini',
-    'Quantum Metrologist': 'openai-gpt-4.1-mini',
-    'Materials Scientist': 'openai-gpt-4.1-mini',
-    'Flight Ops Surgeon': 'openai-gpt-4o-mini',
-    'Interstellar Diplomat': 'openai-gpt-4o-mini',
-    'Fleet Safety Officer': 'openai-o3-mini',
+    'Mission Planner': 'openai-gpt-6.2-sol',
+    Director: 'openai-gpt-6.2-sol',
+    'Propulsion Physicist': 'openai-gpt-6.3-astra',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.2-sol',
+    'Astrophysics Nav': 'openai-gpt-6.3-astra',
+    'Colony Robotics': 'openai-gpt-6.2-sol',
+    'Quantum Metrologist': 'openai-gpt-6.3-astra',
+    'Materials Scientist': 'openai-gpt-6.2-sol',
+    'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
+    'Interstellar Diplomat': 'openai-gpt-6-luna',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
   rigor: {
-    'Mission Planner': 'openai-gpt-4o',
-    Director: 'openai-gpt-4.1-mini',
-    'Propulsion Physicist': 'openai-o3-mini',
-    'Red-Team Critic': 'openai-o3-mini',
-    'Naval CAD': 'openai-gpt-4o',
-    'Exo-Suit BioMed': 'openai-gpt-4.1-mini',
-    'Astrophysics Nav': 'openai-gpt-4o',
-    'Colony Robotics': 'openai-gpt-4.1-mini',
-    'Quantum Metrologist': 'openai-gpt-4o',
-    'Materials Scientist': 'openai-gpt-4o',
-    'Flight Ops Surgeon': 'openai-gpt-4.1-mini',
-    'Interstellar Diplomat': 'openai-gpt-4.1-mini',
-    'Fleet Safety Officer': 'openai-o3-mini',
+    'Mission Planner': 'openai-gpt-6.3-astra',
+    Director: 'openai-gpt-6.2-sol',
+    'Propulsion Physicist': 'openai-gpt-6.3-astra',
+    'Red-Team Critic': 'openai-gpt-6.3-astra',
+    'Naval CAD': 'openai-gpt-6.2-sol',
+    'Exo-Suit BioMed': 'openai-gpt-6.3-astra',
+    'Astrophysics Nav': 'openai-gpt-6.3-astra',
+    'Colony Robotics': 'openai-gpt-6.2-sol',
+    'Quantum Metrologist': 'openai-gpt-6.3-astra',
+    'Materials Scientist': 'openai-gpt-6.3-astra',
+    'Flight Ops Surgeon': 'openai-gpt-6.3-astra',
+    'Interstellar Diplomat': 'openai-gpt-6.2-sol',
+    'Fleet Safety Officer': 'openai-gpt-6.3-astra',
   },
 };
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = readValidEnvSecret('GEMINI_API_KEY');
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+export interface SpecialistRoutingRisk {
+  safetyCritical?: boolean;
+  securitySensitive?: boolean;
+  novelPhysics?: boolean;
+  lowConfidence?: boolean;
+  independentVerification?: boolean;
+}
+
+export interface SpecialistRoutingDecision {
+  selectedModel: HybridModelId;
+  baseModel: HybridModelId;
+  escalated: boolean;
+  escalationReasons: string[];
+  rationale: string;
+}
+
+/**
+ * Risk-aware specialist selection. This is a deterministic policy layer,
+ * not a claim that a model is available or that its output is correct.
+ */
+export function selectModelForSpecialist(
+  strategy: Exclude<HybridStrategy, 'custom'>,
+  role: AgentRole,
+  complexityTier: TaskComplexityTier,
+  complexityScore: number,
+  confidence: number,
+  risk: SpecialistRoutingRisk = {},
+): SpecialistRoutingDecision {
+  const baseModel = STRATEGY_AGENT_PRESETS[strategy][role];
+  const reasons: string[] = [];
+  if (risk.safetyCritical) reasons.push('safety-critical task');
+  if (risk.securitySensitive) reasons.push('security-sensitive task');
+  if (risk.novelPhysics) reasons.push('unvalidated or novel physics');
+  if (risk.lowConfidence || !Number.isFinite(confidence) || confidence < 0.65) reasons.push('low or invalid classifier confidence');
+  if (risk.independentVerification) reasons.push('independent verification requested');
+  if (complexityTier === 'deep_reasoning' || !Number.isFinite(complexityScore) || complexityScore >= 0.85) {
+    reasons.push('deep reasoning complexity');
+  }
+
+  const escalated = reasons.length > 0;
+  const selectedModel = escalated ? 'openai-gpt-6.3-astra' : baseModel;
+  return {
+    selectedModel,
+    baseModel,
+    escalated,
+    escalationReasons: reasons,
+    rationale: escalated
+      ? `Escalated ${role} from its ${strategy} preset to the frontier review model: ${reasons.join('; ')}.`
+      : `Retained ${role}'s ${strategy} preset; no configured escalation trigger was detected.`,
+  };
 }
 
 function getDecisionsClient(): GoogleGenAI | null {
@@ -504,32 +725,435 @@ export function formatUpstreamApiError(err: unknown): {
   };
 }
 
-export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
-  let hasOllama = false;
-  const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
-  if (ollamaUrl && isSafeProviderUrl(ollamaUrl)) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 900);
-      const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      hasOllama = res.ok;
-    } catch {
-      hasOllama = false;
+
+// Every OpenAI catalogue entry must pass the same exact model-identity
+// and generation-capability probe. Do not leave legacy/fallback models on a
+// configured-key-only path.
+const OPENAI_MODEL_IDS = new Set<HybridModelId>(
+  Object.entries(MODEL_PROVIDER_CONFIG)
+    .filter(([, config]) => config.provider === 'OpenAI')
+    .map(([modelId]) => modelId as HybridModelId),
+);
+
+const GEMINI_CURRENT_MODEL_IDS = new Set<HybridModelId>([
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-helium',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+]);
+
+const openAiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const geminiModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const catalogueModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+const ollamaModelProbeCache = new Map<string, { state: HybridModelDescriptor['availabilityState']; checkedAt: number }>();
+
+type CatalogueProvider = 'Anthropic' | 'Groq' | 'DeepSeek' | 'Mistral' | 'xAI' | 'Cohere' | 'OpenRouter';
+
+const CATALOGUE_PROBES: Record<CatalogueProvider, {
+  url: string;
+  collection: 'data' | 'models';
+  idField: 'id' | 'name';
+  capabilityField?: 'endpoints' | 'capabilities' | 'output_modalities';
+  requiredCapability?: string;
+  anthropicVersion?: string;
+}> = {
+  Anthropic: {
+    url: 'https://api.anthropic.com/v1/models?limit=100',
+    collection: 'data',
+    idField: 'id',
+    anthropicVersion: '2023-06-01',
+  },
+  Groq: { url: 'https://api.groq.com/openai/v1/models', collection: 'data', idField: 'id' },
+  DeepSeek: {
+    url: 'https://api.deepseek.com/models',
+    collection: 'data',
+    idField: 'id',
+    capabilityField: 'output_modalities',
+    requiredCapability: 'text',
+  },
+  Mistral: {
+    url: 'https://api.mistral.ai/v1/models',
+    collection: 'data',
+    idField: 'id',
+    capabilityField: 'capabilities',
+    requiredCapability: 'completion_chat',
+  },
+  xAI: { url: 'https://api.x.ai/v1/models', collection: 'data', idField: 'id' },
+  Cohere: {
+    url: 'https://api.cohere.com/v1/models',
+    collection: 'models',
+    idField: 'name',
+    capabilityField: 'endpoints',
+    requiredCapability: 'chat',
+  },
+  OpenRouter: {
+    url: 'https://openrouter.ai/api/v1/models/user',
+    collection: 'data',
+    idField: 'id',
+  },
+};
+
+const CATALOGUE_PROVIDER_MODELS = new Set<HybridModelId>([
+  'openrouter-auto',
+  'groq-llama-3.3-70b',
+  'groq-deepseek-r1',
+  'anthropic-claude-haiku',
+  'anthropic-claude-sonnet',
+  'deepseek-chat',
+  'deepseek-reasoner',
+  'mistral-large',
+  'xai-grok-3-mini',
+  'cohere-command-r-plus',
+]);
+
+function readNestedStringArray(value: unknown, field: string): string[] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const candidate = (value as Record<string, unknown>)[field];
+  if (!Array.isArray(candidate) || !candidate.every((entry) => typeof entry === 'string')) return null;
+  return candidate as string[];
+}
+
+/**
+ * Verify a Local Ollama model through its OpenAI-compatible model metadata
+ * endpoint. A successful HTTP status is insufficient: the returned ID must
+ * exactly match the configured model name.
+ */
+export async function verifyOllamaModelAccess(
+  baseUrl: string,
+  modelId: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(baseUrl);
+    if (!isSafeProviderUrl(baseUrl) || endpoint.username || endpoint.password
+      || endpoint.search || endpoint.hash || !modelId.trim()) {
+      return 'configured-unverified';
     }
+    endpoint.pathname = '/v1/models/' + encodeURIComponent(modelId);
+  } catch {
+    return 'configured-unverified';
   }
 
-  return BASE_MODEL_CATALOG.map((item) => {
-    const available =
-      item.provider === 'Local Ollama' ? hasOllama : isModelConfiguredInEnv(item.id);
-    return { ...item, available };
-  });
+  const requestUrl = endpoint.toString();
+  const cacheKey = createHash('sha256').update(requestUrl).digest('hex');
+  const cached = ollamaModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(requestUrl, { signal: AbortSignal.timeout(3_000) });
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const returnedId = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).id
+        : undefined;
+      if (returnedId !== modelId) state = 'model-unavailable';
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  ollamaModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+/** Verify exact provider catalogue identity; never infer availability from HTTP 200 alone. */
+export async function verifyProviderModelAccess(
+  provider: CatalogueProvider,
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = provider + ':' + modelId + ':' + credentialFingerprint;
+  const cached = catalogueModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  const probe = CATALOGUE_PROBES[provider];
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(probe.url, {
+      headers: provider === 'Anthropic'
+        ? {
+            'x-api-key': apiKey,
+            'anthropic-version': probe.anthropicVersion ?? '2023-06-01',
+          }
+        : { Authorization: 'Bearer ' + apiKey },
+      signal: AbortSignal.timeout(3_000),
+    });
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const root = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : null;
+      const records = root?.[probe.collection];
+      if (!Array.isArray(records)) {
+        state = 'configured-unverified';
+      } else {
+        const exact = records.find((entry) => {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+          const record = entry as Record<string, unknown>;
+          const exactId = record[probe.idField] === modelId;
+          const documentedAlias = provider === 'Mistral'
+            && Array.isArray(record.aliases)
+            && record.aliases.includes(modelId);
+          return exactId || documentedAlias;
+        });
+        if (!exact || typeof exact !== 'object' || Array.isArray(exact)) {
+          state = 'model-unavailable';
+        } else if (probe.capabilityField) {
+          const fieldValue = (exact as Record<string, unknown>)[probe.capabilityField];
+          const supportsCapability = Array.isArray(fieldValue)
+            ? fieldValue.includes(probe.requiredCapability)
+            : Boolean(fieldValue && typeof fieldValue === 'object'
+              && !Array.isArray(fieldValue)
+              && (fieldValue as Record<string, unknown>)[probe.requiredCapability ?? ''] === true);
+          if (!supportsCapability) state = 'model-unavailable';
+        }
+      }
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  catalogueModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+export function classifyProviderModelProbeStatus(status: number): HybridModelDescriptor['availabilityState'] {
+  if (status >= 200 && status < 300) return 'model-verified';
+  if (status === 401 || status === 403) return 'credential-rejected';
+  if (status === 404) return 'model-unavailable';
+  return 'configured-unverified';
+}
+
+export async function verifyOpenAiModelAccess(
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = modelId + ':' + credentialFingerprint;
+  const cached = openAiModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher('https://api.openai.com/v1/models/' + encodeURIComponent(modelId), {
+      headers: { Authorization: 'Bearer ' + apiKey },
+      signal: AbortSignal.timeout(2_500),
+    });
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const returnedId = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>).id
+        : undefined;
+      if (returnedId !== modelId) state = 'model-unavailable';
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  openAiModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+export async function verifyGeminiModelAccess(
+  modelId: string,
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<HybridModelDescriptor['availabilityState']> {
+  const credentialFingerprint = createHash('sha256').update(apiKey).digest('hex');
+  const cacheKey = modelId + ':' + credentialFingerprint;
+  const cached = geminiModelProbeCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < 30_000) return cached.state;
+
+  let state: HybridModelDescriptor['availabilityState'] = 'configured-unverified';
+  try {
+    const response = await fetcher(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId),
+      {
+        headers: { 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(2_500),
+      },
+    );
+    state = classifyProviderModelProbeStatus(response.status);
+    if (state === 'model-verified') {
+      const payload: unknown = await response.json().catch(() => null);
+      const model = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as Record<string, unknown>
+        : null;
+      const returnedName = model?.name;
+      const methods = model?.supportedGenerationMethods;
+      const exactName = returnedName === 'models/' + modelId;
+      const canGenerate = Array.isArray(methods)
+        && methods.some((method) => method === 'generateContent' || method === 'streamGenerateContent');
+      if (!exactName || !canGenerate) state = 'model-unavailable';
+    }
+  } catch {
+    state = 'configured-unverified';
+  }
+  geminiModelProbeCache.set(cacheKey, { state, checkedAt: Date.now() });
+  return state;
+}
+
+/**
+ * Route only to OpenAI/Gemini catalogue entries whose exact provider model
+ * identity and generation capability have been verified. Other providers
+ * retain the existing configured-key behavior until provider-specific probes
+ * are implemented; configured does not mean verified in the model catalogue.
+ */
+export async function isModelRouteEligible(modelId: HybridModelId): Promise<boolean> {
+  if (!isModelConfiguredInEnv(modelId)) return false;
+
+  if (OPENAI_MODEL_IDS.has(modelId)) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) return false;
+    return (await verifyOpenAiModelAccess(
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
+  if (GEMINI_CURRENT_MODEL_IDS.has(modelId)) {
+    const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+    if (!apiKey) return false;
+    return (await verifyGeminiModelAccess(
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
+  if (modelId === 'ollama-local') {
+    const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
+    const targetModel = readValidEnvSecret('OLLAMA_MODEL') ?? MODEL_PROVIDER_CONFIG[modelId].targetModel;
+    if (!ollamaUrl || !targetModel) return false;
+    return (await verifyOllamaModelAccess(ollamaUrl, targetModel)) === 'model-verified';
+  }
+
+  if (CATALOGUE_PROVIDER_MODELS.has(modelId)) {
+    const provider = MODEL_PROVIDER_CONFIG[modelId].provider as CatalogueProvider;
+    const apiKey = readValidEnvSecret(MODEL_PROVIDER_CONFIG[modelId].envKey);
+    if (!apiKey) return false;
+    return (await verifyProviderModelAccess(
+      provider,
+      MODEL_PROVIDER_CONFIG[modelId].targetModel ?? '',
+      apiKey,
+    )) === 'model-verified';
+  }
+
+  return true;
+}
+
+export async function getAvailableHybridModels(): Promise<HybridModelDescriptor[]> {
+  return Promise.all(BASE_MODEL_CATALOG.map(async (item) => {
+    const geminiPricing = getGeminiPublishedPricing(item.id);
+    const pricingFields = geminiPricing
+      ? {
+          inputUsdPerMillion: geminiPricing.inputUsdPerMillion,
+          outputUsdPerMillion: geminiPricing.outputUsdPerMillion,
+          cachedInputUsdPerMillion: geminiPricing.cachedInputUsdPerMillion,
+          pricingSource: geminiPricing.source,
+          pricingVerifiedAt: geminiPricing.verifiedAt,
+          costPer1kUsd:
+            (geminiPricing.inputUsdPerMillion + geminiPricing.outputUsdPerMillion) /
+            2_000,
+        }
+      : {};
+    const decorated = { ...item, ...pricingFields };
+
+    if (item.offline) {
+      return { ...decorated, available: true, availabilityState: 'offline' as const };
+    }
+
+    const configured = isModelConfiguredInEnv(item.id);
+    if (!configured) {
+      return { ...decorated, available: false, availabilityState: 'credential-missing' as const };
+    }
+
+    if (OPENAI_MODEL_IDS.has(item.id) && item.provider === 'OpenAI') {
+      const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+      const availabilityState = apiKey
+        ? await verifyOpenAiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    if (GEMINI_CURRENT_MODEL_IDS.has(item.id) && item.provider === 'Google Gemini') {
+      const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+      const availabilityState = apiKey
+        ? await verifyGeminiModelAccess(MODEL_PROVIDER_CONFIG[item.id].targetModel ?? '', apiKey)
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    if (item.id === 'ollama-local') {
+      const ollamaUrl = readValidEnvSecret('OLLAMA_URL');
+      const targetModel = readValidEnvSecret('OLLAMA_MODEL') ?? MODEL_PROVIDER_CONFIG[item.id].targetModel;
+      const availabilityState = ollamaUrl && targetModel
+        ? await verifyOllamaModelAccess(ollamaUrl, targetModel)
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    if (CATALOGUE_PROVIDER_MODELS.has(item.id)) {
+      const cfg = MODEL_PROVIDER_CONFIG[item.id];
+      const apiKey = readValidEnvSecret(cfg.envKey);
+      const availabilityState = apiKey
+        ? await verifyProviderModelAccess(
+            cfg.provider as CatalogueProvider,
+            cfg.targetModel ?? '',
+            apiKey,
+          )
+        : 'credential-missing';
+      return {
+        ...decorated,
+        available: availabilityState === 'model-verified',
+        availabilityState,
+      };
+    }
+
+    // Providers without an implemented catalogue probe remain configured-unverified.
+    return { ...decorated, available: false, availabilityState: 'configured-unverified' as const };
+  }));
 }
 
 export function getModelCostRate(modelId: HybridModelId): number {
+  const geminiPricing = getGeminiPublishedPricing(modelId);
+  if (geminiPricing) {
+    return (geminiPricing.inputUsdPerMillion + geminiPricing.outputUsdPerMillion) / 2_000;
+  }
   return BASE_MODEL_CATALOG.find((m) => m.id === modelId)?.costPer1kUsd ?? 0.0014;
+}
+
+export function buildTaskTierProbabilities(
+  tier: TaskComplexityTier,
+  rawConfidence: number,
+): Record<TaskComplexityTier, number> {
+  const confidence = Number.isFinite(rawConfidence)
+    ? Math.max(0, Math.min(1, rawConfidence))
+    : 0;
+  const alternatives = (1 - confidence) / 3;
+  return {
+    simple: tier === 'simple' ? confidence : alternatives,
+    standard: tier === 'standard' ? confidence : alternatives,
+    complex_coding: tier === 'complex_coding' ? confidence : alternatives,
+    deep_reasoning: tier === 'deep_reasoning' ? confidence : alternatives,
+  };
 }
 
 const COMPLEXITY_RUBRIC_CRITERIA = [
@@ -539,81 +1163,73 @@ const COMPLEXITY_RUBRIC_CRITERIA = [
   'Deep architectural design, formal physics proof, or complex root-cause debugging.',
 ];
 
-function selectModelForClassification(
+export function selectModelForClassification(
   strategy: HybridStrategy,
   complexityTier: TaskComplexityTier,
   requiresCodingOrMath: boolean,
   complexityScore: number,
   confidence: number,
 ): { selectedModel: HybridModelId; rationale: string } {
+  const deepTask = complexityTier === 'deep_reasoning' || complexityScore >= 0.78;
+  const codeTask = complexityTier === 'complex_coding' || requiresCodingOrMath;
+
+  if (deepTask) {
+    return {
+      selectedModel: 'openai-gpt-6.3-astra',
+      rationale: 'Frontier model selected for deep reasoning, complex engineering analysis, or high-risk technical review.',
+    };
+  }
+
   if (strategy === 'eco') {
-    if (complexityTier === 'deep_reasoning' || (requiresCodingOrMath && complexityScore > 0.72)) {
+    if (codeTask || complexityTier === 'standard') {
       return {
-        selectedModel: 'openai-gpt-4o',
-        rationale:
-          'Eco override escalated to OpenAI GPT-4o due to high coding/proof complexity score.',
-      };
-    }
-    if (complexityTier === 'complex_coding' || complexityTier === 'standard') {
-      return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale: 'Eco tier routed moderate/coding task to fast OpenAI GPT-4.1 Mini.',
+        selectedModel: 'openai-gpt-6.2-sol',
+        rationale: 'Cost-aware policy uses GPT-6.2 Sol for coding and multi-step analysis; deep tasks still escalate to Astra.',
       };
     }
     return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Simple task routed to lightweight OpenAI GPT-4o Mini for minimal latency and cost.',
+      selectedModel: 'openai-gpt-6-luna',
+      rationale: 'Low-complexity task routed to GPT-6 Luna for high-volume, low-cost handling.',
     };
   }
 
   if (strategy === 'rigor') {
-    if (complexityTier === 'simple' && !requiresCodingOrMath && confidence >= 0.85) {
+    if (codeTask || complexityScore >= 0.55 || confidence < 0.75) {
       return {
-        selectedModel: 'openai-gpt-4.1-mini',
-        rationale:
-          'High-confidence simple prompt routed to OpenAI GPT-4.1 Mini under Max Rigor policy.',
-      };
-    }
-    if (complexityTier === 'deep_reasoning' || complexityScore >= 0.75) {
-      return {
-        selectedModel: 'openai-o3-mini',
-        rationale:
-          'Deep reasoning/architectural task routed to OpenAI o3-mini for maximum proof rigor.',
+        selectedModel: 'openai-gpt-6.3-astra',
+        rationale: 'Rigor policy escalates coding, uncertain, or technically dense work to GPT-6.3 Astra.',
       };
     }
     return {
-      selectedModel: 'openai-gpt-4o',
-      rationale: 'Complex STEM/coding task routed to OpenAI GPT-4o under Max Rigor policy.',
+      selectedModel: 'openai-gpt-6.2-sol',
+      rationale: 'Moderate, high-confidence task routed to GPT-6.2 Sol under the rigor policy.',
     };
   }
 
   if (complexityTier === 'simple' && !requiresCodingOrMath && complexityScore < 0.35) {
     return {
-      selectedModel: 'openai-gpt-4o-mini',
-      rationale:
-        'Calibrated simple request routed to lightweight OpenAI GPT-4o Mini (minimal latency).',
+      selectedModel: 'openai-gpt-6-luna',
+      rationale: 'Simple request routed to low-cost GPT-6 Luna.',
     };
   }
-  if (complexityTier === 'deep_reasoning' || complexityScore >= 0.8) {
+
+  if (codeTask) {
     return {
-      selectedModel: 'openai-o3-mini',
-      rationale: 'High-complexity architectural/proof prompt escalated to OpenAI o3-mini.',
+      selectedModel: 'openai-gpt-6.2-sol',
+      rationale: 'Coding or quantitative STEM task routed to GPT-6.2 Sol, with Astra reserved for deeper or higher-risk work.',
     };
   }
-  if (complexityTier === 'complex_coding' || requiresCodingOrMath) {
-    return {
-      selectedModel: 'openai-gpt-4o',
-      rationale: 'Coding or quantitative STEM task routed to OpenAI GPT-4o.',
-    };
-  }
+
   return {
-    selectedModel: 'openai-gpt-4.1-mini',
-    rationale: 'Standard multi-factor synthesis routed to OpenAI GPT-4.1 Mini.',
+    selectedModel: 'openai-gpt-6.2-sol',
+    rationale: 'Standard multi-factor synthesis routed to GPT-6.2 Sol.',
   };
 }
 
 const CHAT_CLASSIFIER_PRIORITY: HybridModelId[] = [
+  'openai-gpt-6-luna',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
   'openai-gpt-4o-mini',
   'groq-llama-3.3-70b',
   'xai-grok-3-mini',
@@ -657,12 +1273,17 @@ async function classifyViaChatClassifier(
       )
         ? parsed.task_tier
         : 'standard') as TaskComplexityTier;
-      const confidence = Math.max(0.5, Math.min(0.99, Number(parsed.confidence ?? 0.85)));
-      const complexityScore = Math.max(
-        0,
-        Math.min(1, Number(parsed.complexity_score ?? 0.5)),
-      );
-      const requiresCodingOrMath = Boolean(parsed.needs_coding_or_math);
+      const rawConfidence = Number(parsed.confidence ?? 0.85);
+      const confidence = Number.isFinite(rawConfidence)
+        ? Math.max(0.5, Math.min(0.99, rawConfidence))
+        : 0.5;
+      const rawComplexityScore = Number(parsed.complexity_score ?? 0.5);
+      const complexityScore = Number.isFinite(rawComplexityScore)
+        ? Math.max(0, Math.min(1, rawComplexityScore))
+        : 0.5;
+      // Treat only a JSON boolean true as a positive coding/math signal.
+      // Strings such as "false" must never become truthy through coercion.
+      const requiresCodingOrMath = parsed.needs_coding_or_math === true;
 
       const { selectedModel, rationale } = selectModelForClassification(
         strategy,
@@ -672,13 +1293,7 @@ async function classifyViaChatClassifier(
         confidence,
       );
 
-      const probs: Record<string, number> = {
-        simple: 0.05,
-        standard: 0.05,
-        complex_coding: 0.05,
-        deep_reasoning: 0.05,
-      };
-      probs[tier] = confidence;
+      const probs = buildTaskTierProbabilities(tier, confidence);
 
       return {
         decision: {
@@ -826,6 +1441,15 @@ export interface HybridCallResult {
   tokens: number;
   costUsd: number;
   latencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costBasis?: 'published-input-output-rates' | 'published-long-context-rates' | 'blended-fallback-estimate';
+  citations?: Array<{ title: string; url: string }>;
+  usedWebSearch?: boolean;
+  googleSearchQueriesObserved?: number;
+  costNote?: string;
+  toolCallsExecuted?: string[];
+  toolsAvailable?: string[];
 }
 
 async function parseErrorResponseMessage(res: Response): Promise<string> {
@@ -882,7 +1506,12 @@ export async function callOpenAiCompatibleProvider(params: {
   }
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
-    usage?: { total_tokens?: number };
+    usage?: {
+      total_tokens?: number;
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      prompt_tokens_details?: { cached_tokens?: number };
+    };
   };
   const text = (data.choices?.[0]?.message?.content ?? '').trim();
   if (!text) {
@@ -891,28 +1520,57 @@ export async function callOpenAiCompatibleProvider(params: {
       502,
     );
   }
+  const inputTokens = data.usage?.prompt_tokens;
+  const outputTokens = data.usage?.completion_tokens;
+  const hasUsageBreakdown =
+    Number.isFinite(inputTokens) && Number.isFinite(outputTokens);
   const tokens =
-    data.usage?.total_tokens ?? Math.round((params.prompt.length + text.length) / 4);
+    data.usage?.total_tokens ??
+    (hasUsageBreakdown
+      ? Number(inputTokens) + Number(outputTokens)
+      : Math.round((params.prompt.length + text.length) / 4));
+  const estimatedCost = calculateModelCostUsd(
+    params.modelId,
+    hasUsageBreakdown ? inputTokens : undefined,
+    hasUsageBreakdown ? outputTokens : undefined,
+    params.costRate,
+    hasUsageBreakdown ? undefined : tokens,
+    { cachedInputTokens: data.usage?.prompt_tokens_details?.cached_tokens },
+  );
   return {
     text,
     modelId: params.modelId,
     provider: params.provider,
     tokens,
-    costUsd: Number(((tokens / 1000) * params.costRate).toFixed(4)),
+    inputTokens: hasUsageBreakdown ? inputTokens : undefined,
+    outputTokens: hasUsageBreakdown ? outputTokens : undefined,
+    costUsd: estimatedCost.costUsd,
+    costBasis: estimatedCost.basis,
     latencyMs: Date.now() - params.started,
   };
 }
 
-export async function invokeSingleModel(
+async function invokeSingleModelInternal(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
+  options: { nativeTools?: NativeAgentToolBundle } = {},
 ): Promise<HybridCallResult> {
   const started = Date.now();
   const costRate = getModelCostRate(modelId);
   const cfg = MODEL_PROVIDER_CONFIG[modelId];
   if (!cfg) {
     throw new HybridRouterError(`Unsupported hybrid model: ${modelId}`, 400);
+  }
+
+  if (options.nativeTools && !modelId.startsWith('openai-gpt-6') && ![
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-helium',
+    'gemini-4-neon',
+    'gemini-4-carbon',
+  ].includes(modelId)) {
+    throw new HybridRouterError('Native read-only agent tools require an OpenAI GPT-6 or current Gemini Interactions model.', 400);
   }
 
   // Deterministic key-free local diagnostic channels
@@ -934,13 +1592,19 @@ export async function invokeSingleModel(
     const expectsJson =
       systemInstruction.toLowerCase().includes('json') ||
       prompt.toLowerCase().includes('verdict');
+    const isSafetyReview =
+      /fleet safety officer|safety review|go\s*\/\s*no-go|flight safety|safety-critical/i.test(
+        `${systemInstruction}\n${prompt}`,
+      );
     const text = expectsJson
       ? JSON.stringify({
-          approved: true,
-          risk_level: 'LOW',
-          note: 'Offline diagnostic evaluator confirms deterministic telemetry bounds within envelope (cloud LLM keys unset).',
+          approved: false,
+          risk_level: 'HIGH',
+          note: isSafetyReview
+            ? 'NOT VERIFIED: offline diagnostics cannot independently assess hazards or approve safety-critical operations; obtain a live independent review.'
+            : 'NOT VERIFIED: offline diagnostic output is not an independent model evaluation and cannot approve an engineering decision.',
         })
-      : `[Offline Drill Evaluator] Evaluated "${prompt.replace(/\s+/g, ' ').trim().slice(0, 120)}" deterministically at $0.00 cost.`;
+      : `[Offline Diagnostic Only] Evaluated "${prompt.replace(/\s+/g, ' ').trim().slice(0, 120)}" without external model inference; no approval or verification is implied.`;
     const tokens = Math.max(24, Math.round((prompt.length + text.length) / 4));
     providerResilience.recordSuccess('Offline Evaluator');
     return {
@@ -951,6 +1615,72 @@ export async function invokeSingleModel(
       costUsd: 0,
       latencyMs: Date.now() - started,
     };
+  }
+
+  if (modelId.startsWith('openai-gpt-6')) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) {
+      throw new HybridRouterError('OPENAI_API_KEY is not configured in Settings -> Secrets on the server.', 400);
+    }
+
+    const gatewayEnvironment = readAiGatewayEnvironment();
+    const gatewayResult = resolveAiGatewayConfig(gatewayEnvironment);
+    if (gatewayEnvironment.enabled?.trim().toLowerCase() === 'true' && !gatewayResult.config) {
+      throw new HybridRouterError(
+        'Cloudflare AI Gateway is enabled but its server-only configuration is invalid or incomplete. Direct-provider fallback is blocked.',
+        503,
+      );
+    }
+
+    return executeWithResilience('OpenAI', async () => {
+      const response = await callOpenAiResponses({
+        modelId,
+        providerModelId: cfg.targetModel!,
+        apiKey,
+        ...(gatewayResult.config
+          ? {
+              endpointUrl: `${gatewayResult.config.baseUrl}/responses`,
+              gatewayAuthToken: gatewayResult.config.token,
+            }
+          : {}),
+        prompt,
+        systemInstruction: options.nativeTools
+          ? buildNativeToolSystemInstruction(systemInstruction, options.nativeTools)
+          : systemInstruction,
+        nativeTools: options.nativeTools,
+      });
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        costRate,
+        hasUsage ? undefined : tokens,
+        { cachedInputTokens: response.cachedInputTokens },
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
+      return {
+        text: `${response.text}${sourceBlock}`,
+        modelId,
+        provider: 'OpenAI',
+        tokens,
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedWebSearch,
+        toolCallsExecuted: response.toolCallsExecuted,
+        toolsAvailable: options.nativeTools?.tools.map((tool) => tool.name) ?? [],
+        latencyMs: Date.now() - started,
+      };
+    });
   }
 
   if (
@@ -1033,6 +1763,8 @@ export async function invokeSingleModel(
         modelId,
         provider: 'Anthropic',
         tokens,
+        inputTokens: Number.isFinite(data.usage?.input_tokens) ? data.usage!.input_tokens : undefined,
+        outputTokens: Number.isFinite(data.usage?.output_tokens) ? data.usage!.output_tokens : undefined,
         costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
         latencyMs: Date.now() - started,
       };
@@ -1040,53 +1772,67 @@ export async function invokeSingleModel(
   }
 
   if (modelId.startsWith('gemini-')) {
-    const ai = getGeminiClient();
-    if (!ai) {
+    const apiKey = readValidEnvSecret('GEMINI_API_KEY');
+    if (!apiKey) {
       throw new HybridRouterError('GEMINI_API_KEY is not configured on the server.', 400);
     }
-
-    const actualModel = cfg.targetModel ?? 'gemini-4-hydrogen';
-    const thinkingLevel =
-      modelId === 'gemini-3.1-flash-lite'
-        ? ThinkingLevel.MINIMAL
-        : modelId === 'gemini-4-hydrogen-low'
-          ? ThinkingLevel.LOW
-          : modelId === 'gemini-4-hydrogen-medium'
-            ? ThinkingLevel.MEDIUM
-            : modelId === 'gemini-4-hydrogen-xhigh'
-              ? ThinkingLevel.XHIGH
-              : ThinkingLevel.HIGH;
 
     return executeWithResilience('Google Gemini', async () => {
       let response;
       try {
-        response = await ai.models.generateContent({
-          model: actualModel,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel },
-          },
+        response = await callGeminiInteraction({
+          apiKey,
+          modelId,
+          providerModelId: cfg.targetModel ?? 'gemini-helium',
+          prompt,
+          systemInstruction: options.nativeTools
+            ? buildNativeToolSystemInstruction(systemInstruction, options.nativeTools)
+            : systemInstruction,
+          nativeTools: options.nativeTools,
         });
       } catch (err) {
         const formatted = formatUpstreamApiError(err);
         throw new HybridRouterError(formatted.message, formatted.statusCode);
       }
 
-      const text = (response.text ?? '').trim();
-      if (!text) {
-        throw new HybridRouterError(`Model ${modelId} returned an empty response.`, 502);
-      }
-
-      const tokens =
-        response.usageMetadata?.totalTokenCount ??
-        Math.max(120, Math.round((prompt.length + text.length) / 4));
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(120, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateGeminiModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        response.cachedInputTokens,
+        costRate,
+        tokens,
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
       return {
-        text,
+        text: `${response.text}${sourceBlock}`,
         modelId,
         provider: 'Google Gemini',
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedGoogleSearch,
+        googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
+        toolCallsExecuted: response.toolCallsExecuted,
+        toolsAvailable: options.nativeTools?.tools.map((tool) => tool.name) ?? [],
+        costNote: [
+          response.usedGoogleSearch
+            ? 'Google Search is billed per executed search query: the first 5,000 requests per month are shared free across Gemini 3+ models, then USD 14 per 1,000 requests. One prompt may trigger multiple queries, and visible query counts are not the billing count.'
+            : '',
+          response.cachedInputTokens
+            ? 'The estimate applies cached-input token discounts but does not include any separate cache-storage duration charges that may apply.'
+            : '',
+        ].filter(Boolean).join(' ') || undefined,
         latencyMs: Date.now() - started,
       };
     });
@@ -1103,7 +1849,7 @@ export async function invokeSingleModel(
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({
-          model: 'llama3',
+          model: readValidEnvSecret('OLLAMA_MODEL') ?? cfg.targetModel ?? 'llama3:latest',
           prompt: `${systemInstruction}\n\n${prompt}`,
           stream: false,
         }),
@@ -1131,11 +1877,39 @@ export async function invokeSingleModel(
   throw new HybridRouterError(`Unsupported hybrid model: ${modelId}`, 400);
 }
 
+/**
+ * Records operational metadata only. Prompts, instructions, model output,
+ * citations, native-tool arguments/results and credentials are never retained.
+ * Cost is explicitly labelled as an estimate; no provider-reported dollar
+ * charge is available in the current adapters.
+ */
+export async function invokeSingleModel(
+  modelId: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  options: { nativeTools?: NativeAgentToolBundle; telemetryRequestId?: string } = {},
+): Promise<HybridCallResult> {
+  const started = Date.now();
+  try {
+    const result = await invokeSingleModelInternal(modelId, prompt, systemInstruction, options);
+    recordModelCallSuccess(result, options.telemetryRequestId);
+    return result;
+  } catch (error) {
+    const provider = MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown';
+    recordModelCallFailure(modelId, provider, Date.now() - started, error, options.telemetryRequestId);
+    throw error;
+  }
+}
+
 const FAILOVER_ORDER: readonly HybridModelId[] = [
-  'openai-gpt-4o-mini',
-  'openai-gpt-4.1-mini',
-  'openai-gpt-4o',
-  'openai-o3-mini',
+  // Current frontier-capable provider fallbacks precede legacy GPT-4/o3 routes.
+  'gemini-3.8-flash',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-helium',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'gemini-3.5-flash-lite',
   'xai-grok-3-mini',
   'openrouter-auto',
   'groq-llama-3.3-70b',
@@ -1147,19 +1921,25 @@ const FAILOVER_ORDER: readonly HybridModelId[] = [
   'anthropic-claude-haiku',
   'anthropic-claude-sonnet',
   'mistral-large',
-  'ollama-local',
-  'gemini-3.1-flash-lite',
+  'openai-gpt-4o-mini',
+  'openai-gpt-4.1-mini',
+  'openai-gpt-4o',
+  'openai-o3-mini',
   'gemini-4-hydrogen-low',
+  'ollama-local',
 ];
 
 export async function callHybridModelWithFallback(
   preferredModel: HybridModelId,
   prompt: string,
   systemInstruction: string,
-  options: { allowOfflineFallback?: boolean } = {},
+  options: { allowOfflineFallback?: boolean; nativeTools?: NativeAgentToolBundle; maxProviderAttempts?: number } = {},
 ): Promise<HybridCallResult> {
-  // Direct diagnostic invocation always runs cleanly
+  // Direct diagnostic invocation never simulates native tool execution.
   if (preferredModel === 'local-echo' || preferredModel === 'mock-reasoner') {
+    if (options.nativeTools) {
+      throw new HybridRouterError('Offline diagnostic models cannot execute native agent tools.', 400);
+    }
     return invokeSingleModel(preferredModel, prompt, systemInstruction);
   }
 
@@ -1168,22 +1948,46 @@ export async function callHybridModelWithFallback(
     if (!ordered.includes(id)) ordered.push(id);
   }
 
-  if (options.allowOfflineFallback) {
+  if (shouldAllowOfflineDiagnosticFallback(
+    Boolean(options.allowOfflineFallback),
+    systemInstruction,
+    prompt,
+  )) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
-  const configuredCandidates = ordered.filter(isModelConfiguredInEnv);
-  if (configuredCandidates.length === 0) {
-    throw new HybridRouterError(
-      'OPENAI_API_KEY is not configured. Add OPENAI_API_KEY (or an optional failover key) in Settings -> Secrets.',
-      400,
-    );
-  }
+  const supportsNativeTools = (id: HybridModelId) =>
+    id.startsWith('openai-gpt-6') ||
+    [
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-helium',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+    ].includes(id);
 
+  const maxProviderAttempts = options.maxProviderAttempts ?? DEFAULT_MAX_PROVIDER_ATTEMPTS;
+  if (!Number.isSafeInteger(maxProviderAttempts) || maxProviderAttempts < 1 || maxProviderAttempts > 12) {
+    throw new HybridRouterError('Provider failover attempt limit must be an integer from 1 to 12.', 400);
+  }
+  const telemetryRequestId = randomUUID();
+  let attemptedProviders = 0;
+  let hasEligibleCandidate = false;
   let firstUpstreamError: HybridRouterError | null = null;
-  for (const candidate of configuredCandidates) {
+  for (const candidate of ordered) {
+    if (options.nativeTools && !supportsNativeTools(candidate)) continue;
+    // Verify each candidate just before use instead of probing every configured
+    // provider concurrently. This preserves fallback order and avoids a burst
+    // of unnecessary catalogue requests when the preferred route is healthy.
+    if (!(await isModelRouteEligible(candidate))) continue;
+    hasEligibleCandidate = true;
+    if (!canAttemptProvider(attemptedProviders, maxProviderAttempts)) break;
+    attemptedProviders += 1;
     try {
-      return await invokeSingleModel(candidate, prompt, systemInstruction);
+      return await invokeSingleModel(candidate, prompt, systemInstruction, {
+        ...options,
+        telemetryRequestId,
+      });
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
       if (!firstUpstreamError) {
@@ -1195,10 +1999,26 @@ export async function callHybridModelWithFallback(
     }
   }
 
-  throw (
-    firstUpstreamError ??
-    new HybridRouterError('All configured hybrid model routes failed.', 502)
-  );
+  if (!hasEligibleCandidate && options.nativeTools) {
+    throw new HybridRouterError(
+      'No verified OpenAI GPT-6 or current Gemini model is available for native agent tools. Check the provider key, exact model ID, and generation access; no silent downgrade was made.',
+      400,
+    );
+  }
+  if (!hasEligibleCandidate) {
+    throw new HybridRouterError(
+      'No configured and verified provider model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
+      400,
+    );
+  }
+
+  if (attemptedProviders >= maxProviderAttempts) {
+    throw new HybridRouterError(
+      `Provider failover stopped after ${attemptedProviders} attempted routes to bound latency and unplanned inference spend. Configure a deliberate higher limit only when required.`,
+      firstUpstreamError?.statusCode ?? 502,
+    );
+  }
+  throw firstUpstreamError ?? new HybridRouterError('All configured hybrid model routes failed.', 502);
 }
 
 function tokenJaccardSimilarity(a: string, b: string): number {
@@ -1228,22 +2048,84 @@ export async function runAgentEnsemble(params: {
   verifierModel: HybridModelId;
   divergenceTolerance?: number;
   allowOfflineFallback?: boolean;
+  nativeTools?: NativeAgentToolBundle;
+  workflowBudget?: AgentWorkflowBudget;
 }): Promise<EnsembleRunResult> {
   const tolerance = Math.max(0, Math.min(1, params.divergenceTolerance ?? 0.35));
+  // One unique scope per ensemble prevents concurrent runs sharing a budget
+  // from colliding on otherwise identical primary/verifier reservation IDs.
+  const workflowRunId = randomUUID();
+  const runStage = async (
+    stage: 'primary' | 'verifier',
+    invoke: () => Promise<HybridCallResult>,
+    toolCallCeiling: number,
+  ): Promise<HybridCallResult> => {
+    if (!params.workflowBudget) return invoke();
+    const snapshot = params.workflowBudget.snapshot();
+    const reservationId = `ensemble-${workflowRunId}-${stage}`;
+    const tokenEstimate = Math.min(25_000, snapshot.remaining.totalTokens);
+    const costEstimate = snapshot.remaining.costUsd / (stage === 'primary' ? 2 : 1);
+    const toolEstimate = Math.min(toolCallCeiling, snapshot.remaining.toolCalls);
+    if (snapshot.exhausted || tokenEstimate < 1 || costEstimate <= 0) {
+      throw new HybridRouterError('Ensemble halted: aggregate workflow budget exhausted before the next model stage.', 429);
+    }
+    params.workflowBudget.reserve(reservationId, {
+      totalTokens: tokenEstimate,
+      toolCalls: toolEstimate,
+      costUsd: costEstimate,
+    });
+    let settled = false;
+    try {
+      const result = await invoke();
+      const settlement = params.workflowBudget.settle(reservationId, {
+        totalTokens: result.tokens,
+        toolCalls: (result.toolCallsExecuted ?? []).length,
+        costUsd: result.costUsd,
+      });
+      settled = true;
+      if (!settlement.withinReservation || !settlement.workflowWithinLimits) {
+        throw new HybridRouterError('Ensemble halted: a model stage exceeded its reserved workflow budget.', 429);
+      }
+      return result;
+    } catch (error) {
+      // A rejected provider request may still have incurred billable work.
+      // Without trustworthy partial usage, charge the full reservation rather
+      // than releasing capacity and allowing unmetered retries.
+      if (!settled) params.workflowBudget.settleFailure(reservationId);
+      throw error;
+    }
+  };
   const systemPrimary = `You are the AETHER-WARP ${params.role}. Deliver a concise, authoritative engineering verdict without markdown.`;
-  const primary = await callHybridModelWithFallback(
-    params.primaryModel,
-    params.prompt,
-    systemPrimary,
-    { allowOfflineFallback: params.allowOfflineFallback ?? true },
+  const primary = await runStage(
+    'primary',
+    () => callHybridModelWithFallback(
+      params.primaryModel,
+      params.prompt,
+      systemPrimary,
+      {
+        allowOfflineFallback: params.allowOfflineFallback ?? true,
+        nativeTools: params.nativeTools,
+        // Failed intermediate attempts have no reliable partial usage. Until
+        // adapters report it, a budgeted stage gets one provider attempt only.
+        maxProviderAttempts: resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, Boolean(params.workflowBudget)),
+      },
+    ),
+    params.nativeTools?.maxCalls ?? 0,
   );
 
   const systemVerifier = `You are an independent AETHER-WARP Verifier auditing the ${params.role}. Challenge assumptions and deliver a crisp verification verdict.`;
-  const verifier = await callHybridModelWithFallback(
-    params.verifierModel,
-    `Prompt: ${params.prompt}\n\nPrimary (${primary.modelId}) Response: ${primary.text}`,
-    systemVerifier,
-    { allowOfflineFallback: params.allowOfflineFallback ?? true },
+  const verifier = await runStage(
+    'verifier',
+    () => callHybridModelWithFallback(
+      params.verifierModel,
+      `Prompt: ${params.prompt}\n\nPrimary (${primary.modelId}) Response: ${primary.text}`,
+      systemVerifier,
+      {
+        allowOfflineFallback: params.allowOfflineFallback ?? true,
+        maxProviderAttempts: resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, Boolean(params.workflowBudget)),
+      },
+    ),
+    0,
   );
 
   const similarity = tokenJaccardSimilarity(primary.text, verifier.text);
@@ -1269,6 +2151,8 @@ export async function runAgentEnsemble(params: {
       tokens: primary.tokens,
       latencyMs: primary.latencyMs,
       costUsd: primary.costUsd,
+      toolsAvailable: primary.toolsAvailable ?? [],
+      nativeToolsExecuted: primary.toolCallsExecuted ?? [],
     },
     verifier: {
       modelId: verifier.modelId,

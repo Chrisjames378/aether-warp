@@ -56,6 +56,9 @@ export function IntegrationsHubModal({
 }: IntegrationsHubModalProps) {
   const [items, setItems] = useState<IntegrationStatusItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const statusRequestRef = useRef<AbortController | null>(null);
   const [milestonePct, setMilestonePct] = useState(50);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -74,24 +77,47 @@ export function IntegrationsHubModal({
   };
 
   const loadStatuses = async () => {
+    statusRequestRef.current?.abort();
+    const controller = new AbortController();
+    statusRequestRef.current = controller;
     setLoading(true);
     try {
-      const res = await fetch('/api/integrations/status');
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.items)) {
-        setItems(data.items);
+      const res = await fetch('/api/integrations/status', {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error(`Integration status request failed (HTTP ${res.status}).`);
+      const data: unknown = await res.json();
+      if (!data || typeof data !== 'object' || !Array.isArray((data as { items?: unknown }).items)) {
+        throw new Error('Integration status response had an unexpected format.');
       }
-    } catch {
-      // Non-blocking
+      if (!controller.signal.aborted) {
+        setItems((data as { items: IntegrationStatusItem[] }).items);
+        setLastRefreshedAt(new Date().toISOString());
+        setStatusError(null);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setStatusError(error instanceof Error ? error.message : 'Unable to refresh integration status.');
     } finally {
-      setLoading(false);
+      if (statusRequestRef.current === controller) {
+        statusRequestRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (isOpen) {
-      void loadStatuses();
-    }
+    if (!isOpen) return;
+    void loadStatuses();
+    const refreshTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadStatuses();
+    }, 30_000);
+    return () => {
+      window.clearInterval(refreshTimer);
+      statusRequestRef.current?.abort();
+      statusRequestRef.current = null;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -132,7 +158,7 @@ export function IntegrationsHubModal({
                 Unified Integrations &amp; Outreach Hub
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Live server integrations, webhook triggers, science feeds, and public pitch link
+                13 specialist engineers plus 15 registered provider roles; live runtime connections are reported separately
               </p>
             </div>
           </div>
@@ -147,6 +173,49 @@ export function IntegrationsHubModal({
         </div>
 
         <div className="p-6 max-h-[78vh] overflow-y-auto space-y-5">
+          {/* Free app hostname and gateway readiness */}
+          <section
+            aria-label="Aether Warp hosting and AI gateway"
+            className="rounded-xl border border-cyan-500/25 bg-gradient-to-br from-cyan-950/30 via-[#0b1120] to-[#070b17] p-4 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-300">
+                  Free project address
+                </p>
+                <h3 className="mt-1 text-sm font-semibold text-slate-100">
+                  Aether Warp on Vercel
+                </h3>
+                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  A verified Vercel-provided hostname is already attached to the main project. No paid domain registration is needed to open the app.
+                </p>
+              </div>
+              <a
+                href="https://aether-warp.vercel.app"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20 transition-colors"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open Aether Warp
+              </a>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-[#060913]/80 px-3 py-2 font-mono text-[11px] text-cyan-200 break-all">
+              https://aether-warp.vercel.app
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">App hostname</p>
+                <p className="mt-1 text-xs font-semibold text-slate-100">Verified · Vercel</p>
+                <p className="mt-1 text-[11px] text-slate-400">Free project subdomain attached to the main Aether Warp project.</p>
+              </div>
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-amber-300">Cloudflare AI Gateway</p>
+                <p className="mt-1 text-xs font-semibold text-slate-100">Provisioned · app routing off</p>
+                <p className="mt-1 text-[11px] text-slate-400">Custom Gateway hostname awaits a domain zone. Provider credentials and paid inference remain inactive.</p>
+              </div>
+            </div>
+          </section>
           {/* Public Showcase & Advertise Banner */}
           <div className="p-4 rounded-xl bg-[#0b1120] border border-cyan-500/30 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -192,9 +261,20 @@ export function IntegrationsHubModal({
           {/* Live Integration Actions & Diagnostics */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
-                Connected Stack &amp; Actions
-              </h3>
+              <div>
+                <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                  Integration Agent Roster &amp; Live Diagnostics
+                </h3>
+                <p className="mt-1 text-[10px] font-mono text-slate-500" role="status" aria-live="polite">
+                  App-side status refreshes every 30 seconds while this panel is open
+                  {lastRefreshedAt ? ` · last checked ${new Date(lastRefreshedAt).toLocaleTimeString()}` : ''}
+                </p>
+                {statusError && (
+                  <p className="mt-1 text-[11px] text-rose-300" role="alert">
+                    Refresh failed: {statusError}. Previous results are retained; retry when the server is available.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={loading}
@@ -219,14 +299,68 @@ export function IntegrationsHubModal({
                       </span>
                       <span
                         className={`text-[11px] font-mono shrink-0 ${
-                          item.configured ? 'text-emerald-400' : 'text-amber-300'
+                          item.healthState === 'healthy'
+                            ? 'text-emerald-400'
+                            : item.healthState === 'degraded' || item.healthState === 'blocked'
+                              ? 'text-rose-300'
+                              : 'text-amber-300'
                         }`}
+                        title={item.healthDetail || item.detail}
                       >
-                        {item.configured ? '● Connected' : '○ Local Mode'}
+                        {item.healthState === 'healthy'
+                          ? '● Verified'
+                          : item.healthState === 'degraded'
+                            ? '● Degraded'
+                            : item.healthState === 'stale'
+                              ? '◷ Verification stale'
+                              : item.healthState === 'blocked'
+                              ? '● Blocked'
+                              : item.healthState === 'disabled'
+                                ? '○ Not wired'
+                                : item.healthState === 'configured-unverified'
+                                  ? '◌ Configured · unverified'
+                                  : item.healthState === 'missing-config'
+                                    ? '○ Setup required'
+                                    : item.configured
+                                      ? '● Configured'
+                                      : '○ Local Mode'}
                       </span>
                     </div>
                     <p className="text-[11px] font-mono text-cyan-400">{item.mode}</p>
+                    {item.agentRole && (
+                      <>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-violet-300">
+                          Registered role · {item.agentRole}
+                        </p>
+                        <p className={`text-[10px] font-mono ${item.runtimeIntegrated === true ? 'text-emerald-300' : 'text-amber-300'}`}>
+                          {item.runtimeIntegrated === true
+                            ? 'App runtime · Integrated'
+                            : 'App runtime · Not connected (role registration only)'}
+                        </p>
+                      </>
+                    )}
+                    {item.capabilities && item.capabilities.length > 0 && (
+                      <p className="text-[10px] text-slate-400 leading-snug">
+                        Scope · {item.capabilities.join(' · ')}
+                      </p>
+                    )}
+                    {item.connectionScope && (
+                      <p className="text-[10px] text-slate-500">Access boundary · {item.connectionScope}</p>
+                    )}
+                    {item.approvalBoundary && (
+                      <p className="text-[10px] text-amber-300/80 leading-snug">
+                        Approval gate · {item.approvalBoundary}
+                      </p>
+                    )}
                     <p className="text-xs text-slate-400 leading-snug">{item.detail}</p>
+                    {item.healthState && item.healthDetail && (
+                      <p className="text-[10px] text-slate-500 leading-snug">
+                        {item.healthDetail}
+                        {item.lastVerifiedAt
+                          ? ` Last verified: ${new Date(item.lastVerifiedAt).toLocaleString()}.`
+                          : ''}
+                      </p>
+                    )}
                   </div>
 
                   {item.id === 'notion_sync' && (

@@ -1,10 +1,11 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { randomUUID } from 'node:crypto';
 import { HybridModelId } from '../src/shared/warpTypes';
 import {
   getModelCostRate,
   HybridCallResult,
   HybridRouterError,
   invokeSingleModel,
+  isModelRouteEligible,
 } from './hybridRouter';
 import {
   isModelConfiguredInEnv,
@@ -13,12 +14,24 @@ import {
   readValidEnvSecret,
 } from './providerConfig';
 import { providerResilience } from './resilience';
+import { calculateModelCostUsd } from './modelPricing';
+import { callOpenAiResponses } from './openAiResponses';
+import { callGeminiInteraction } from './geminiInteractions';
+import { calculateGeminiModelCostUsd } from './geminiPricing';
+import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
+import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
+import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
-  'openai-gpt-4o-mini',
-  'openai-gpt-4.1-mini',
-  'openai-gpt-4o',
-  'openai-o3-mini',
+  'openai-gpt-6.3-astra',
+  'openai-gpt-6.2-sol',
+  'openai-gpt-6.1-terra',
+  'openai-gpt-6-luna',
+  'gemini-3.8-flash',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
   'xai-grok-3-mini',
   'openrouter-auto',
   'groq-llama-3.3-70b',
@@ -30,9 +43,12 @@ const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'anthropic-claude-haiku',
   'anthropic-claude-sonnet',
   'mistral-large',
-  'ollama-local',
-  'gemini-3.1-flash-lite',
+  'openai-gpt-4o-mini',
+  'openai-gpt-4.1-mini',
+  'openai-gpt-4o',
+  'openai-o3-mini',
   'gemini-4-hydrogen-low',
+  'ollama-local',
 ];
 
 async function* iterateSseLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -57,7 +73,7 @@ async function* iterateSseLines(stream: ReadableStream<Uint8Array>): AsyncGenera
   }
 }
 
-export async function streamSingleModel(
+async function streamSingleModelInternal(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
@@ -80,6 +96,78 @@ export async function streamSingleModel(
       await new Promise((r) => setTimeout(r, 12));
     }
     return { ...res, latencyMs: Date.now() - started };
+  }
+
+  if (modelId.startsWith('openai-gpt-6')) {
+    const apiKey = readValidEnvSecret('OPENAI_API_KEY');
+    if (!apiKey) throw new HybridRouterError('OPENAI_API_KEY is unset.', 400);
+    if (!providerResilience.canExecute('OpenAI')) {
+      throw new HybridRouterError('Circuit breaker OPEN for OpenAI.', 503);
+    }
+
+    const gatewayEnvironment = readAiGatewayEnvironment();
+    const gatewayResult = resolveAiGatewayConfig(gatewayEnvironment);
+    if (gatewayEnvironment.enabled?.trim().toLowerCase() === 'true' && !gatewayResult.config) {
+      throw new HybridRouterError(
+        'Cloudflare AI Gateway is enabled but its server-only configuration is invalid or incomplete. Direct-provider fallback is blocked.',
+        503,
+      );
+    }
+
+    try {
+      const response = await callOpenAiResponses(
+        {
+          modelId,
+          providerModelId: cfg.targetModel!,
+          apiKey,
+          ...(gatewayResult.config
+            ? {
+                endpointUrl: `${gatewayResult.config.baseUrl}/responses`,
+                gatewayAuthToken: gatewayResult.config.token,
+              }
+            : {}),
+          prompt,
+          systemInstruction,
+        },
+        onToken,
+      );
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        costRate,
+        hasUsage ? undefined : tokens,
+        { cachedInputTokens: response.cachedInputTokens },
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
+      providerResilience.recordSuccess('OpenAI');
+      return {
+        text: `${response.text}${sourceBlock}`,
+        modelId,
+        provider: 'OpenAI',
+        tokens,
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedWebSearch,
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      providerResilience.recordFailure(
+        'OpenAI',
+        err instanceof Error ? err.message : 'Responses API stream failed',
+      );
+      throw err;
+    }
   }
 
   // OpenAI-compatible SSE streaming (OpenAI, xAI, Cohere, Together AI, OpenRouter, Groq, DeepSeek, Mistral)
@@ -110,6 +198,9 @@ export async function streamSingleModel(
         body: JSON.stringify({
           model: cfg.targetModel,
           stream: true,
+          ...(modelId.startsWith('openai-gpt-6')
+            ? { stream_options: { include_usage: true } }
+            : {}),
           messages: [
             { role: 'system', content: systemInstruction },
             { role: 'user', content: prompt },
@@ -125,6 +216,9 @@ export async function streamSingleModel(
       }
 
       let fullText = '';
+      let inputTokens: number | undefined;
+      let outputTokens: number | undefined;
+      let cachedInputTokens: number | undefined;
       for await (const line of iterateSseLines(res.body)) {
         if (!line.startsWith('data:')) continue;
         const raw = line.slice(5).trim();
@@ -132,7 +226,20 @@ export async function streamSingleModel(
         try {
           const parsed = JSON.parse(raw) as {
             choices?: Array<{ delta?: { content?: string } }>;
+            usage?: {
+              prompt_tokens?: number;
+              completion_tokens?: number;
+              prompt_tokens_details?: { cached_tokens?: number };
+            };
           };
+          if (
+            Number.isFinite(parsed.usage?.prompt_tokens) &&
+            Number.isFinite(parsed.usage?.completion_tokens)
+          ) {
+            inputTokens = parsed.usage?.prompt_tokens;
+            outputTokens = parsed.usage?.completion_tokens;
+            cachedInputTokens = parsed.usage?.prompt_tokens_details?.cached_tokens;
+          }
           const delta = parsed.choices?.[0]?.delta?.content ?? '';
           if (delta) {
             fullText += delta;
@@ -148,13 +255,28 @@ export async function streamSingleModel(
         throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
       }
       providerResilience.recordSuccess(cfg.provider);
-      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      const usagePresent =
+        Number.isFinite(inputTokens) && Number.isFinite(outputTokens);
+      const tokens = usagePresent
+        ? Number(inputTokens) + Number(outputTokens)
+        : Math.max(20, Math.round((prompt.length + finalText.length) / 4));
+      const cost = calculateModelCostUsd(
+        modelId,
+        usagePresent ? inputTokens : undefined,
+        usagePresent ? outputTokens : undefined,
+        costRate,
+        usagePresent ? undefined : tokens,
+        { cachedInputTokens },
+      );
       return {
         text: finalText,
         modelId,
         provider: cfg.provider,
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: usagePresent ? inputTokens : undefined,
+        outputTokens: usagePresent ? outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
@@ -233,7 +355,7 @@ export async function streamSingleModel(
     }
   }
 
-  // Google Gemini streaming
+  // Google Gemini Interactions API streaming
   if (modelId.startsWith('gemini-')) {
     const apiKey = readValidEnvSecret('GEMINI_API_KEY');
     if (!apiKey) throw new HybridRouterError('GEMINI_API_KEY is unset.', 400);
@@ -242,50 +364,55 @@ export async function streamSingleModel(
     }
 
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const actualModel = cfg.targetModel ?? 'gemini-4-hydrogen';
-      const thinkingLevel =
-        modelId === 'gemini-3.1-flash-lite'
-          ? ThinkingLevel.MINIMAL
-          : modelId === 'gemini-4-hydrogen-low'
-            ? ThinkingLevel.LOW
-            : modelId === 'gemini-4-hydrogen-medium'
-              ? ThinkingLevel.MEDIUM
-              : modelId === 'gemini-4-hydrogen-xhigh'
-                ? ThinkingLevel.XHIGH
-                : ThinkingLevel.HIGH;
-
-      const streamResp = await ai.models.generateContentStream({
-        model: actualModel,
-        contents: prompt,
-        config: {
+      const response = await callGeminiInteraction(
+        {
+          apiKey,
+          modelId,
+          providerModelId: cfg.targetModel ?? 'gemini-helium',
+          prompt,
           systemInstruction,
-          thinkingConfig: { thinkingLevel },
         },
-      });
-
-      let fullText = '';
-      for await (const chunk of streamResp) {
-        const delta = chunk.text ?? '';
-        if (delta) {
-          fullText += delta;
-          onToken(delta);
-        }
-      }
-      const finalText = fullText.trim();
-      if (!finalText) throw new HybridRouterError(`Model ${modelId} produced empty stream.`, 502);
+        onToken,
+      );
+      const hasUsage =
+        Number.isFinite(response.inputTokens) && Number.isFinite(response.outputTokens);
+      const tokens = hasUsage
+        ? Number(response.inputTokens) + Number(response.outputTokens)
+        : Math.max(20, Math.round((prompt.length + response.text.length) / 4));
+      const cost = calculateGeminiModelCostUsd(
+        modelId,
+        hasUsage ? response.inputTokens : undefined,
+        hasUsage ? response.outputTokens : undefined,
+        response.cachedInputTokens,
+        costRate,
+        tokens,
+      );
+      const sourceBlock = response.citations.length
+        ? `\n\nSources retrieved:\n${response.citations.map((citation) => `- ${citation.title}: ${citation.url}`).join('\n')}`
+        : '';
       providerResilience.recordSuccess('Google Gemini');
-      const tokens = Math.max(20, Math.round((prompt.length + finalText.length) / 4));
       return {
-        text: finalText,
+        text: `${response.text}${sourceBlock}`,
         modelId,
         provider: 'Google Gemini',
         tokens,
-        costUsd: Number(((tokens / 1000) * costRate).toFixed(4)),
+        inputTokens: hasUsage ? response.inputTokens : undefined,
+        outputTokens: hasUsage ? response.outputTokens : undefined,
+        costUsd: cost.costUsd,
+        costBasis: cost.basis,
+        citations: response.citations,
+        usedWebSearch: response.usedGoogleSearch,
+        googleSearchQueriesObserved: response.visibleGoogleSearchQueries,
+        costNote: response.usedGoogleSearch
+          ? 'Google Search grounding charges are separate from token charges; observed visible queries may not equal billable queries.'
+          : undefined,
         latencyMs: Date.now() - started,
       };
     } catch (err) {
-      providerResilience.recordFailure('Google Gemini', err instanceof Error ? err.message : 'Stream failure');
+      providerResilience.recordFailure(
+        'Google Gemini',
+        err instanceof Error ? err.message : 'Interactions API stream failure',
+      );
       throw err;
     }
   }
@@ -337,6 +464,38 @@ export async function streamSingleModel(
   throw new HybridRouterError(`Streaming unsupported for model: ${modelId}`, 400);
 }
 
+/**
+ * Capture stream execution metadata. Diagnostic streams delegate to the
+ * non-streaming router, which already records the underlying model call.
+ */
+export async function streamSingleModel(
+  modelId: HybridModelId,
+  prompt: string,
+  systemInstruction: string,
+  onToken: (delta: string) => void,
+  telemetryRequestId?: string,
+): Promise<HybridCallResult> {
+  const started = Date.now();
+  try {
+    const result = await streamSingleModelInternal(modelId, prompt, systemInstruction, onToken);
+    if (modelId !== 'local-echo' && modelId !== 'mock-reasoner') {
+      recordModelCallSuccess(result, telemetryRequestId);
+    }
+    return result;
+  } catch (error) {
+    if (modelId !== 'local-echo' && modelId !== 'mock-reasoner') {
+      recordModelCallFailure(
+        modelId,
+        MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown',
+        Date.now() - started,
+        error,
+        telemetryRequestId,
+      );
+    }
+    throw error;
+  }
+}
+
 export async function streamHybridModelWithFallback(
   preferredModel: HybridModelId,
   prompt: string,
@@ -352,7 +511,11 @@ export async function streamHybridModelWithFallback(
   for (const id of STREAM_FAILOVER_ORDER) {
     if (!ordered.includes(id)) ordered.push(id);
   }
-  if (options.allowOfflineFallback) {
+  if (shouldAllowOfflineDiagnosticFallback(
+    Boolean(options.allowOfflineFallback),
+    systemInstruction,
+    prompt,
+  )) {
     ordered.push('mock-reasoner', 'local-echo');
   }
 
@@ -364,13 +527,42 @@ export async function streamHybridModelWithFallback(
     );
   }
 
+  // Correlate every provider attempt in this fallback chain without retaining
+  // prompts, outputs, or provider error messages in telemetry.
+  const telemetryRequestId = randomUUID();
   let firstErr: Error | null = null;
+  let hasVerifiedCandidate = false;
   for (const candidate of candidates) {
+    // Streaming must apply the same exact provider-identity/capability gate
+    // as non-streaming dispatch; a configured key alone is not sufficient.
+    if (candidate !== 'local-echo' && candidate !== 'mock-reasoner'
+      && !(await isModelRouteEligible(candidate))) continue;
+    hasVerifiedCandidate = true;
+    let emittedOutput = false;
     try {
-      return await streamSingleModel(candidate, prompt, systemInstruction, onToken);
+      return await streamSingleModel(candidate, prompt, systemInstruction, (delta) => {
+        emittedOutput = true;
+        onToken(delta);
+      }, telemetryRequestId);
     } catch (err) {
-      if (!firstErr) firstErr = err instanceof Error ? err : new Error('Stream failed');
+      const candidateError = err instanceof Error ? err : new Error('Stream failed');
+      // Once bytes have reached the caller, switching providers would splice
+      // two independent model responses into one stream. Fail closed instead.
+      if (emittedOutput) {
+        throw new HybridRouterError(
+          `Streaming provider ${candidate} failed after output began; automatic fallback was stopped to prevent a mixed response.`,
+          502,
+        );
+      }
+      if (!firstErr) firstErr = candidateError;
     }
+  }
+
+  if (!hasVerifiedCandidate) {
+    throw new HybridRouterError(
+      'No configured and verified streaming model route is available. Check server-side provider keys, exact model IDs, and provider access before retrying.',
+      400,
+    );
   }
 
   throw new HybridRouterError(

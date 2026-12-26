@@ -71,29 +71,48 @@ const AUTO_ROUTE_PRESETS: Array<{
 }> = [
   {
     label: 'Simple Summary',
-    tierHint: 'GPT-4o Mini',
+    tierHint: 'GPT-6 Luna',
     prompt:
       'Summarize our current target star system distance and estimated transit time in one crisp sentence.',
   },
   {
     label: 'Coding Solver',
-    tierHint: 'o3-mini',
+    tierHint: 'GPT-6.2 Sol',
     prompt:
       'Write a clean TypeScript RK4 numerical integrator function that computes the Alcubierre-Lentz shift vector gradient along a radial grid from 0m to 100m.',
   },
   {
     label: 'Deep Proof',
-    tierHint: 'GPT-4o',
+    tierHint: 'GPT-6.3 Astra',
     prompt:
       'Provide a rigorous first-principles relativistic causality and thermal ablation architecture analysis for superluminal bow-shock mitigation during bubble collapse.',
   },
   {
     label: 'Standard Analysis',
-    tierHint: 'GPT-4.1 Mini',
+    tierHint: 'GPT-6.2 Sol',
     prompt:
       'Compare the internal Hawking bubble temperature and exotic fuel mass requirements at 10c versus 25c for our habitat ring shielding.',
   },
 ];
+
+function modelAvailabilityLabel(model: HybridModelDescriptor): string {
+  switch (model.availabilityState) {
+    case 'model-verified':
+      return '(Provider verified)';
+    case 'configured-unverified':
+      return '(Configured · not verified)';
+    case 'credential-missing':
+      return '(API key missing)';
+    case 'credential-rejected':
+      return '(API key rejected)';
+    case 'model-unavailable':
+      return '(Model unavailable)';
+    case 'offline':
+      return '(Offline diagnostic)';
+    default:
+      return model.available ? '(Configured)' : '(Fallback)';
+  }
+}
 
 const CONSENSUS_PRESETS = [
   'Evaluate Lentz positive-energy soliton stability and thermal bow-shock flux at current warp velocity.',
@@ -150,7 +169,7 @@ export function HybridModelsPanel({
   onAgentDispatched,
   onToast,
 }: HybridModelsPanelProps) {
-  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix' | 'fleet'>(
+  const [subView, setSubView] = useState<'autoroute' | 'consensus' | 'matrix' | 'fleet' | 'evaluation'>(
     'autoroute',
   );
 
@@ -163,6 +182,139 @@ export function HybridModelsPanel({
   );
   const [history, setHistory] = useState<AutoRouteResult[]>(initialRoutingHistory);
   const [togglingCycle, setTogglingCycle] = useState<number | null>(null);
+  // Model evaluation API credentials remain in component memory only.
+  const [evaluationToken, setEvaluationToken] = useState('');
+  const [evaluationPayload, setEvaluationPayload] = useState(JSON.stringify({
+    candidateModel: 'candidate-model-id',
+    baselineModel: 'baseline-model-id',
+    candidateSamples: [],
+    baselineSamples: [],
+    limits: { maxMeanCostUsd: 0.01, maxP95LatencyMs: 2000 },
+  }, null, 2));
+  const [evaluationHistory, setEvaluationHistory] = useState<{
+    capacity: number; retained: number; dropped: number; records: Array<Record<string, unknown>>;
+  } | null>(null);
+  const [evaluationBusy, setEvaluationBusy] = useState(false);
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
+  const [evaluationNotice, setEvaluationNotice] = useState<string | null>(null);
+  const [telemetryToken, setTelemetryToken] = useState('');
+  const [telemetryData, setTelemetryData] = useState<{
+    capacity: number; retained: number; dropped: number;
+    events: Array<{
+      id: string; requestId?: string; occurredAt: string; modelId: string; provider: string;
+      status: 'success' | 'error'; latencyMs: number; tokens: number | null;
+      inputTokens: number | null; outputTokens: number | null;
+      usageSource: string; estimatedCostUsd: number | null; costBasis: string | null;
+      errorClass?: string;
+    }>;
+  } | null>(null);
+  const [telemetryBusy, setTelemetryBusy] = useState(false);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+  const [toolAuditToken, setToolAuditToken] = useState('');
+  const [toolAuditData, setToolAuditData] = useState<{
+    status: string; generatedAt: string; capacity: number; retained: number; dropped: number;
+    events: Array<{ role: string; toolName: string; outcome: 'success' | 'denied' | 'error'; durationMs: number; occurredAt: string }>;
+  } | null>(null);
+  const [toolAuditBusy, setToolAuditBusy] = useState(false);
+  const [toolAuditError, setToolAuditError] = useState<string | null>(null);
+
+  const loadModelTelemetry = async () => {
+    if (!telemetryToken || telemetryBusy) {
+      setTelemetryError('Enter the server-side telemetry token first.');
+      return;
+    }
+    setTelemetryBusy(true);
+    setTelemetryError(null);
+    try {
+      const response = await fetch('/api/model-call-telemetry?limit=100', {
+        headers: { Authorization: `Bearer ${telemetryToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Telemetry request failed (${response.status})`);
+      setTelemetryData(data);
+    } catch (error) {
+      setTelemetryError(error instanceof Error ? error.message : 'Unable to load model telemetry.');
+    } finally {
+      setTelemetryBusy(false);
+    }
+  };
+
+  const loadNativeToolAudit = async () => {
+    if (!toolAuditToken || toolAuditBusy) {
+      setToolAuditError('Enter the server-side native-tool audit token first.');
+      return;
+    }
+    setToolAuditBusy(true);
+    setToolAuditError(null);
+    try {
+      const response = await fetch('/api/agents/tools/audit?limit=100', {
+        headers: { Authorization: `Bearer ${toolAuditToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Tool audit request failed (${response.status})`);
+      setToolAuditData(data);
+    } catch (error) {
+      setToolAuditError(error instanceof Error ? error.message : 'Unable to load native-tool audit.');
+    } finally {
+      setToolAuditBusy(false);
+    }
+  };
+
+  const loadEvaluationHistory = async () => {
+    if (!evaluationToken) {
+      setEvaluationError('Enter the server-side evaluation token first.');
+      return;
+    }
+    setEvaluationBusy(true);
+    setEvaluationError(null);
+    setEvaluationNotice(null);
+    try {
+      const response = await fetch('/api/model-evaluations?limit=25', {
+        headers: { Authorization: `Bearer ${evaluationToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `History request failed (${response.status})`);
+      setEvaluationHistory(data);
+      setEvaluationNotice('Evaluation history loaded from this server process.');
+    } catch (error) {
+      setEvaluationError(error instanceof Error ? error.message : 'Unable to load evaluation history.');
+    } finally {
+      setEvaluationBusy(false);
+    }
+  };
+
+  const submitModelEvaluation = async () => {
+    if (!evaluationToken || evaluationBusy) {
+      setEvaluationError('Enter the server-side evaluation token first.');
+      return;
+    }
+    setEvaluationBusy(true);
+    setEvaluationError(null);
+    setEvaluationNotice(null);
+    try {
+      const payload = JSON.parse(evaluationPayload);
+      const response = await fetch('/api/model-evaluations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${evaluationToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Evaluation submission failed (${response.status})`);
+      setEvaluationNotice(data.note || 'Evaluation recorded. Human review is still required.');
+      await loadEvaluationHistory();
+    } catch (error) {
+      setEvaluationError(error instanceof Error ? error.message : 'Invalid evaluation payload.');
+    } finally {
+      setEvaluationBusy(false);
+    }
+  };
+
 
   useEffect(() => {
     if (initialRoutingHistory.length > 0) {
@@ -176,9 +328,9 @@ export function HybridModelsPanel({
   // Consensus + Ensemble state
   const [mode, setMode] = useState<'dual-consensus' | 'single'>('dual-consensus');
   const [primaryModel, setPrimaryModel] =
-    useState<HybridModelId>('openai-gpt-4o-mini');
+    useState<HybridModelId>('openai-gpt-6.3-astra');
   const [verifierModel, setVerifierModel] =
-    useState<HybridModelId>('openai-gpt-4o');
+    useState<HybridModelId>('gemini-4-carbon');
   const [ensembleRole, setEnsembleRole] = useState<AgentRole>('Propulsion Physicist');
   const [consensusPrompt, setConsensusPrompt] = useState(CONSENSUS_PRESETS[0]);
   const [consensusRunning, setConsensusRunning] = useState(false);
@@ -675,10 +827,8 @@ export function HybridModelsPanel({
 
   const lightweightCount = history.filter(
     (h) =>
-      h.execution.modelId === 'openai-gpt-4o-mini' ||
-      h.execution.modelId === 'openai-gpt-4.1-mini' ||
-      h.execution.modelId === 'gemini-3.1-flash-lite' ||
-      h.execution.modelId === 'gemini-4-hydrogen-low' ||
+      h.execution.modelId === 'openai-gpt-6-luna' ||
+      h.execution.modelId === 'gemini-3.5-flash-lite' ||
       h.execution.modelId === 'groq-llama-3.3-70b' ||
       h.execution.modelId === 'anthropic-claude-haiku' ||
       h.execution.modelId === 'deepseek-chat' ||
@@ -687,13 +837,155 @@ export function HybridModelsPanel({
   ).length;
   const heavyCount = history.length - lightweightCount;
 
+  const providerVerifiedCount = models.filter((model) => model.availabilityState === 'model-verified').length;
+  const configuredUnverifiedCount = models.filter((model) => model.availabilityState === 'configured-unverified').length;
+  const currentModels = models.filter((model) => model.lifecycle === 'current' && !model.offline);
+  const featuredModels = (currentModels.length ? currentModels : models.filter((model) => !model.offline)).slice(0, 4);
+  const assignedModelIds = new Set(Object.values(agentModelMap));
+  const recentToolActivity = agentLogs
+    .filter((entry) => Array.isArray(entry.nativeToolsExecuted) && entry.nativeToolsExecuted.length > 0)
+    .slice(-6)
+    .reverse();
+  const executedToolCallCount = agentLogs.reduce(
+    (total, entry) => total + (Array.isArray(entry.nativeToolsExecuted) ? entry.nativeToolsExecuted.length : 0),
+    0,
+  );
+  const uniqueExecutedTools = new Set(
+    agentLogs.flatMap((entry) => Array.isArray(entry.nativeToolsExecuted) ? entry.nativeToolsExecuted : []),
+  );
+
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
+      {/* AI Model Intelligence Overview */}
+      <section className="rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-[#101b30] via-[#0b1120] to-[#080d18] p-3 sm:p-4 space-y-3 shadow-[0_12px_40px_rgba(8,145,178,0.08)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-cyan-300">
+              <Cpu className="w-4 h-4" />
+              <span className="text-[10px] font-mono uppercase tracking-[0.2em]">Aether Intelligence Layer</span>
+            </div>
+            <h2 className="mt-1 text-base sm:text-lg font-display font-semibold text-white">AI Model Command</h2>
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-400">
+              Task-aware model routing, specialist coverage and provider verification. Availability is not a quality score.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={probingStack}
+            onClick={() => void onRunLiveProbe()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[11px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw className={"h-3.5 w-3.5 " + (probingStack ? 'animate-spin' : '')} />
+            {probingStack ? 'Checking providers…' : 'Verify model access'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
+          <div className="rounded-xl border border-slate-800 bg-[#070d19]/80 p-2.5">
+            <p className="text-[10px] text-slate-500">Registered models</p>
+            <p className="mt-1 text-xl font-display font-semibold text-white tabular-nums">{models.length}</p>
+            <p className="text-[10px] text-slate-500">Catalogue entries</p>
+          </div>
+          <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/15 p-2.5">
+            <p className="text-[10px] text-slate-500">Provider verified</p>
+            <p className="mt-1 text-xl font-display font-semibold text-emerald-300 tabular-nums">{providerVerifiedCount}</p>
+            <p className="text-[10px] text-slate-500">Catalogue access checks · not inference</p>
+          </div>
+          <div className="rounded-xl border border-amber-500/20 bg-amber-950/10 p-2.5">
+            <p className="text-[10px] text-slate-500">Configured, unverified</p>
+            <p className="mt-1 text-xl font-display font-semibold text-amber-300 tabular-nums">{configuredUnverifiedCount}</p>
+            <p className="text-[10px] text-slate-500">Key presence is not proof</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#070d19]/80 p-2.5">
+            <p className="text-[10px] text-slate-500">Specialist coverage</p>
+            <p className="mt-1 text-xl font-display font-semibold text-cyan-300 tabular-nums">{AGENT_ROLES.length}</p>
+            <p className="text-[10px] text-slate-500">{assignedModelIds.size} models assigned</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {featuredModels.map((model) => {
+            const verified = model.availabilityState === 'model-verified';
+            const configured = model.availabilityState === 'configured-unverified';
+            const assignedCount = AGENT_ROLES.filter((role) => agentModelMap[role] === model.id).length;
+            return (
+              <div key={model.id} className="min-w-0 rounded-xl border border-slate-800/90 bg-[#070d19]/75 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-100">{model.label}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">{model.provider} · {model.tier}</p>
+                  </div>
+                  <span className={"shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-mono " + (verified ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : configured ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-slate-700 bg-slate-800/60 text-slate-400')}>
+                    {verified ? 'VERIFIED' : configured ? 'UNVERIFIED' : modelAvailabilityLabel(model).replace(/[()]/g, '')}
+                  </span>
+                </div>
+                <p className="mt-2 line-clamp-2 text-[10px] leading-relaxed text-slate-400">{model.description}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="rounded bg-slate-800/80 px-1.5 py-1 text-[9px] text-slate-300">{assignedCount} specialist{assignedCount === 1 ? '' : 's'}</span>
+                  {model.contextWindowTokens ? <span className="rounded bg-slate-800/80 px-1.5 py-1 text-[9px] text-slate-400">{(model.contextWindowTokens / 1_000_000).toFixed(2)}M context</span> : null}
+                  {(model.capabilities ?? []).slice(0, 3).map((capability) => (
+                    <span key={capability} className="rounded bg-cyan-950/40 px-1.5 py-1 text-[9px] text-cyan-200/80">{capability.replace(/-/g, ' ')}</span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            Model quality remains unscored until repeatable runs and human-reviewed labels exist. No synthetic accuracy ratings are shown.
+          </p>
+          <span className="text-[9px] font-mono text-slate-500">ROUTING: {routingStrategy.toUpperCase()}</span>
+        </div>
+      </section>
+
+      {/* Read-only native tool execution summary; never displays arguments or tool results. */}
+      <section className="rounded-xl border border-slate-800 bg-[#080e1a] p-3 space-y-2" aria-label="Native tool execution summary">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-cyan-300" />
+            <h3 className="text-[11px] font-semibold text-slate-200">Native Tool Activity</h3>
+          </div>
+          <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+            <span>{executedToolCallCount} logged calls</span>
+            <span className="text-slate-700">·</span>
+            <span>{uniqueExecutedTools.size} distinct tools</span>
+          </div>
+        </div>
+        {recentToolActivity.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {recentToolActivity.map((entry) => (
+              <div key={entry.id} className="min-w-0 rounded-lg border border-slate-800/80 bg-[#060913] px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="truncate font-medium text-cyan-200">{entry.agent}</span>
+                  <span className="shrink-0 font-mono text-slate-500">
+                    {Number.isFinite(Date.parse(entry.timestamp))
+                      ? new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : 'Time unavailable'}
+                  </span>
+                </div>
+                <p className="mt-1 break-words text-[10px] leading-relaxed text-slate-400">
+                  {entry.nativeToolsExecuted?.join(' · ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            No native tool calls are present in the current agent log window. Tool availability does not mean a tool was executed.
+          </p>
+        )}
+        <p className="text-[9px] leading-relaxed text-slate-600">
+          Summary uses agent execution logs only. Tool arguments and returned data are intentionally excluded; this is not a durable security audit log.
+        </p>
+      </section>
+
       {/* Sub-navigation */}
-      <div className="grid grid-cols-4 gap-1 bg-[#060913] p-1 rounded-lg border border-slate-800">
+      <div role="group" aria-label="AI operations views" className="flex gap-1 overflow-x-auto bg-[#060913] p-1 rounded-lg border border-slate-800">
         <button
           type="button"
           onClick={() => setSubView('autoroute')}
+          aria-pressed={subView === 'autoroute'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'autoroute'
               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -707,6 +999,7 @@ export function HybridModelsPanel({
         <button
           type="button"
           onClick={() => setSubView('consensus')}
+          aria-pressed={subView === 'consensus'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'consensus'
               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -720,6 +1013,7 @@ export function HybridModelsPanel({
         <button
           type="button"
           onClick={() => setSubView('matrix')}
+          aria-pressed={subView === 'matrix'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'matrix'
               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -727,12 +1021,27 @@ export function HybridModelsPanel({
           }`}
         >
           <GitBranch className="w-3 h-3 shrink-0" />
-          <span>13 Agents</span>
+          <span>{AGENT_ROLES.length} Agents</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubView('evaluation')}
+          aria-pressed={subView === 'evaluation'}
+          className={`py-1.5 px-1 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+            subView === 'evaluation'
+              ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          }`}
+        >
+          <Activity className="w-3 h-3 shrink-0" />
+          <span>Eval</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('fleet')}
+          aria-pressed={subView === 'fleet'}
           className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
             subView === 'fleet'
               ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
@@ -749,7 +1058,7 @@ export function HybridModelsPanel({
         <div className="px-3 py-2 rounded-xl bg-cyan-950/25 border border-cyan-500/40 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="text-cyan-300 font-semibold">
-              13-Stage Pipeline Active
+              {AGENT_ROLES.length}-Stage Pipeline Active
             </span>
             <span className="text-slate-300">
               {activeCycleStage ?? 'Initializing'}
@@ -1193,7 +1502,7 @@ export function HybridModelsPanel({
                 >
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.label} {m.available ? '(Ready)' : '(Failover)'}
+                      {m.label} {modelAvailabilityLabel(m)}
                     </option>
                   ))}
                 </select>
@@ -1213,7 +1522,7 @@ export function HybridModelsPanel({
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.label} {m.available ? '(Ready)' : '(Fallback)'}
+                        {m.label} {modelAvailabilityLabel(m)}
                       </option>
                     ))}
                   </select>
@@ -1323,6 +1632,25 @@ export function HybridModelsPanel({
                 </span>
                 <span>${ensembleResult.totalCostUsd.toFixed(4)} USD</span>
               </div>
+              {ensembleResult.workflowBudget && (
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-950/20 px-2.5 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-cyan-300 uppercase tracking-wider">Workflow Budget</span>
+                    <span className={ensembleResult.workflowBudget.exhausted ? 'text-amber-300' : 'text-emerald-300'}>
+                      {ensembleResult.workflowBudget.exhausted ? 'Capacity exhausted' : 'Within limits'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-slate-400 tabular-nums">
+                    <span>Committed: {ensembleResult.workflowBudget.committed.totalTokens.toLocaleString()} tokens</span>
+                    <span>Remaining: {ensembleResult.workflowBudget.remaining.totalTokens.toLocaleString()} tokens</span>
+                    <span>Tool calls: {ensembleResult.workflowBudget.committed.toolCalls} / {ensembleResult.workflowBudget.limits.maxToolCalls}</span>
+                    <span>Cost: ${ensembleResult.workflowBudget.committed.costUsd.toFixed(4)} / ${ensembleResult.workflowBudget.limits.maxCostUsd.toFixed(4)}</span>
+                  </div>
+                  <p className="text-[9px] leading-relaxed text-slate-500">
+                    Request-local usage estimate from provider reports; not a provider-enforced billing cap.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -1516,6 +1844,23 @@ export function HybridModelsPanel({
                 <p className="text-xs text-slate-200 leading-relaxed">
                   {agentDispatchResult.output}
                 </p>
+                <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-slate-300">Tools permitted:</span>{' '}
+                    {agentDispatchResult.toolsUsed?.length
+                      ? agentDispatchResult.toolsUsed.join(' · ')
+                      : 'None reported'}
+                  </p>
+                  <p className="text-[10px] text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-emerald-300">Tools actually executed:</span>{' '}
+                    {agentDispatchResult.nativeToolsExecuted?.length
+                      ? agentDispatchResult.nativeToolsExecuted.join(' · ')
+                      : 'None reported'}
+                  </p>
+                  <p className="text-[9px] text-slate-500">
+                    Permission does not mean execution. This view reports returned dispatch metadata, not an independent safety certification.
+                  </p>
+                </div>
               </div>
             )}
 
@@ -1537,6 +1882,20 @@ export function HybridModelsPanel({
                         <span>{item.modelId} · {item.latencyMs}ms</span>
                       </div>
                       <p className="text-[11px] text-slate-200 leading-snug">{item.output}</p>
+                      {item.toolsUsed.length > 0 && (
+                        <div className="pt-1 border-t border-slate-800 space-y-0.5">
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            <span className="text-slate-400 font-semibold">Tools available:</span>{' '}
+                            {item.toolsUsed.join(' · ')}
+                          </p>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            <span className="text-emerald-400 font-semibold">Tools executed:</span>{' '}
+                            {item.nativeToolsExecuted?.length
+                              ? item.nativeToolsExecuted.join(' · ')
+                              : 'None'}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1574,7 +1933,7 @@ export function HybridModelsPanel({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <select
-                        value={agentModelMap[role] ?? 'openai-gpt-4o-mini'}
+                        value={agentModelMap[role] ?? 'openai-gpt-6.2-sol'}
                         disabled={savingMatrix}
                         onChange={(e) =>
                           void handleAgentModelChange(role, e.target.value as HybridModelId)
@@ -1645,6 +2004,229 @@ export function HybridModelsPanel({
           </div>
 
           <AgentEfficiencyChart agentLogs={agentLogs} />
+        </div>
+      )}
+
+      {subView === 'evaluation' && (
+        <div className="flex-1 flex flex-col gap-3 overflow-y-auto pr-1">
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-violet-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Model Quality Evaluation</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Submit independently measured candidate and baseline samples. At least five samples per model are required. Safety failures block promotion; passing results are recommendations only and never change active routing.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server evaluation token · kept in this panel's memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={evaluationToken}
+                onChange={(event) => setEvaluationToken(event.target.value)}
+                placeholder="Paste MODEL_EVALUATION_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-violet-400"
+              />
+            </label>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Evaluation payload · JSON
+              <textarea
+                value={evaluationPayload}
+                onChange={(event) => setEvaluationPayload(event.target.value)}
+                rows={12}
+                spellCheck={false}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-[10px] font-mono text-slate-200 outline-none focus:border-violet-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={evaluationBusy || !evaluationToken}
+                onClick={() => void submitModelEvaluation()}
+                className="px-3 py-2 rounded-lg bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {evaluationBusy ? 'Working…' : 'Submit evaluation'}
+              </button>
+              <button
+                type="button"
+                disabled={evaluationBusy || !evaluationToken}
+                onClick={() => void loadEvaluationHistory()}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-300 text-[11px] disabled:opacity-40"
+              >
+                Load history
+              </button>
+              <button
+                type="button"
+                onClick={() => { setEvaluationToken(''); setEvaluationHistory(null); setEvaluationNotice(null); setEvaluationError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {evaluationError && <p role="alert" className="text-[10px] text-rose-300">{evaluationError}</p>}
+            {evaluationNotice && <p role="status" className="text-[10px] text-emerald-300">{evaluationNotice}</p>}
+          </section>
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cyan-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Live Model Operations Telemetry</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Read-only request history from standard and streaming model calls. Attempts sharing a request ID belong to the same fallback chain. Prompts and responses are never shown or stored here; usage provenance and estimated cost remain distinct.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server telemetry token · panel memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={telemetryToken}
+                onChange={(event) => setTelemetryToken(event.target.value)}
+                placeholder="Paste MODEL_CALL_TELEMETRY_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-cyan-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={telemetryBusy || !telemetryToken}
+                onClick={() => void loadModelTelemetry()}
+                className="px-3 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {telemetryBusy ? 'Loading…' : 'Refresh telemetry'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setTelemetryToken(''); setTelemetryData(null); setTelemetryError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {telemetryError && <p role="alert" className="text-[10px] text-rose-300">{telemetryError}</p>}
+            {telemetryData && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Retained</p><p className="text-sm font-mono text-cyan-200">{telemetryData.retained}/{telemetryData.capacity}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Dropped</p><p className="text-sm font-mono text-amber-200">{telemetryData.dropped}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Successes</p><p className="text-sm font-mono text-emerald-200">{telemetryData.events.filter((event) => event.status === 'success').length}</p></div>
+                </div>
+                {telemetryData.events.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No model calls recorded in this server process yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
+                    {telemetryData.events.slice().reverse().map((event) => (
+                      <div key={event.id} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-slate-200 truncate">{event.modelId}</span>
+                          <span className={`text-[9px] font-mono ${event.status === 'success' ? 'text-emerald-300' : 'text-rose-300'}`}>{event.status.toUpperCase()}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] font-mono text-slate-400">
+                          <span>{event.provider}</span>
+                          <span>{event.latencyMs} ms</span>
+                          <span>{event.tokens ?? '—'} tokens ({event.usageSource})</span>
+                          <span>In {event.inputTokens ?? '—'} / Out {event.outputTokens ?? '—'}</span>
+                          <span>Est. ${event.estimatedCostUsd == null ? '—' : event.estimatedCostUsd.toFixed(5)} USD</span>
+                        </div>
+                        <p className="text-[9px] text-slate-600">{new Date(event.occurredAt).toLocaleString()} · {event.errorClass ? `Error class: ${event.errorClass}` : `Cost basis: ${event.costBasis ?? 'unavailable'}`}</p>
+                        {event.requestId && <p className="text-[9px] font-mono text-cyan-500/80" title={`Full request ID: ${event.requestId}`}>Fallback request · {event.requestId.slice(0, 12)}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+          <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+              <h3 className="text-xs font-semibold text-slate-100">Native Agent Tool Audit</h3>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              Read-only metadata for role-scoped tool calls: allowed outcomes, denials and errors. Tool arguments and returned data are excluded. This audit is bounded to the current server process.
+            </p>
+            <label className="block text-[10px] font-mono text-slate-400">
+              Server audit token · panel memory only
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={toolAuditToken}
+                onChange={(event) => setToolAuditToken(event.target.value)}
+                placeholder="Paste NATIVE_TOOL_AUDIT_TOKEN"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-[#0c1220] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={toolAuditBusy || !toolAuditToken}
+                onClick={() => void loadNativeToolAudit()}
+                className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-emerald-200 text-[11px] font-semibold disabled:opacity-40"
+              >
+                {toolAuditBusy ? 'Loading…' : 'Refresh tool audit'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setToolAuditToken(''); setToolAuditData(null); setToolAuditError(null); }}
+                className="px-3 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11px]"
+              >
+                Clear token
+              </button>
+            </div>
+            {toolAuditError && <p role="alert" className="text-[10px] text-rose-300">{toolAuditError}</p>}
+            {toolAuditData && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Retained</p><p className="text-sm font-mono text-emerald-200">{toolAuditData.retained}/{toolAuditData.capacity}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Dropped</p><p className="text-sm font-mono text-amber-200">{toolAuditData.dropped}</p></div>
+                  <div className="rounded-lg bg-[#0c1220] p-2"><p className="text-[9px] text-slate-500">Denied</p><p className="text-sm font-mono text-rose-200">{toolAuditData.events.filter((event) => event.outcome === 'denied').length}</p></div>
+                </div>
+                {toolAuditData.events.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No native tool events retained in this server process yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+                    {toolAuditData.events.slice().reverse().map((event, index) => (
+                      <div key={`${event.occurredAt}-${event.role}-${event.toolName}-${index}`} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-slate-200 truncate">{event.role} · {event.toolName}</span>
+                          <span className={`text-[9px] font-mono ${event.outcome === 'success' ? 'text-emerald-300' : event.outcome === 'denied' ? 'text-amber-300' : 'text-rose-300'}`}>{event.outcome.toUpperCase()}</span>
+                        </div>
+                        <p className="text-[9px] font-mono text-slate-500">{event.durationMs} ms · {new Date(event.occurredAt).toLocaleString()}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+          {evaluationHistory && (
+            <section className="p-3 rounded-xl bg-[#060913] border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>Process-local history</span>
+                <span>{evaluationHistory.retained}/{evaluationHistory.capacity} retained · {evaluationHistory.dropped} dropped</span>
+              </div>
+              {evaluationHistory.records.length === 0 ? (
+                <p className="text-[11px] text-slate-500">No evaluations recorded in this process.</p>
+              ) : evaluationHistory.records.slice().reverse().map((record, index) => {
+                const decision = record.decision as { status?: string; reason?: string; candidate?: { qualityScore?: number; meanLatencyMs?: number; meanCostUsd?: number } } | undefined;
+                return (
+                  <div key={String(record.id ?? index)} className="p-2 rounded-lg bg-[#0c1220] border border-slate-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-slate-200 truncate">{String(record.candidateModel ?? 'Candidate')} vs {String(record.baselineModel ?? 'Baseline')}</span>
+                      <span className={`text-[9px] font-mono ${decision?.status === 'promotion-candidate' ? 'text-emerald-300' : decision?.status === 'blocked' ? 'text-rose-300' : 'text-amber-300'}`}>{decision?.status ?? 'unknown'}</span>
+                    </div>
+                    <p className="text-[9px] text-slate-500">{decision?.reason ?? 'No decision details.'}</p>
+                    <p className="text-[9px] font-mono text-slate-400">Quality {decision?.candidate?.qualityScore ?? '—'} · {decision?.candidate?.meanLatencyMs ?? '—'} ms · ${decision?.candidate?.meanCostUsd ?? '—'}</p>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          <p className="text-[9px] leading-relaxed text-slate-600">
+            History is memory-only and resets when the server process restarts. It is not a durable audit record. Configure the token on the server only; never put it in public client configuration or source control.
+          </p>
         </div>
       )}
 

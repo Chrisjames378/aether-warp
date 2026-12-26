@@ -52,6 +52,10 @@ export const STAR_SYSTEMS: StarSystem[] = [
 export type HybridStrategy = 'eco' | 'balanced' | 'rigor' | 'custom';
 
 export type HybridModelId =
+  | 'openai-gpt-6.3-astra'
+  | 'openai-gpt-6.2-sol'
+  | 'openai-gpt-6.1-terra'
+  | 'openai-gpt-6-luna'
   | 'openai-gpt-4o-mini'
   | 'openai-gpt-4.1-mini'
   | 'openai-gpt-4o'
@@ -67,12 +71,14 @@ export type HybridModelId =
   | 'xai-grok-3-mini'
   | 'cohere-command-r-plus'
   | 'together-mixtral-8x22b'
-  | 'gemini-3.1-flash-lite'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
   | 'gemini-4-hydrogen-low'
   | 'gemini-4-hydrogen-medium'
   | 'gemini-4-hydrogen-high'
   | 'gemini-4-hydrogen-xhigh'
   | 'gemini-4-neon'
+  | 'gemini-helium'
   | 'gemini-4-carbon'
   | 'gemini-4-argon'
   | 'ollama-local'
@@ -225,6 +231,27 @@ export interface HybridModelDescriptor {
   description: string;
   available: boolean;
   offline?: boolean;
+  lifecycle?: 'current' | 'legacy' | 'preview';
+  availabilityState?:
+    | 'offline'
+    | 'credential-missing'
+    | 'configured-unverified'
+    | 'model-verified'
+    | 'model-unavailable'
+    | 'credential-rejected';
+  inputUsdPerMillion?: number;
+  outputUsdPerMillion?: number;
+  cachedInputUsdPerMillion?: number;
+  longContextThresholdTokens?: number;
+  longInputUsdPerMillion?: number;
+  longOutputUsdPerMillion?: number;
+  longCachedInputUsdPerMillion?: number;
+  maxInputTokens?: number;
+  pricingSource?: string;
+  pricingVerifiedAt?: string;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  capabilities?: string[];
 }
 
 export interface AgentLogEntry {
@@ -238,6 +265,8 @@ export interface AgentLogEntry {
   tokens: number;
   costUsd: number;
   costNzd: number;
+  toolsAvailable?: string[];
+  nativeToolsExecuted?: string[];
   error?: boolean;
 }
 
@@ -436,13 +465,33 @@ export interface OutreachDispatchRecord {
   createdAt: string;
 }
 
+export type IntegrationHealthState =
+  | 'disabled'
+  | 'missing-config'
+  | 'configured-unverified'
+  | 'healthy'
+  | 'stale'
+  | 'degraded'
+  | 'blocked';
+
+export type IntegrationVerification = 'not-run' | 'passed' | 'failed';
+
 export interface IntegrationStatusItem {
   id: string;
   name: string;
-  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet';
+  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet' | 'Platform';
   configured: boolean;
   mode: string;
   detail: string;
+  healthState?: IntegrationHealthState;
+  verification?: IntegrationVerification;
+  healthDetail?: string;
+  lastVerifiedAt?: string | null;
+  agentRole?: string;
+  capabilities?: string[];
+  approvalBoundary?: string;
+  connectionScope?: string;
+  runtimeIntegrated?: boolean;
 }
 
 export interface ScheduledCycleSlot {
@@ -487,6 +536,16 @@ export interface MissionSnapshot {
   flightState?: LiveFlightState;
   alerts?: AlertEvent[];
   routePlan?: MultiLegRoutePlan | null;
+  agentCycleJournal?: Array<{
+    cycleId: string;
+    status: 'running' | 'completed' | 'failed' | 'interrupted';
+    startedAt: string;
+    updatedAt: string;
+    completedStages: string[];
+    activeStage: string | null;
+    lastError?: string;
+    recoveredAt?: string;
+  }>;
 }
 
 export interface HybridConsensusResult {
@@ -552,6 +611,25 @@ export interface FleetDeployReport {
   warnings: string[];
 }
 
+export interface AgentWorkflowBudgetUsage {
+  totalTokens: number;
+  toolCalls: number;
+  costUsd: number;
+}
+
+export interface AgentWorkflowBudgetSnapshot {
+  limits: {
+    maxTotalTokens: number;
+    maxToolCalls: number;
+    maxCostUsd: number;
+  };
+  committed: AgentWorkflowBudgetUsage;
+  reserved: AgentWorkflowBudgetUsage;
+  remaining: AgentWorkflowBudgetUsage;
+  exhausted: boolean;
+  activeReservations: number;
+}
+
 export interface EnsembleRunResult {
   role: AgentRole;
   prompt: string;
@@ -566,6 +644,8 @@ export interface EnsembleRunResult {
     tokens: number;
     latencyMs: number;
     costUsd: number;
+    toolsAvailable?: string[];
+    nativeToolsExecuted?: string[];
   };
   verifier: {
     modelId: HybridModelId;
@@ -578,6 +658,7 @@ export interface EnsembleRunResult {
   totalCostUsd: number;
   totalCostNzd: number;
   timestamp: string;
+  workflowBudget?: AgentWorkflowBudgetSnapshot;
 }
 
 export interface AgentDispatchResult {
@@ -590,6 +671,7 @@ export interface AgentDispatchResult {
   costUsd: number;
   costNzd: number;
   toolsUsed: string[];
+  nativeToolsExecuted?: string[];
   memoryDepth: number;
   log?: AgentLogEntry;
   timestamp: string;
