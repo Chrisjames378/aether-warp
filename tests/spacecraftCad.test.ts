@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createBlueprintSheetLayout,
   formatScaledEnvelope,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -24,6 +25,20 @@ test('engineering scale conversion uses physical dimensions rather than a decora
     lengthMm: 568, widthMm: 144, heightMm: 96,
   });
   assert.throws(() => metresToDrawingMillimetres(142, 0));
+});
+
+
+test('blueprint SVG sheet dimensions preserve selected physical scale and custom margins', () => {
+  const top = createBlueprintSheetLayout({ lengthM: 142, widthM: 36, heightM: 24 }, 'top', 250);
+  assert.equal(top.modelWidthMm, 568);
+  assert.equal(top.modelHeightMm, 144);
+  assert.equal(top.widthMm, 618);
+  assert.equal(top.heightMm, 214);
+  const front = createBlueprintSheetLayout({ lengthM: 142, widthM: 36, heightM: 24 }, 'front', 100);
+  assert.equal(front.modelWidthMm, 360);
+  assert.equal(front.modelHeightMm, 240);
+  assert.throws(() => createBlueprintSheetLayout({ lengthM: 142, widthM: 36, heightM: 24 }, 'top', 0));
+  assert.throws(() => createBlueprintSheetLayout({ lengthM: 142, widthM: 36, heightM: 24 }, 'top', 250, 1));
 });
 
 test('GLB header validation rejects malformed, wrong-version and mismatched-length files', () => {

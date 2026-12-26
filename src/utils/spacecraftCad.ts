@@ -35,6 +35,20 @@ export function formatScaledEnvelope(dimensions: SpacecraftDimensions, scale: nu
   };
 }
 
+
+export type BlueprintView = 'top' | 'side' | 'front';
+
+/** Return a custom physical SVG sheet in millimetres, with the envelope at 1:scale. */
+export function createBlueprintSheetLayout(dimensions: SpacecraftDimensions, view: BlueprintView, scale: number, marginMm = 25, titleBandMm = 20) {
+  const valid = validateSpacecraftDimensions(dimensions);
+  if (!Number.isFinite(marginMm) || marginMm < 5 || marginMm > 100) throw new Error('Blueprint margin must be between 5 and 100 mm.');
+  if (!Number.isFinite(titleBandMm) || titleBandMm < 10 || titleBandMm > 100) throw new Error('Blueprint title band must be between 10 and 100 mm.');
+  const pair = view === 'front' ? [valid.widthM, valid.heightM] : view === 'side' ? [valid.lengthM, valid.heightM] : [valid.lengthM, valid.widthM];
+  const modelWidthMm = metresToDrawingMillimetres(pair[0], scale);
+  const modelHeightMm = metresToDrawingMillimetres(pair[1], scale);
+  return { widthMm: modelWidthMm + marginMm * 2, heightMm: modelHeightMm + marginMm * 2 + titleBandMm, x: marginMm, y: marginMm, modelWidthMm, modelHeightMm, marginMm, titleBandMm, dimensionA: pair[0], dimensionB: pair[1] };
+}
+
 /** Validate the binary glTF 2.0 header before passing untrusted bytes to GLTFLoader. */
 export function validateGlbBinary(buffer: ArrayBuffer) {
   if (buffer.byteLength < 12) return { valid: false, reason: 'The GLB file is truncated (header is incomplete).' };
