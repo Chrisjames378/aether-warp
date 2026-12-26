@@ -29,7 +29,7 @@ function cleanError(value: unknown): string | undefined {
   return value.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
 }
 
-function validCheckpoint(value: unknown): value is AgentCycleCheckpoint {
+export function isValidAgentCycleCheckpoint(value: unknown): value is AgentCycleCheckpoint {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   const allowed = ['cycleId', 'status', 'startedAt', 'updatedAt', 'completedStages', 'activeStage', 'lastError', 'recoveredAt'];
@@ -60,7 +60,7 @@ export function recoverAgentCycleJournal(value: unknown, recoveredAt = new Date(
   recoveredCycleIds: string[];
 } {
   if (!validTimestamp(recoveredAt)) throw new TypeError('Invalid agent cycle recovery timestamp.');
-  const source = Array.isArray(value) ? value.filter(validCheckpoint).slice(-MAX_JOURNAL_ENTRIES) : [];
+  const source = Array.isArray(value) ? value.filter(isValidAgentCycleCheckpoint).slice(-MAX_JOURNAL_ENTRIES) : [];
   const seen = new Set<string>();
   const entries = source.filter((entry) => {
     if (seen.has(entry.cycleId)) return false;
