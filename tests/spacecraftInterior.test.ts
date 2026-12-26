@@ -59,3 +59,37 @@ test('portal resolution distinguishes matched, missing and unmapped portal geome
     { portalId: 'logical-link', fromRoomId: 'crew-quarters', toRoomId: 'galley', matchedMeshPath: null, missingMeshPath: null, geometryStatus: 'unmapped' },
   ]);
 });
+
+
+test('interior route finder returns deterministic logical and geometry-linked routes', async () => {
+  const { findCadInteriorRoute, resolveCadInteriorPortals } = await import('../src/utils/spacecraftInterior');
+  const metadata = validateCadInteriorMetadata({
+    ...sample,
+    rooms: [
+      ...sample.rooms,
+      { id: 'lab', name: 'Science lab', deckId: 'deck-01', meshPaths: ['Habitation / Lab'], walkableBounds: { min: { x: 4, y: 0, z: -3 }, max: { x: 6, y: 2.4, z: 3 } } },
+    ],
+    portals: [
+      sample.portals[0],
+      { id: 'door-galley-lab', fromRoomId: 'galley', toRoomId: 'lab', meshPath: 'Habitation / Door 02' },
+    ],
+  });
+  const resolutions = resolveCadInteriorPortals(metadata, [{ path: 'Habitation / Door 01' }]);
+  assert.deepEqual(findCadInteriorRoute(metadata, 'crew-quarters', 'galley', resolutions), {
+    roomIds: ['crew-quarters', 'galley'], portalIds: ['door-crew-galley'], portalGeometryStatus: 'matched',
+  });
+  assert.equal(findCadInteriorRoute(metadata, 'crew-quarters', 'lab', resolutions), null);
+  assert.deepEqual(findCadInteriorRoute(metadata, 'crew-quarters', 'lab', resolutions, 'logical'), {
+    roomIds: ['crew-quarters', 'galley', 'lab'], portalIds: ['door-crew-galley', 'door-galley-lab'], portalGeometryStatus: 'unverified',
+  });
+});
+
+test('interior route finder handles same-room and unknown-room requests', async () => {
+  const { findCadInteriorRoute, resolveCadInteriorPortals } = await import('../src/utils/spacecraftInterior');
+  const metadata = validateCadInteriorMetadata(sample);
+  const resolutions = resolveCadInteriorPortals(metadata, []);
+  assert.deepEqual(findCadInteriorRoute(metadata, 'crew-quarters', 'crew-quarters', resolutions), {
+    roomIds: ['crew-quarters'], portalIds: [], portalGeometryStatus: 'not-required',
+  });
+  assert.equal(findCadInteriorRoute(metadata, 'unknown', 'galley', resolutions), null);
+});

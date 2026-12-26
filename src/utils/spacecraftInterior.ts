@@ -162,3 +162,67 @@ export function resolveCadInteriorPortals(
     };
   });
 }
+
+
+export interface CadInteriorRoute {
+  roomIds: string[];
+  portalIds: string[];
+  portalGeometryStatus: 'matched' | 'unverified' | 'not-required';
+}
+
+/**
+ * Find a deterministic room route. Geometry-linked mode only traverses portals
+ * whose declared mesh paths resolve in the imported GLB hierarchy. This does
+ * not establish door operability, clearances or collision-free traversal.
+ */
+export function findCadInteriorRoute(
+  metadata: CadInteriorMetadata,
+  fromRoomId: string,
+  toRoomId: string,
+  portalResolutions: readonly CadInteriorPortalResolution[],
+  mode: 'logical' | 'geometry-linked' = 'geometry-linked',
+): CadInteriorRoute | null {
+  const roomIds = new Set(metadata.rooms.map((room) => room.id));
+  if (!roomIds.has(fromRoomId) || !roomIds.has(toRoomId)) return null;
+  if (fromRoomId === toRoomId) return { roomIds: [fromRoomId], portalIds: [], portalGeometryStatus: 'not-required' };
+
+  const resolutionById = new Map(portalResolutions.map((resolution) => [resolution.portalId, resolution]));
+  const adjacency = new Map<string, Array<{ roomId: string; portalId: string; matched: boolean }>>();
+  for (const roomId of roomIds) adjacency.set(roomId, []);
+  for (const portal of metadata.portals) {
+    const matched = resolutionById.get(portal.id)?.geometryStatus === 'matched';
+    if (mode === 'geometry-linked' && !matched) continue;
+    adjacency.get(portal.fromRoomId)?.push({ roomId: portal.toRoomId, portalId: portal.id, matched });
+    adjacency.get(portal.toRoomId)?.push({ roomId: portal.fromRoomId, portalId: portal.id, matched });
+  }
+
+  const queue = [fromRoomId];
+  const previous = new Map<string, { roomId: string; portalId: string }>();
+  const visited = new Set([fromRoomId]);
+  while (queue.length) {
+    const current = queue.shift()!;
+    for (const edge of adjacency.get(current) ?? []) {
+      if (visited.has(edge.roomId)) continue;
+      visited.add(edge.roomId);
+      previous.set(edge.roomId, { roomId: current, portalId: edge.portalId });
+      if (edge.roomId === toRoomId) {
+        const routeRooms = [toRoomId];
+        const routePortals: string[] = [];
+        let cursor = toRoomId;
+        while (cursor !== fromRoomId) {
+          const step = previous.get(cursor);
+          if (!step) return null;
+          routePortals.push(step.portalId);
+          cursor = step.roomId;
+          routeRooms.push(cursor);
+        }
+        routeRooms.reverse();
+        routePortals.reverse();
+        const allMatched = routePortals.every((id) => resolutionById.get(id)?.geometryStatus === 'matched');
+        return { roomIds: routeRooms, portalIds: routePortals, portalGeometryStatus: allMatched ? 'matched' : 'unverified' };
+      }
+      queue.push(edge.roomId);
+    }
+  }
+  return null;
+}
