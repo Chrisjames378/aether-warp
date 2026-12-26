@@ -22,6 +22,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const [scale, setScale] = useState(250);
   const [blueprints, setBlueprints] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
+  const [firstPerson, setFirstPerson] = useState(false);
   const [graphicsError, setGraphicsError] = useState('');
   const [modelData, setModelData] = useState<ArrayBuffer | null>(null);
   const [modelName, setModelName] = useState('');
@@ -132,12 +133,29 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     importedRoot.visible = Boolean(modelData) && mode !== 'exploded';
     if (mode === 'interior') {
       const deckY = deck === 'bridge' ? 2.5 : deck === 'habitation' ? -0.2 : deck === 'engineering' ? -2.5 : -1.2;
-      camera.position.set(5, deckY + 2, 13);
-      controls.target.set(0, deckY, 0);
+      camera.position.set(0, deckY + 1.05, 10);
+      controls.target.set(0, deckY + 1.05, 0);
       controls.update();
     }
     let raf = 0;
     let disposed = false;
+    const pressed = new Set<string>();
+    const clock = new THREE.Clock();
+    const movementKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+      const keyName = event.key.toLowerCase();
+      if (mode === 'interior' && firstPerson && movementKeys.has(keyName)) {
+        event.preventDefault();
+        pressed.add(keyName);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => pressed.delete(event.key.toLowerCase());
+    const onBlur = () => pressed.clear();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     const resize = () => {
       if (!host.clientWidth || !host.clientHeight) return;
       camera.aspect = host.clientWidth / host.clientHeight;
@@ -147,12 +165,35 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     const observer = new ResizeObserver(resize); observer.observe(host);
     const tick = () => {
       if (disposed) return;
+      const delta = Math.min(clock.getDelta(), 0.05);
       if (autoRotate) exterior.rotation.y += 0.0025;
+      if (mode === 'interior' && firstPerson && pressed.size) {
+        const forward = camera.getWorldDirection(new THREE.Vector3());
+        forward.y = 0;
+        forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+        const movement = new THREE.Vector3();
+        if (pressed.has('w') || pressed.has('arrowup')) movement.add(forward);
+        if (pressed.has('s') || pressed.has('arrowdown')) movement.sub(forward);
+        if (pressed.has('d') || pressed.has('arrowright')) movement.add(right);
+        if (pressed.has('a') || pressed.has('arrowleft')) movement.sub(right);
+        if (movement.lengthSq() > 0) {
+          movement.normalize().multiplyScalar(4.2 * delta);
+          const nextX = THREE.MathUtils.clamp(camera.position.x + movement.x, -2.25, 2.25);
+          const nextZ = THREE.MathUtils.clamp(camera.position.z + movement.z, -11, 11);
+          const applied = new THREE.Vector3(nextX - camera.position.x, 0, nextZ - camera.position.z);
+          camera.position.add(applied);
+          controls.target.add(applied);
+        }
+      }
       controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
     tick();
     return () => {
       disposed = true; cancelAnimationFrame(raf); observer.disconnect(); controls.dispose();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
@@ -163,7 +204,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       renderer.dispose();
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
     };
-  }, [isOpen, blueprints, mode, deck, autoRotate, modelData]);
+  }, [isOpen, blueprints, mode, deck, autoRotate, modelData, firstPerson]);
 
   const drawingData = useMemo(() => {
     const dims = drawing === 'front' ? [dimensions.widthM, dimensions.heightM] : drawing === 'side' ? [dimensions.lengthM, dimensions.heightM] : [dimensions.lengthM, dimensions.widthM];
@@ -228,6 +269,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 p-3">
           {(['exterior', 'interior', 'cutaway', 'exploded'] as ViewMode[]).map((v) => <button key={v} type="button" onClick={() => { setMode(v); setBlueprints(false); }} className={`rounded-lg border px-3 py-2 text-[11px] capitalize ${mode === v && !blueprints ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{v === 'cutaway' ? 'Hull cutaway' : v === 'exploded' ? 'Exploded view' : v}</button>)}
           <button type="button" onClick={() => setBlueprints((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-slate-300"><Ruler className="h-3.5 w-3.5" />{blueprints ? 'Back to 3D' : 'Scaled blueprints'}</button>
+          {!blueprints && mode === 'interior' && <button type="button" aria-pressed={firstPerson} onClick={() => setFirstPerson((v) => !v)} className={`rounded-lg border px-3 py-2 text-[11px] ${firstPerson ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{firstPerson ? 'Exit walk mode' : 'Walk interior · WASD'}</button>}
           {!blueprints && <button type="button" onClick={() => setAutoRotate((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-[11px] text-cyan-200"><RotateCcw className="h-3.5 w-3.5" />{autoRotate ? 'Stop orbit' : '360° auto orbit'}</button>}
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_290px]">
@@ -245,11 +287,11 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
                 <g fill="#a5e9fa" fontFamily="monospace" fontSize="9"><text x="16" y="20">AETHER WARP · {drawing.toUpperCase()} ORTHOGRAPHIC</text><text x="16" y="286">${dimensionSource === 'nominal' ? 'NOMINAL' : 'IMPORTED'} ENVELOPE ${dimensions.lengthM} m × ${dimensions.widthM} m × ${dimensions.heightM} m</text><text x="400" y="20">1:{scale}</text><text x="400" y="286">CONCEPT</text></g>
               </svg>
               <p className="mt-2 text-[10px] text-amber-300">Concept drawing only. Scale is a reference ratio; validate the imported CAD geometry and dimensions before engineering or fabrication use.</p>
-            </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN</div><div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
+            </div> : <><div ref={mount} className="absolute inset-0" />{graphicsError && <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-amber-200">{graphicsError}</div>}<div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700 bg-slate-950/85 px-3 py-2 text-[10px] font-mono text-cyan-100">{mode === 'interior' && firstPerson ? 'WASD / ARROWS · MOVE · DRAG TO LOOK · BOUNDED DECK WALK' : 'ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM · RIGHT-DRAG TO PAN'}</div><div className="absolute bottom-3 left-3 rounded-lg border border-cyan-800 bg-slate-950/90 px-3 py-2 text-[10px] text-cyan-200">{mode === 'interior' ? deckNames[deck] : mode === 'cutaway' ? 'Hull transparent · interior systems exposed' : mode === 'exploded' ? 'Hull · propulsion · field rings · structural assemblies' : 'Exterior digital twin · all sides accessible'}</div></>}
           </main>
           <aside className="space-y-4 border-t border-slate-800 bg-[#0a1220] p-4 lg:border-l lg:border-t-0">
             <div><h3 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-slate-200"><Layers className="h-4 w-4 text-cyan-300" />Inspection controls</h3><p className="text-xs text-slate-400">Model envelope: {dimensions.lengthM} m × {dimensions.widthM} m × {dimensions.heightM} m</p><p className="mt-1 text-[10px] text-slate-500">Dimensions: {dimensionSource}</p><p className="mt-1 text-[10px] text-slate-500">Orbit around the entire hull and zoom in to inspect assemblies.</p></div>
-            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p><label className="mt-2 block text-[11px] font-semibold text-slate-200">FreeCAD dimensions sidecar (.json)</label><input type="file" accept=".json,application/json" onChange={(event) => void handleMetadataFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200" />{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT }); setDimensionSource('nominal'); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p></div>
+            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p><label className="mt-2 block text-[11px] font-semibold text-slate-200">FreeCAD dimensions sidecar (.json)</label><input type="file" accept=".json,application/json" onChange={(event) => void handleMetadataFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200" />{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT }); setDimensionSource('nominal'); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p><button type="button" onClick={() => { setMode('interior'); setBlueprints(false); setFirstPerson((v) => !v); }} aria-pressed={firstPerson} className="mt-2 w-full rounded-lg border border-cyan-800/60 px-3 py-2 text-[10px] text-cyan-200">{firstPerson ? 'Disable first-person navigation' : 'Enable first-person navigation'}</button><p className="mt-1 text-[10px] text-slate-500">Procedural concept interior; movement is bounded to a deck corridor. Imported GLB interiors are not automatically walkable.</p></div>
             <div className="border-t border-slate-800 pt-3"><label htmlFor="aether-scale" className="mb-2 block text-[11px] font-semibold text-slate-200">Drawing scale</label><select id="aether-scale" value={scale} onChange={(e) => setScale(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200">{SCALES.map((s) => <option key={s} value={s}>1:{s}</option>)}</select></div>
             <button onClick={() => { setBlueprints(true); setDrawing('top'); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-700/60 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-200"><Ruler className="h-4 w-4" />Open engineering blueprints</button>
             <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-[10px] leading-relaxed text-amber-200"><strong>Concept model — not certified CAD.</strong><br />Blueprints become true-to-scale engineering drawings after a dimensioned STEP/GLB/CAD model is imported and checked.</div>
