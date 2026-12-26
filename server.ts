@@ -80,7 +80,11 @@ import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
-import { persistAgentCycleCheckpoint, persistAgentCycleCheckpointWithRollback } from './server/agentCycleCheckpoint';
+import { persistAgentCycleCheckpoint } from './server/agentCycleCheckpoint';
+import { AgentCycleJournalCoordinator } from './server/agentCycleJournalCoordinator';
+import { CloudflareWorkerAgentCycleJournalStore } from './server/cloudflareWorkerAgentCycleJournalStore';
+import { resolveAgentCycleJournalRuntimeConfig } from './server/agentCycleJournalRuntimeConfig';
+import { AgentCycleJournalRuntime } from './server/agentCycleJournalRuntime';
 import {
   AgentCycleCheckpoint,
   completeAgentCycleStage,
@@ -308,6 +312,8 @@ function loadInitialState(): PersistedState {
 }
 
 const missionState: PersistedState = loadInitialState();
+let activeJournalBackend: 'local' | 'cloudflare' = 'local';
+let agentCycleJournalRuntime: AgentCycleJournalRuntime | null = null;
 if (missionState.agentMemorySnapshot) {
   agentMemory.importSnapshot(missionState.agentMemorySnapshot);
 }
@@ -357,7 +363,21 @@ if (missionState.telemetryHistory.length === 0) {
 
 function persistStateStrict(): void {
   missionState.agentMemorySnapshot = agentMemory.exportSnapshot();
-  writeJsonFileAtomically(DATA_FILE, missionState);
+  // Cloudflare is the sole journal authority in remote mode; do not create a
+  // second, stale local copy that could later conflict with the durable record.
+  const persistedState = activeJournalBackend === 'cloudflare'
+    ? { ...missionState, agentCycleJournal: [] }
+    : missionState;
+  writeJsonFileAtomically(DATA_FILE, persistedState);
+}
+
+async function updateAgentCycleJournal(
+  transform: (journal: readonly AgentCycleCheckpoint[]) => readonly AgentCycleCheckpoint[],
+): Promise<AgentCycleCheckpoint[]> {
+  if (!agentCycleJournalRuntime) throw new Error('Agent cycle journal runtime is not initialized.');
+  const committed = await agentCycleJournalRuntime.update(transform);
+  missionState.agentCycleJournal = committed;
+  return committed;
 }
 
 function persistState(): void {
@@ -793,6 +813,33 @@ async function syncDossierToNotion(): Promise<{
 }
 
 async function startServer() {
+  const journalConfig = resolveAgentCycleJournalRuntimeConfig();
+  activeJournalBackend = journalConfig.backend;
+  const journalCoordinator = journalConfig.backend === 'cloudflare'
+    ? new AgentCycleJournalCoordinator(new CloudflareWorkerAgentCycleJournalStore({
+        workerUrl: journalConfig.workerUrl!,
+        authToken: journalConfig.authToken!,
+      }))
+    : undefined;
+  agentCycleJournalRuntime = new AgentCycleJournalRuntime({
+    backend: journalConfig.backend,
+    initialJournal: missionState.agentCycleJournal,
+    coordinator: journalCoordinator,
+    persistLocal: (nextJournal) => {
+      const previous = missionState.agentCycleJournal;
+      missionState.agentCycleJournal = nextJournal;
+      try {
+        persistAgentCycleCheckpoint(persistStateStrict);
+      } catch (error) {
+        missionState.agentCycleJournal = previous;
+        throw error;
+      }
+    },
+  });
+  // Remote history and crash recovery are resolved before the HTTP listener or
+  // autonomous scheduler can accept work. A configured remote failure aborts startup.
+  missionState.agentCycleJournal = await agentCycleJournalRuntime.initialize();
+
   const app = express();
   app.use(express.json({ limit: '1mb' }));
   app.use(
@@ -1066,9 +1113,8 @@ async function startServer() {
       let cycleBudgetHalted = false;
       const cycleStartedAt = new Date().toISOString();
       const cycleId = crypto.randomUUID();
-      missionState.agentCycleJournal = startAgentCycle(missionState.agentCycleJournal, cycleId, cycleStartedAt);
-      // Do not make a provider call until its cycle record is durably checkpointed.
-      persistAgentCycleCheckpoint(persistStateStrict);
+      await updateAgentCycleJournal((journal) => startAgentCycle(journal, cycleId, cycleStartedAt));
+      // Do not make a provider call until its selected journal backend confirms the cycle record.
       const runStage = async (role: AgentRole, stagePrompt: string) => {
         activeCycleStage = role;
         broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
@@ -1093,9 +1139,8 @@ async function startServer() {
           toolCalls: toolEstimate,
           costUsd: costEstimate,
         });
-        missionState.agentCycleJournal = startAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
-        // A failed checkpoint prevents this stage from invoking a provider.
-        persistAgentCycleCheckpoint(persistStateStrict);
+        await updateAgentCycleJournal((journal) => startAgentCycleStage(journal, cycleId, role));
+        // A failed local or remote checkpoint prevents this stage from invoking a provider.
         let res;
         let reservationSettled = false;
         try {
@@ -1131,9 +1176,8 @@ async function startServer() {
           }
           throw stageError;
         }
-        missionState.agentCycleJournal = completeAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
-        // Do not proceed to another stage if completion cannot be persisted.
-        persistAgentCycleCheckpoint(persistStateStrict);
+        await updateAgentCycleJournal((journal) => completeAgentCycleStage(journal, cycleId, role));
+        // Do not proceed to another stage until completion is committed.
         agentMemory.record(role, res.text, res.modelId);
         return res;
       };
@@ -1319,14 +1363,7 @@ async function startServer() {
       // Commit progress, counters, telemetry and the completed journal record together.
       // If the terminal write fails, restore the in-memory running checkpoint so
       // the failure path cannot accidentally persist a completed status later.
-      const journalBeforeCompletion = getAgentCycleJournalSnapshot(missionState.agentCycleJournal);
-      const completedJournal = finishAgentCycle(journalBeforeCompletion, cycleId, 'completed');
-      persistAgentCycleCheckpointWithRollback(
-        journalBeforeCompletion,
-        completedJournal,
-        (journal) => { missionState.agentCycleJournal = journal; },
-        persistStateStrict,
-      );
+      await updateAgentCycleJournal((journal) => finishAgentCycle(journal, cycleId, 'completed'));
       if (missionState.autopilot24x7) {
         nextCycleTimestampMs = Date.now() + missionState.cycleIntervalSeconds * 1000;
       }
@@ -1335,11 +1372,10 @@ async function startServer() {
       const activeJournalEntry = missionState.agentCycleJournal.find((entry) => entry.status === 'running');
       if (activeJournalEntry) {
         try {
-          missionState.agentCycleJournal = finishAgentCycle(
-            missionState.agentCycleJournal, activeJournalEntry.cycleId, 'failed', new Date().toISOString(),
+          await updateAgentCycleJournal((journal) => finishAgentCycle(
+            journal, activeJournalEntry.cycleId, 'failed', new Date().toISOString(),
             'Cycle halted; inspect the Director log for the operational error.',
-          );
-          persistAgentCycleCheckpoint(persistStateStrict);
+          ));
         } catch {
           // Preserve the running checkpoint so restart recovery marks it interrupted.
         }
