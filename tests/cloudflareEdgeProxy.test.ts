@@ -11,6 +11,7 @@ test('edge health route does not call the upstream and disables caching', async 
   assert.equal(payload.status, 'ok');
   assert.equal(payload.upstream, 'https://aether-warp.vercel.app');
   assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   assert.equal(called, false);
@@ -24,6 +25,7 @@ test('proxy forwards path, query and authorization to the fixed origin', async (
   assert.equal(captured instanceof Request ? captured.url : String(captured), 'https://aether-warp.vercel.app/api/system/readiness?detail=1');
   assert.equal(captured instanceof Request ? captured.headers.get('authorization') : null, 'Bearer example-token');
   assert.equal(captured instanceof Request ? captured.headers.get('x-forwarded-host') : null, 'app.aether-warp.workers.dev');
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000');
 });
 
 test('client forwarding headers cannot spoof the trusted edge host or protocol', async () => {
@@ -53,6 +55,7 @@ test('hop-by-hop headers and Connection-nominated headers are removed', async ()
   assert.equal(response.headers.get('connection'), null);
   assert.equal(response.headers.get('x-private-hop'), null);
   assert.equal(response.headers.get('keep-alive'), null);
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000');
   assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
   assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
 });
@@ -70,6 +73,7 @@ test('upstream failures return a generic non-cacheable 502', async () => {
   assert.equal(response.status, 502);
   assert.equal(payload.error, 'AETHER-WARP upstream is temporarily unavailable.');
   assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(JSON.stringify(payload).includes('secret upstream detail'), false);
 });

@@ -28,6 +28,7 @@ function stripHopByHopHeaders(headers: Headers): void {
 }
 
 function applyEdgeSecurityHeaders(headers: Headers): void {
+  headers.set('strict-transport-security', 'max-age=31536000');
   headers.set('x-content-type-options', 'nosniff');
   headers.set('referrer-policy', 'strict-origin-when-cross-origin');
   headers.set('x-frame-options', 'SAMEORIGIN');
