@@ -33,3 +33,18 @@ The autonomous 13-role cycle records a bounded lifecycle journal in the existing
 **Important storage limitation:** this journal uses the same local JSON state file as the existing mission state. Writes are best-effort and may be unavailable or ephemeral on serverless hosting such as Vercel. It is not yet a durable cross-instance journal, transactional database, distributed lock or crash-proof source of truth. A dedicated approved database or durable Cloudflare storage backend is still required before claiming reliable restart recovery across deployments or instances.
 
 Unit tests cover ordered stage transitions, mismatched completions, restart interruption, no automatic replay and bounded/sanitized persisted history.
+
+
+## Autonomous cycle journal transition integrity
+
+The journal enforces a strict single-active-stage state machine:
+
+- A cycle ID cannot be reused to overwrite an existing retained cycle.
+- A second stage cannot start while another stage is active, and a completed stage cannot run again in the same cycle.
+- Stage completion must match the active stage; a cycle cannot finish while a stage remains active.
+- Timestamps must be valid UTC ISO values and cannot move backwards relative to the preceding checkpoint.
+- Persisted checkpoints with duplicate completed stages, impossible active/terminal combinations, malformed stage names or inconsistent timestamps are discarded during recovery. Duplicate cycle IDs in persisted input are de-duplicated.
+
+These checks prevent accidental journal state regression and misleading lifecycle records. They do not provide cross-instance locking or durable storage; those remain separate release requirements.
+
+Regression tests cover overlapping and repeated stages, duplicate cycle IDs, finishing with an active stage, timestamp regression, invalid recovery timestamps and impossible persisted records.
