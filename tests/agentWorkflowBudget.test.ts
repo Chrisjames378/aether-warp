@@ -92,6 +92,26 @@ test('workflow budget bounds the number of concurrent reservations', () => {
   assert.equal(budget.snapshot().activeReservations, 256);
 });
 
+test('workflow budget permanently fails closed after a concurrent-stage overrun', () => {
+  const budget = new AgentWorkflowBudget({ maxTotalTokens: 1_000, maxToolCalls: 10, maxCostUsd: 1 });
+  budget.reserve('stage-primary-01', usage(500, 5, 0.5));
+  budget.reserve('stage-verifier-01', usage(500, 5, 0.5));
+
+  const primary = budget.settle('stage-primary-01', usage(700, 5, 0.5));
+  assert.equal(primary.workflowWithinLimits, false);
+  assert.equal(budget.snapshot().breachDetected, true);
+  assert.equal(budget.snapshot().exhausted, true);
+
+  // Even if the outstanding verifier later settles below its own estimate,
+  // the workflow must not admit any additional model or tool stages.
+  budget.settle('stage-verifier-01', usage(100, 1, 0.1));
+  assert.throws(
+    () => budget.reserve('stage-recovery-01', usage(1, 1, 0.001)),
+    /prior stage exceeded the aggregate budget; this workflow is fail-closed/,
+  );
+  assert.equal(budget.snapshot().breachDetected, true);
+});
+
 test('workflow budget keeps an unsettled reservation if cumulative accounting overflows', () => {
   const budget = new AgentWorkflowBudget(limits());
   budget.reserve('stage-primary-01', usage(100, 1, 0.1));
