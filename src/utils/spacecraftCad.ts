@@ -425,6 +425,80 @@ export function findCadComponentOverlaps(manifest: CadComponentRecord[], toleran
   return results;
 }
 
+export type CadClearanceFinding = {
+  firstComponentId: string;
+  secondComponentId: string;
+  status: "ENVELOPE_OVERLAP" | "ENVELOPE_CONTACT" | "CLEARANCE_BELOW_LIMIT";
+  measuredGapUnits: number;
+  requiredClearanceUnits: number;
+  clearanceDeficitUnits: number;
+};
+
+/**
+ * Conservative axis-aligned envelope clearance screening. Distances are between
+ * component AABBs in authored GLB units; this is not a surface-to-surface CAD measurement.
+ */
+export function findCadComponentClearanceIssues(
+  manifest: CadComponentRecord[],
+  requiredClearanceUnits: number,
+): CadClearanceFinding[] {
+  if (!Number.isFinite(requiredClearanceUnits) || requiredClearanceUnits < 0 || requiredClearanceUnits > 1_000_000) {
+    throw new Error("Required component clearance must be between 0 and 1000000 GLB units.");
+  }
+  // Reuse the strict identity and finite-envelope validation in the overlap screener.
+  findCadComponentOverlaps(manifest);
+  const boxes = manifest.map((component, index) => ({
+    index,
+    minX: component.centerM.x - component.sizeM.x / 2,
+    maxX: component.centerM.x + component.sizeM.x / 2,
+    minY: component.centerM.y - component.sizeM.y / 2,
+    maxY: component.centerM.y + component.sizeM.y / 2,
+    minZ: component.centerM.z - component.sizeM.z / 2,
+    maxZ: component.centerM.z + component.sizeM.z / 2,
+  }));
+  const ordered = [...boxes].sort((a, b) => a.minX - b.minX || a.index - b.index);
+  const active: typeof ordered = [];
+  const findings: CadClearanceFinding[] = [];
+  for (const current of ordered) {
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].maxX + requiredClearanceUnits < current.minX) active.splice(i, 1);
+    }
+    for (const prior of active) {
+      const gapX = Math.max(0, current.minX - prior.maxX, prior.minX - current.maxX);
+      const gapY = Math.max(0, current.minY - prior.maxY, prior.minY - current.maxY);
+      const gapZ = Math.max(0, current.minZ - prior.maxZ, prior.minZ - current.maxZ);
+      const measuredGapUnits = Math.hypot(gapX, gapY, gapZ);
+      if (measuredGapUnits > requiredClearanceUnits) continue;
+      const overlapX = Math.min(prior.maxX, current.maxX) - Math.max(prior.minX, current.minX);
+      const overlapY = Math.min(prior.maxY, current.maxY) - Math.max(prior.minY, current.minY);
+      const overlapZ = Math.min(prior.maxZ, current.maxZ) - Math.max(prior.minZ, current.minZ);
+      const status = overlapX > 0 && overlapY > 0 && overlapZ > 0
+        ? "ENVELOPE_OVERLAP"
+        : measuredGapUnits === 0
+          ? "ENVELOPE_CONTACT"
+          : "CLEARANCE_BELOW_LIMIT";
+      const first = manifest[Math.min(prior.index, current.index)];
+      const second = manifest[Math.max(prior.index, current.index)];
+      findings.push({
+        firstComponentId: first.id,
+        secondComponentId: second.id,
+        status,
+        measuredGapUnits,
+        requiredClearanceUnits,
+        clearanceDeficitUnits: Math.max(0, requiredClearanceUnits - measuredGapUnits),
+      });
+    }
+    active.push(current);
+  }
+  findings.sort((a, b) => {
+    const ai = manifest.findIndex((component) => component.id === a.firstComponentId);
+    const bi = manifest.findIndex((component) => component.id === b.firstComponentId);
+    return ai - bi || manifest.findIndex((component) => component.id === a.secondComponentId) - manifest.findIndex((component) => component.id === b.secondComponentId);
+  });
+  return findings;
+}
+
+
 export type CadGeometryReview = {
   status: "REVIEW_REQUIRED" | "NO_SCREENING_FLAGS";
   findings: Array<{ code: string; severity: "warning"; message: string }>;

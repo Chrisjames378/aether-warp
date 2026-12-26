@@ -13,6 +13,7 @@ import {
   measureCadEnclosedVolume,
   measureCadSurfaceCentroid,
   findCadComponentOverlaps,
+  findCadComponentClearanceIssues,
   createCadGeometryReview,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
@@ -355,4 +356,23 @@ test("sweep-and-prune envelope screening preserves stable pair ordering and excl
   ]);
   assert.ok(overlaps.every((candidate) => candidate.intersectionVolumeUnits3 > 0));
   assert.deepEqual(findCadComponentOverlaps(manifest), overlaps);
+});
+
+
+test("component clearance screening distinguishes overlap, contact and sub-limit gaps", () => {
+  const base = { meshUuid: "m", name: "part", path: "part", vertices: 8, triangles: 12, sizeM: { x: 2, y: 2, z: 2 }, centerM: { x: 0, y: 0, z: 0 }, surfaceAreaUnits2: 24, materials: [] };
+  const manifest = [
+    { ...base, id: "overlap", centerM: { x: 0, y: 0, z: 0 } },
+    { ...base, id: "contact", centerM: { x: 2, y: 0, z: 0 } },
+    { ...base, id: "near", centerM: { x: 4.5, y: 0, z: 0 } },
+    { ...base, id: "clear", centerM: { x: 9, y: 0, z: 0 } },
+  ];
+  const findings = findCadComponentClearanceIssues(manifest, 1);
+  assert.deepEqual(findings.map((item) => [item.firstComponentId, item.secondComponentId, item.status, item.measuredGapUnits]), [
+    ["overlap", "contact", "ENVELOPE_CONTACT", 0],
+    ["contact", "near", "CLEARANCE_BELOW_LIMIT", 0.5],
+  ]);
+  assert.equal(findings[1].clearanceDeficitUnits, 0.5);
+  assert.deepEqual(findCadComponentClearanceIssues(manifest, 0).map((item) => item.status), ["ENVELOPE_CONTACT"]);
+  assert.throws(() => findCadComponentClearanceIssues(manifest, -1), /clearance/);
 });
