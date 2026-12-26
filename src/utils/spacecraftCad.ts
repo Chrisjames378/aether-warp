@@ -411,3 +411,12 @@ export function createCadGeometryReview(topology: CadTopologyReport, overlapCand
   if (overlapCandidates.length) findings.push({ code: "POTENTIAL_ENVELOPE_OVERLAPS", severity: "warning", message: overlapCandidates.length + " component pairs have intersecting axis-aligned envelopes; exact solid collision is not established." });
   return { status: findings.length ? "REVIEW_REQUIRED" : "NO_SCREENING_FLAGS", findings };
 }
+
+
+/** Stable SHA-256 fingerprint for reproducible CAD evidence. It identifies exact source bytes, not engineering correctness. */
+export async function calculateCadModelSha256(glb: ArrayBuffer): Promise<string> {
+  if (!(glb instanceof ArrayBuffer) || glb.byteLength === 0) throw new Error('A non-empty GLB byte buffer is required for evidence fingerprinting.');
+  if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 fingerprinting is unavailable in this browser context.');
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', glb);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}

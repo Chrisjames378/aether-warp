@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import test from 'node:test';
 import {
   applyCadComponentIsolation,
+  calculateCadModelSha256,
   createBlueprintSheetLayout,
   extractCadComponentManifest,
   formatScaledEnvelope,
@@ -292,4 +293,17 @@ test("geometry review emits explainable flags without claiming engineering certi
     meshCount: 1, triangleCount: 12, degenerateTriangles: 0, nonFiniteVertices: 0,
     boundaryEdges: 0, nonManifoldEdges: 0, closedMeshCount: 1,
   }, []).status, "NO_SCREENING_FLAGS");
+});
+
+
+test('CAD evidence fingerprint is stable and changes when source bytes change', async () => {
+  const first = new TextEncoder().encode('spacecraft-model-a');
+  const second = new TextEncoder().encode('spacecraft-model-b');
+  const firstBuffer = first.buffer.slice(first.byteOffset, first.byteOffset + first.byteLength);
+  const secondBuffer = second.buffer.slice(second.byteOffset, second.byteOffset + second.byteLength);
+  const digest = await calculateCadModelSha256(firstBuffer);
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.equal(await calculateCadModelSha256(firstBuffer), digest);
+  assert.notEqual(await calculateCadModelSha256(secondBuffer), digest);
+  await assert.rejects(() => calculateCadModelSha256(new ArrayBuffer(0)), /non-empty/);
 });

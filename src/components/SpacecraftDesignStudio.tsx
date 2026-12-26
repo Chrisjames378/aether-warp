@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, findCadComponentOverlaps, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -312,8 +312,20 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     }
   };
 
-  const downloadEvidenceReport = () => {
-    const report = { generatedAt: new Date().toISOString(), modelName: modelName || null, dimensionSource, review: evidenceReview, geometryMetrics, geometryReview: geometryMetrics?.review ?? null, components: componentManifest.map(({ id, name, path, vertices, triangles, sizeM, centerM, surfaceAreaUnits2, materials }) => ({ id, name, path, vertices, triangles, sizeM, centerM, materials })) };
+  const downloadEvidenceReport = async () => {
+    const modelSha256 = modelData ? await calculateCadModelSha256(modelData) : null;
+    const report = {
+      schemaVersion: 2,
+      generatedAt: new Date().toISOString(),
+      application: 'Aether Warp Spacecraft Design Studio',
+      model: { fileName: modelName || null, byteLength: modelData?.byteLength ?? null, sha256: modelSha256, digestAlgorithm: modelSha256 ? 'SHA-256' : null },
+      dimensions: { ...dimensions, source: dimensionSource, physicalScaleVerified: dimensionSource === 'geometry-verified FreeCAD metadata' },
+      review: evidenceReview,
+      geometryMetrics,
+      geometryReview: geometryMetrics?.review ?? null,
+      components: componentManifest.map(({ id, name, path, vertices, triangles, sizeM, centerM, surfaceAreaUnits2, materials }) => ({ id, name, path, vertices, triangles, sizeM, centerM, surfaceAreaUnits2, materials })),
+      limitations: ['This is a reproducibility and geometry-screening record, not structural, thermal, propulsion, life-support or flight-safety certification.', 'SHA-256 identifies exact source bytes but does not establish model accuracy.', 'Envelope overlap findings are broad-phase candidates, not exact solid collision results.'],
+    };
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'AETHER-WARP-CAD-EVIDENCE-REVIEW.json'; a.click(); URL.revokeObjectURL(url);
   };
