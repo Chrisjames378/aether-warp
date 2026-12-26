@@ -11,7 +11,7 @@ import {
   analyzeCadMeshTopology,
   measureCadEnclosedVolume,
   measureCadSurfaceCentroid,
-  findCadComponentOverlaps,
+  findCadComponentOverlaps,\n  createCadGeometryReview,
   createCadEvidenceReview,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -238,4 +238,21 @@ test("topology screening rejects non-finite vertex coordinates for volume", () =
   assert.equal(report.nonFiniteVertices, 1);
   assert.equal(measureCadEnclosedVolume(root), null);
   geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});
+
+
+test("geometry review emits explainable flags without claiming engineering certification", () => {
+  const review = createCadGeometryReview({
+    meshCount: 2, triangleCount: 20, degenerateTriangles: 1, nonFiniteVertices: 0,
+    boundaryEdges: 4, nonManifoldEdges: 0, closedMeshCount: 1,
+  }, [{
+    firstComponentId: "a", secondComponentId: "b",
+    overlap: { x: 1, y: 1, z: 1 }, intersectionVolumeUnits3: 1,
+  }]);
+  assert.equal(review.status, "REVIEW_REQUIRED");
+  assert.deepEqual(review.findings.map((finding) => finding.code), ["DEGENERATE_TRIANGLES", "OPEN_BOUNDARIES", "POTENTIAL_ENVELOPE_OVERLAPS"]);
+  assert.equal(createCadGeometryReview({
+    meshCount: 1, triangleCount: 12, degenerateTriangles: 0, nonFiniteVertices: 0,
+    boundaryEdges: 0, nonManifoldEdges: 0, closedMeshCount: 1,
+  }, []).status, "NO_SCREENING_FLAGS");
 });

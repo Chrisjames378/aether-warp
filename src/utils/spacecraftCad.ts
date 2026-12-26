@@ -368,3 +368,21 @@ export function findCadComponentOverlaps(manifest: CadComponentRecord[], toleran
   }
   return results;
 }
+
+
+export type CadGeometryReview = {
+  status: "REVIEW_REQUIRED" | "NO_SCREENING_FLAGS";
+  findings: Array<{ code: string; severity: "warning"; message: string }>;
+};
+
+/** Produces transparent, deterministic screening flags; it never declares a spacecraft safe or certified. */
+export function createCadGeometryReview(topology: CadTopologyReport, overlapCandidates: CadOverlapCandidate[]): CadGeometryReview {
+  const findings: CadGeometryReview["findings"] = [];
+  if (!topology.meshCount || !topology.triangleCount) findings.push({ code: "NO_TRIANGLE_GEOMETRY", severity: "warning", message: "No measurable triangle geometry was found." });
+  if (topology.nonFiniteVertices) findings.push({ code: "NON_FINITE_VERTICES", severity: "warning", message: topology.nonFiniteVertices + " vertex coordinates are non-finite." });
+  if (topology.degenerateTriangles) findings.push({ code: "DEGENERATE_TRIANGLES", severity: "warning", message: topology.degenerateTriangles + " degenerate triangles were detected." });
+  if (topology.boundaryEdges) findings.push({ code: "OPEN_BOUNDARIES", severity: "warning", message: topology.boundaryEdges + " boundary edges indicate open mesh regions." });
+  if (topology.nonManifoldEdges) findings.push({ code: "NON_MANIFOLD_EDGES", severity: "warning", message: topology.nonManifoldEdges + " edges are shared by more than two triangles." });
+  if (overlapCandidates.length) findings.push({ code: "POTENTIAL_ENVELOPE_OVERLAPS", severity: "warning", message: overlapCandidates.length + " component pairs have intersecting axis-aligned envelopes; exact solid collision is not established." });
+  return { status: findings.length ? "REVIEW_REQUIRED" : "NO_SCREENING_FLAGS", findings };
+}
