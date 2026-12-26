@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import test from 'node:test';
 import {
+  applyCadComponentIsolation,
   createBlueprintSheetLayout,
   extractCadComponentManifest,
   formatScaledEnvelope,
@@ -119,4 +120,30 @@ test('imported GLB component manifest reports named mesh hierarchy and measured 
   assert.deepEqual(manifest[0].sizeM, { x: 2, y: 3, z: 4 }); assert.deepEqual(manifest[0].centerM, { x: 5, y: 0, z: 0 });
   assert.deepEqual(manifest[0].materials, ['Titanium']);
   mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});
+
+test('component isolation uses exact mesh identity and restores the complete assembly', () => {
+  const root = new THREE.Group();
+  const first = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  const emptyGeometry = new THREE.BufferGeometry();
+  const empty = new THREE.Mesh(emptyGeometry, new THREE.MeshBasicMaterial());
+  const second = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  root.add(first, empty, second);
+  const manifest = extractCadComponentManifest(root);
+  assert.equal(manifest.length, 2);
+  applyCadComponentIsolation(root, manifest, manifest[1].id);
+  assert.equal(first.visible, false);
+  assert.equal(empty.visible, false);
+  assert.equal(second.visible, true);
+  applyCadComponentIsolation(root, manifest, null);
+  assert.equal(first.visible, true);
+  assert.equal(empty.visible, true);
+  assert.equal(second.visible, true);
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
 });

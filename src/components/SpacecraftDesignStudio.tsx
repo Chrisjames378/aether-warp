@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createBlueprintSheetLayout, extractCadComponentManifest, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { applyCadComponentIsolation, createBlueprintSheetLayout, extractCadComponentManifest, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -83,13 +83,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         gltf.scene.updateMatrixWorld(true);
         const manifest = extractCadComponentManifest(gltf.scene);
         setComponentManifest(manifest);
-        let meshIndex = 0;
-        gltf.scene.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            object.visible = isolatedComponentId === null || manifest[meshIndex]?.id === isolatedComponentId;
-            meshIndex += 1;
-          }
-        });
+        applyCadComponentIsolation(gltf.scene, manifest, isolatedComponentId);
         const bounds = new THREE.Box3().setFromObject(gltf.scene);
         const size = bounds.getSize(new THREE.Vector3());
         const center = bounds.getCenter(new THREE.Vector3());
