@@ -86,6 +86,7 @@ import { SpacecraftSystemsModal } from './components/SpacecraftSystemsModal';
 import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
 import { AgentTrustStrip } from './components/AgentTrustStrip';
+import { SpacecraftDesignStudio } from './components/SpacecraftDesignStudio';
 
 import type { CameraPreset } from './components/StarshipViewport';
 
@@ -243,6 +244,7 @@ export default function App() {
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isSystemsLabOpen, setIsSystemsLabOpen] = useState(false);
+  const [isDesignStudioOpen, setIsDesignStudioOpen] = useState(false);
   const [isScienceBrowserOpen, setIsScienceBrowserOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [manualInitialTab, setManualInitialTab] = useState<
@@ -2341,9 +2343,14 @@ export default function App() {
                   3D Alcubierre Starship Digital Twin
                 </h2>
               </div>
-              <span className="text-xs font-mono text-slate-400 tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono text-slate-400 tabular-nums">
                 Wall Grad {telemetry.wallGradientPeak.toFixed(4)}
               </span>
+                <button type="button" onClick={() => setIsDesignStudioOpen(true)} className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20">
+                  Open Design Studio ↗
+                </button>
+              </div>
             </div>
             <div className="flex-1 flex min-h-[380px]">
               <Suspense fallback={<VisualizationFallback label="3D spacecraft viewport" />}>
@@ -3052,6 +3059,7 @@ export default function App() {
           onImportBlueprint={handleImportBlueprint}
           onToast={showToast}
         />
+        <SpacecraftDesignStudio isOpen={isDesignStudioOpen} onClose={() => setIsDesignStudioOpen(false)} />
         <SpacecraftSystemsModal
           isOpen={isSystemsLabOpen}
           onClose={() => setIsSystemsLabOpen(false)}
