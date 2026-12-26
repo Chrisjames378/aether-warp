@@ -60,13 +60,20 @@ export function recoverAgentCycleJournal(value: unknown, recoveredAt = new Date(
   recoveredCycleIds: string[];
 } {
   if (!validTimestamp(recoveredAt)) throw new TypeError('Invalid agent cycle recovery timestamp.');
-  const source = Array.isArray(value) ? value.filter(isValidAgentCycleCheckpoint).slice(-MAX_JOURNAL_ENTRIES) : [];
+  // Missing journals are valid for legacy state files. Present but malformed
+  // journals must fail closed: filtering records can silently erase recovery history.
+  if (value !== undefined && (!Array.isArray(value) || value.length > MAX_JOURNAL_ENTRIES
+    || !value.every(isValidAgentCycleCheckpoint))) {
+    throw new TypeError('Persisted agent cycle journal is invalid; refusing to discard recovery history.');
+  }
+  const entries = (value === undefined ? [] : value) as AgentCycleCheckpoint[];
   const seen = new Set<string>();
-  const entries = source.filter((entry) => {
-    if (seen.has(entry.cycleId)) return false;
+  for (const entry of entries) {
+    if (seen.has(entry.cycleId)) {
+      throw new TypeError('Persisted agent cycle journal contains duplicate cycle IDs; refusing to discard recovery history.');
+    }
     seen.add(entry.cycleId);
-    return true;
-  });
+  }
   const recoveredCycleIds: string[] = [];
   const journal = entries.map((entry) => {
     if (entry.status !== 'running') return { ...entry, completedStages: [...entry.completedStages] };
