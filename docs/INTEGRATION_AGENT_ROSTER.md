@@ -53,7 +53,7 @@ The 13 engineering specialists retain their existing role-scoped, read-only nati
 Read-only checks produced the following picture:
 
 - **Vercel:** two Aether Warp-named projects are present. Vercel remains the existing application host; no new deployment was initiated.
-- **Cloudflare:** the `aether-warp-core` AI Gateway exists. No Workers scripts were returned. App routing remains disabled and no Gateway token was activated.
+- **Cloudflare:** the `aether-warp-core` AI Gateway exists. The `app` Worker is now deployed and enabled at https://app.aether-warp.workers.dev as a fixed-origin Vercel frontend proxy. AI Gateway app routing remains disabled and no Gateway token was activated.
 - **Notion:** the existing combined Aether Warp / Fleet Engineering Roadmap page is available.
 - **Figma:** the connected seat is View. Design inspection is possible; write access is not assumed.
 - **Canva:** no Aether Warp design was found in the connected account search.
@@ -61,7 +61,7 @@ Read-only checks produced the following picture:
 - **Railway:** one existing project was found, but it was not identified as Aether Warp; it was not modified.
 - **Render:** a workspace is visible, but no workspace was selected for changes and no Aether Warp service was verified.
 - **Neon:** no Aether Warp project was found in the searched personal organization.
-- **Supabase:** existing projects are present, but none was identified as an Aether Warp database. All were left untouched.
+- **Supabase:** existing projects are present, but none was identified as an Aether Warp database. All were left untouched; no existing project was reused.
 - **DNS Inspector:** `aether-warp.nz` returned “domain does not exist”; no DNS records or registration were changed.
 - **Supermetrics:** Google Analytics 4 source authentication is present. This is not an Aether Warp server-side adapter.
 - **PostHog:** target project identity has not been verified for Aether Warp; no analytics data or project settings were changed.
@@ -112,3 +112,13 @@ The integration-agent registry, status API and Integration Hub UI are covered by
 A follow-up build optimisation added Rolldown `maxSize: 400 * 1024` splitting for Three.js and chart vendor groups. Exact GitHub Actions run [51765090348](https://github.com/Chrisjames378/aether-warp/actions/runs/51765090348) passed TypeScript validation, **214 tests / 0 failures**, and Vite production build. The largest emitted JavaScript chunk is now approximately 374.5 kB (Three.js); the former >500 kB warning is gone. Fresh Vercel preview deployment remains constrained by the account's deployment-rate limit.
 
 No merge, production deployment, external provider credential activation, database mutation, DNS change, paid inference or domain purchase was performed.
+
+
+## Cloudflare frontend edge deployment (27 December 2026)
+
+- Deployed and enabled the free `app.aether-warp.workers.dev` hostname after explicit user approval.
+- Live health route and homepage were fetched successfully.
+- Worker forwards only to the fixed HTTPS Vercel frontend origin, strips spoofed forwarding and hop-by-hop headers, rewrites same-origin redirects, and adds security response headers.
+- Worker logs and traces are enabled; query strings are redacted.
+- This is frontend edge delivery only. It does not host the Express API, agent scheduler, WebSocket backend or AI providers.
+- Deployment record: [cloudflare/DEPLOYMENT.md](../cloudflare/DEPLOYMENT.md).
