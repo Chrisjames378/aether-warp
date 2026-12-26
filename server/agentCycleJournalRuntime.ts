@@ -64,14 +64,19 @@ export class AgentCycleJournalRuntime {
         this.leaseTimer.unref?.();
       }
       const coordinator = this.options.coordinator!;
-      const remote = await coordinator.initialize(this.journal);
-      // A shared store cannot distinguish a crashed owner from another live
-      // server instance without a lease. Never interrupt another instance's
-      // active work or automatically replay it; require explicit operator recovery.
-      if (remote.journal.some((entry) => entry.status === 'running')) {
-        throw new Error('Remote agent journal contains an active or abandoned cycle; startup is blocked until an operator verifies and recovers it.');
+      try {
+        const remote = await coordinator.initialize(this.journal);
+        // A shared store cannot distinguish a crashed owner from another live
+        // server instance without an operator recovery decision. Never replay it automatically.
+        if (remote.journal.some((entry) => entry.status === 'running')) {
+          throw new Error('Remote agent journal contains an active or abandoned cycle; startup is blocked until an operator verifies and recovers it.');
+        }
+        this.journal = getAgentCycleJournalSnapshot(remote.journal);
+      } catch (error) {
+        // Do not strand the lease if bootstrap or recovery validation fails.
+        await this.shutdown().catch(() => undefined);
+        throw error;
       }
-      this.journal = getAgentCycleJournalSnapshot(remote.journal);
     } else {
       this.journal = recoverAgentCycleJournal(this.journal).journal;
     }
