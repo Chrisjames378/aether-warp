@@ -126,3 +126,51 @@ test('Cloudflare runtime retains its last confirmed snapshot when a remote updat
   assert.deepEqual(runtime.snapshot(), before);
   assert.deepEqual((await seed.read()).journal, before);
 });
+
+
+test('Cloudflare runtime acquires, renews through its lease manager and releases on shutdown', async () => {
+  const events: string[] = [];
+  const leaseManager = {
+    acquireLease: async (ownerId: string, ttlMs?: number) => {
+      events.push(`acquire:${ownerId}:${ttlMs}`);
+      return { ownerId, fencingToken: 1, expiresAt: Date.now() + 30_000 };
+    },
+    heartbeatLease: async (ttlMs?: number) => {
+      events.push(`heartbeat:${ttlMs}`);
+      return { ownerId: 'runtime-owner-0001', fencingToken: 1, expiresAt: Date.now() + 30_000 };
+    },
+    releaseLease: async () => { events.push('release'); },
+  };
+  const runtime = new AgentCycleJournalRuntime({
+    backend: 'cloudflare',
+    initialJournal: [],
+    coordinator: new AgentCycleJournalCoordinator(new InMemoryAgentCycleJournalStore()),
+    leaseManager,
+    leaseOwnerId: 'runtime-owner-0001',
+  });
+  await runtime.initialize();
+  await runtime.update((journal) => startAgentCycle(journal, 'runtime-leased-cycle', t0));
+  await runtime.shutdown();
+  assert.equal(events[0], 'acquire:runtime-owner-0001:30000');
+  assert.equal(events.at(-1), 'release');
+});
+
+test('Cloudflare runtime rejects an invalid lease owner before remote initialization', async () => {
+  let reads = 0;
+  const runtime = new AgentCycleJournalRuntime({
+    backend: 'cloudflare',
+    initialJournal: [],
+    coordinator: new AgentCycleJournalCoordinator({
+      read: async () => { reads += 1; return { revision: 0, journal: [] }; },
+      compareAndSwap: async () => ({ committed: false, snapshot: { revision: 0, journal: [] } }),
+    }),
+    leaseManager: {
+      acquireLease: async () => { throw new Error('should not acquire'); },
+      heartbeatLease: async () => undefined,
+      releaseLease: async () => undefined,
+    },
+    leaseOwnerId: 'short',
+  });
+  await assert.rejects(() => runtime.initialize(), /valid unique lease owner ID/);
+  assert.equal(reads, 0);
+});
