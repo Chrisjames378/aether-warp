@@ -80,7 +80,7 @@ import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
-import { persistAgentCycleCheckpoint } from './server/agentCycleCheckpoint';
+import { persistAgentCycleCheckpoint, persistAgentCycleCheckpointWithRollback } from './server/agentCycleCheckpoint';
 import {
   AgentCycleCheckpoint,
   completeAgentCycleStage,
@@ -1321,13 +1321,12 @@ async function startServer() {
       // the failure path cannot accidentally persist a completed status later.
       const journalBeforeCompletion = getAgentCycleJournalSnapshot(missionState.agentCycleJournal);
       const completedJournal = finishAgentCycle(journalBeforeCompletion, cycleId, 'completed');
-      missionState.agentCycleJournal = completedJournal;
-      try {
-        persistAgentCycleCheckpoint(persistStateStrict);
-      } catch (checkpointError) {
-        missionState.agentCycleJournal = journalBeforeCompletion;
-        throw checkpointError;
-      }
+      persistAgentCycleCheckpointWithRollback(
+        journalBeforeCompletion,
+        completedJournal,
+        (journal) => { missionState.agentCycleJournal = journal; },
+        persistStateStrict,
+      );
       if (missionState.autopilot24x7) {
         nextCycleTimestampMs = Date.now() + missionState.cycleIntervalSeconds * 1000;
       }
