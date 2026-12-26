@@ -15,13 +15,13 @@ test('edge health route does not call the upstream', async () => {
 });
 
 test('proxy forwards path, query and authorization to the fixed origin', async () => {
-  let captured: Request | undefined;
+  let captured: RequestInfo | URL | undefined;
   const proxy = createEdgeProxy({ fetcher: async (request) => { captured = request; return new Response('ok'); } });
   const response = await proxy.fetch(new Request('https://app.aether-warp.workers.dev/api/system/readiness?detail=1', { headers: { authorization: 'Bearer example-token' } }));
   assert.equal(response.status, 200);
-  assert.equal(captured?.url, 'https://aether-warp.vercel.app/api/system/readiness?detail=1');
-  assert.equal(captured?.headers.get('authorization'), 'Bearer example-token');
-  assert.equal(captured?.headers.get('x-forwarded-host'), 'app.aether-warp.workers.dev');
+  assert.equal(captured instanceof Request ? captured.url : String(captured), 'https://aether-warp.vercel.app/api/system/readiness?detail=1');
+  assert.equal(captured instanceof Request ? captured.headers.get('authorization') : null, 'Bearer example-token');
+  assert.equal(captured instanceof Request ? captured.headers.get('x-forwarded-host') : null, 'app.aether-warp.workers.dev');
 });
 
 test('proxy rewrites same-origin absolute redirects to the free hostname', async () => {
