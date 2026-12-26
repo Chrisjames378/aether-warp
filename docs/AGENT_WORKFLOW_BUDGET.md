@@ -103,3 +103,6 @@ Regression tests cover complete replacement, preservation after serialization fa
 The ordinary `persistState()` path remains best-effort for non-critical UI/telemetry mutations and logs failures. This change specifically closes the unsafe autonomous execution gap; it does not make the local JSON file multi-instance durable. The Cloudflare coordinator is still not wired into runtime, and production deployment/staging verification remain outstanding.
 
 Tests verify that successful checkpoint callbacks allow progression and failed writes raise a clear error with the original storage failure retained as the cause.
+
+
+Cycle completion is committed as one final local-state snapshot: the completed journal status, cycle counter, approved progress/milestones and telemetry are written together. This avoids recording a completed cycle in one write while leaving its associated progress counters for a later best-effort save. If the final atomic write fails, the on-disk journal remains at its prior running checkpoint and startup recovery will classify it as interrupted; the process does not claim a durable completion.
