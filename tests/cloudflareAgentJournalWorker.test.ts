@@ -9,6 +9,7 @@ class FakeStorage {
     const next = this.tail.then(() => fn({
       get: async <V = unknown>(key: string) => this.values.get(key) as V | undefined,
       put: async (key: string, value: unknown) => { this.values.set(key, value); },
+      delete: async (key: string) => this.values.delete(key),
     }));
     this.tail = next.then(() => undefined, () => undefined);
     return next;
@@ -64,4 +65,53 @@ test('Durable Object rejects invalid persisted state instead of resetting it', a
   target.storage.values.set('journal:v1', [{ cycleId: 'broken' }]);
   const response = await worker.fetch(request('GET'), target);
   assert.equal(response.status, 503);
+});
+
+
+test('Durable lease grants exclusive ownership and renews only for the current fencing token', async () => {
+  let now = 1_000_000;
+  const storage = new FakeStorage();
+  const object = new AgentCycleJournalObject({ storage }, () => now);
+  const leaseRequest = (body: unknown) => new Request('https://journal.example/internal/lease', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const first = await object.fetch(leaseRequest({ action: 'acquire', ownerId: 'backend-owner-0001', ttlMs: 10_000 }));
+  assert.equal(first.status, 200);
+  const firstLease = (await first.json() as { lease: { fencingToken: number; expiresAt: number } }).lease;
+  assert.equal(firstLease.fencingToken, 1);
+  assert.equal(firstLease.expiresAt, now + 10_000);
+
+  const blocked = await object.fetch(leaseRequest({ action: 'acquire', ownerId: 'backend-owner-0002', ttlMs: 10_000 }));
+  assert.equal(blocked.status, 409);
+
+  const heartbeat = await object.fetch(leaseRequest({
+    action: 'heartbeat', ownerId: 'backend-owner-0001', fencingToken: firstLease.fencingToken, ttlMs: 20_000,
+  }));
+  assert.equal(heartbeat.status, 200);
+  assert.equal((await heartbeat.json() as { lease: { expiresAt: number } }).lease.expiresAt, now + 20_000);
+
+  now += 20_001;
+  const takeover = await object.fetch(leaseRequest({ action: 'acquire', ownerId: 'backend-owner-0002', ttlMs: 10_000 }));
+  assert.equal(takeover.status, 200);
+  const secondLease = (await takeover.json() as { lease: { fencingToken: number } }).lease;
+  assert.equal(secondLease.fencingToken, 2);
+
+  const staleHeartbeat = await object.fetch(leaseRequest({
+    action: 'heartbeat', ownerId: 'backend-owner-0001', fencingToken: firstLease.fencingToken,
+  }));
+  assert.equal(staleHeartbeat.status, 409);
+  const staleRelease = await object.fetch(leaseRequest({
+    action: 'release', ownerId: 'backend-owner-0001', fencingToken: firstLease.fencingToken,
+  }));
+  assert.equal(staleRelease.status, 409);
+});
+
+test('Durable lease validates owner identity, fencing token and TTL bounds', async () => {
+  const storage = new FakeStorage();
+  const object = new AgentCycleJournalObject({ storage });
+  const invalid = new Request('https://journal.example/internal/lease', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'acquire', ownerId: 'short', ttlMs: 1 }),
+  });
+  assert.equal((await object.fetch(invalid)).status, 400);
 });
