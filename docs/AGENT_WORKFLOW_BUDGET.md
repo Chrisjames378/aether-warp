@@ -111,3 +111,6 @@ Cycle completion is committed as one final local-state snapshot: the completed j
 ## Strict journal recovery validation
 
 Startup recovery now distinguishes a legacy state file with no `agentCycleJournal` field (migrated as an empty journal) from a present but malformed journal. A present journal must be an array of no more than 20 valid checkpoints with unique cycle IDs. Invalid records, impossible stage states, duplicate IDs, and oversized histories now stop startup with an explicit error instead of being filtered out. This prevents a damaged checkpoint from being silently discarded and then overwritten by a fresh cycle. Regression tests cover the legacy-missing-field migration and malformed/duplicate-history refusal.
+
+
+Terminal checkpoint rollback: when the final completed-cycle snapshot cannot be persisted, the application restores the prior in-memory running journal before entering the failure handler. This prevents a later best-effort state write (for example, one triggered by logging) from accidentally publishing a completion that did not pass its required checkpoint. The cycle remains failed/interrupted unless a subsequent explicit checkpoint succeeds. Regression tests cover both rollback on failure and retaining completion after a successful write.
