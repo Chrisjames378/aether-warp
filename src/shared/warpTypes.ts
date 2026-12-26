@@ -536,6 +536,16 @@ export interface MissionSnapshot {
   flightState?: LiveFlightState;
   alerts?: AlertEvent[];
   routePlan?: MultiLegRoutePlan | null;
+  agentCycleJournal?: Array<{
+    cycleId: string;
+    status: 'running' | 'completed' | 'failed' | 'interrupted';
+    startedAt: string;
+    updatedAt: string;
+    completedStages: string[];
+    activeStage: string | null;
+    lastError?: string;
+    recoveredAt?: string;
+  }>;
 }
 
 export interface HybridConsensusResult {
