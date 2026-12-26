@@ -26,27 +26,40 @@ let droppedEvents = 0;
 function safeErrorClass(error: unknown): string {
   if (error && typeof error === 'object' && 'name' in error &&
       typeof (error as { name?: unknown }).name === 'string') {
-    return (error as { name: string }).name.slice(0, 80);
+    const name = (error as { name: string }).name;
+    return /^[A-Za-z][A-Za-z0-9_$]{0,79}$/.test(name) ? name : 'UnknownError';
   }
   return 'UnknownError';
 }
 
+function finiteNonNegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function safeTokenCount(value: unknown): value is number {
+  return finiteNonNegative(value) && Number.isSafeInteger(value);
+}
+
+function safeRequestId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/.test(value);
+}
+
 export function recordModelCallSuccess(result: HybridCallResult, requestId?: string): void {
-  const hasProviderUsage =
-    Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
+  const hasProviderUsage = safeTokenCount(result.inputTokens) && safeTokenCount(result.outputTokens);
+  const hasEstimatedTokens = safeTokenCount(result.tokens);
   append({
     id: randomUUID(),
-    ...(requestId ? { requestId } : {}),
+    ...(safeRequestId(requestId) ? { requestId } : {}),
     occurredAt: new Date().toISOString(),
     modelId: result.modelId,
     provider: result.provider,
     status: 'success',
-    latencyMs: Math.max(0, result.latencyMs),
-    tokens: Number.isFinite(result.tokens) ? result.tokens : null,
-    inputTokens: hasProviderUsage ? result.inputTokens! : null,
-    outputTokens: hasProviderUsage ? result.outputTokens! : null,
-    usageSource: hasProviderUsage ? 'provider-reported' : Number.isFinite(result.tokens) ? 'estimated' : 'unavailable',
-    estimatedCostUsd: Number.isFinite(result.costUsd) ? result.costUsd : null,
+    latencyMs: finiteNonNegative(result.latencyMs) ? result.latencyMs : 0,
+    tokens: hasProviderUsage ? result.inputTokens + result.outputTokens : hasEstimatedTokens ? result.tokens : null,
+    inputTokens: hasProviderUsage ? result.inputTokens : null,
+    outputTokens: hasProviderUsage ? result.outputTokens : null,
+    usageSource: hasProviderUsage ? 'provider-reported' : hasEstimatedTokens ? 'estimated' : 'unavailable',
+    estimatedCostUsd: finiteNonNegative(result.costUsd) ? result.costUsd : null,
     costBasis: result.costBasis ?? null,
   });
 }
@@ -54,12 +67,12 @@ export function recordModelCallSuccess(result: HybridCallResult, requestId?: str
 export function recordModelCallFailure(modelId: string, provider: string, latencyMs: number, error: unknown, requestId?: string): void {
   append({
     id: randomUUID(),
-    ...(requestId ? { requestId } : {}),
+    ...(safeRequestId(requestId) ? { requestId } : {}),
     occurredAt: new Date().toISOString(),
     modelId,
     provider,
     status: 'error',
-    latencyMs: Math.max(0, Number.isFinite(latencyMs) ? latencyMs : 0),
+    latencyMs: finiteNonNegative(latencyMs) ? latencyMs : 0,
     tokens: null,
     inputTokens: null,
     outputTokens: null,
