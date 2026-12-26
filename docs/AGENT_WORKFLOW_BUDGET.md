@@ -48,3 +48,17 @@ The journal enforces a strict single-active-stage state machine:
 These checks prevent accidental journal state regression and misleading lifecycle records. They do not provide cross-instance locking or durable storage; those remain separate release requirements.
 
 Regression tests cover overlapping and repeated stages, duplicate cycle IDs, finishing with an active stage, timestamp regression, invalid recovery timestamps and impossible persisted records.
+
+
+## Versioned journal storage contract
+
+`server/agentCycleJournalStore.ts` defines the persistence boundary for moving the journal to a shared durable backend:
+
+- `read()` returns a journal snapshot and monotonically increasing revision.
+- `compareAndSwap(expectedRevision, nextJournal)` must commit atomically only when the stored revision still matches. A stale writer receives the latest snapshot and must not overwrite another instance's update.
+- Snapshots are copied defensively; duplicate cycle IDs and invalid revisions are rejected; the in-memory reference adapter caps records at the journal retention limit.
+- `InMemoryAgentCycleJournalStore` is a test/development reference adapter only. It is not durable, shared between processes or wired as a production store.
+
+A production Cloudflare Durable Object or database adapter must implement the same atomic compare-and-swap contract, authenticate server-side access, apply schema validation, and prove concurrent-writer and restart tests before the server switches away from its current local JSON file. This interface alone does not improve deployment durability and must not be described as persistent storage.
+
+Tests cover revision increments, stale-writer rejection, defensive snapshots, duplicate IDs and invalid revisions.
