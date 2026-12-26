@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startAgentCycle } from '../server/agentCycleJournal';
+import { finishAgentCycle, startAgentCycle } from '../server/agentCycleJournal';
 import { AgentCycleJournalCoordinator } from '../server/agentCycleJournalCoordinator';
 import { InMemoryAgentCycleJournalStore } from '../server/agentCycleJournalStore';
 
@@ -61,8 +61,8 @@ test('concurrent coordinator updates preserve both cycle records through CAS ret
   const coordinatorB = new AgentCycleJournalCoordinator(store, 5);
   await coordinatorA.initialize([]);
   const [left, right] = await Promise.all([
-    coordinatorA.update((journal) => startAgentCycle(journal, 'coordinator-concurrent-left', t0)),
-    coordinatorB.update((journal) => startAgentCycle(journal, 'coordinator-concurrent-right', t0)),
+    coordinatorA.update((journal) => finishAgentCycle(startAgentCycle(journal, 'coordinator-concurrent-left', t0), 'coordinator-concurrent-left', 'completed', t0)),
+    coordinatorB.update((journal) => finishAgentCycle(startAgentCycle(journal, 'coordinator-concurrent-right', t0), 'coordinator-concurrent-right', 'completed', t0)),
   ]);
   const latest = await store.read();
   assert.equal(latest.journal.length, 2);
