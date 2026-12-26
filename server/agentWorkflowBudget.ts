@@ -20,6 +20,7 @@ export interface AgentWorkflowBudgetSnapshot {
   reserved: Readonly<AgentWorkflowUsage>;
   remaining: Readonly<AgentWorkflowUsage>;
   exhausted: boolean;
+  breachDetected: boolean;
   activeReservations: number;
 }
 
@@ -78,6 +79,7 @@ function add(a: AgentWorkflowUsage, b: AgentWorkflowUsage): AgentWorkflowUsage {
 export class AgentWorkflowBudget {
   private readonly limits: Readonly<AgentWorkflowBudgetLimits>;
   private committed: AgentWorkflowUsage = ZERO();
+  private breachDetected = false;
   private readonly reservations = new Map<string, AgentWorkflowUsage>();
 
   constructor(limits: AgentWorkflowBudgetLimits) {
@@ -91,6 +93,9 @@ export class AgentWorkflowBudget {
   reserve(reservationId: string, estimate: AgentWorkflowUsage): AgentWorkflowReservation {
     if (typeof reservationId !== 'string' || !ID.test(reservationId)) {
       throw new TypeError('Workflow budget reservationId must be a valid opaque identifier.');
+    }
+    if (this.breachDetected) {
+      throw new Error('Workflow budget admission denied: a prior stage exceeded the aggregate budget; this workflow is fail-closed.');
     }
     if (this.reservations.has(reservationId)) {
       throw new Error('Workflow budget reservation ID is already active.');
@@ -136,6 +141,7 @@ export class AgentWorkflowBudget {
     const withinLimits = projectedWithOutstanding.totalTokens <= this.limits.maxTotalTokens
       && projectedWithOutstanding.toolCalls <= this.limits.maxToolCalls
       && projectedWithOutstanding.costUsd <= this.limits.maxCostUsd;
+    if (!withinReservation || !withinLimits) this.breachDetected = true;
     return Object.freeze({
       withinReservation,
       workflowWithinLimits: withinLimits,
@@ -159,9 +165,10 @@ export class AgentWorkflowBudget {
         toolCalls: Math.max(0, this.limits.maxToolCalls - usedAndReserved.toolCalls),
         costUsd: Math.max(0, this.limits.maxCostUsd - usedAndReserved.costUsd),
       }),
-      exhausted: usedAndReserved.totalTokens >= this.limits.maxTotalTokens
+      exhausted: this.breachDetected || usedAndReserved.totalTokens >= this.limits.maxTotalTokens
         || usedAndReserved.toolCalls >= this.limits.maxToolCalls
         || usedAndReserved.costUsd >= this.limits.maxCostUsd,
+      breachDetected: this.breachDetected,
       activeReservations: this.reservations.size,
     });
   }
