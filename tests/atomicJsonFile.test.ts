@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { writeJsonFileAtomically } from '../server/atomicJsonFile';
+import { parsePersistedJson, writeJsonFileAtomically } from '../server/atomicJsonFile';
 
 test('atomic JSON writer replaces an existing file with complete valid JSON', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-state-'));
@@ -39,4 +39,11 @@ test('serialization failure leaves the previous state file untouched', () => {
 test('atomic JSON writer rejects an empty path and non-JSON top-level values', () => {
   assert.throws(() => writeJsonFileAtomically(' ', {}), /path/);
   assert.throws(() => writeJsonFileAtomically('/tmp/aether-state-invalid.json', undefined), /serialized/);
+});
+
+test('persisted JSON parser rejects corrupt or non-object state rather than defaulting', () => {
+  assert.throws(() => parsePersistedJson('{broken', 'Mission state'), /invalid JSON.*refusing to replace/i);
+  assert.throws(() => parsePersistedJson('null', 'Mission state'), /must contain a JSON object/);
+  assert.throws(() => parsePersistedJson('[]', 'Mission state'), /must contain a JSON object/);
+  assert.deepEqual(parsePersistedJson<{ version: number }>( '{"version":3}', 'Mission state'), { version: 3 });
 });
