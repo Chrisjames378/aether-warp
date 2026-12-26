@@ -425,3 +425,12 @@ Additional input checks also cap model/case identifiers and citation metadata, a
 - Schema v2 permits only its version, review, and SHA-256 integrity envelope fields; schema v1 remains importable with its legacy two-field shape.
 - Added regression coverage for unknown envelope and review properties. This is strict schema validation, not reviewer authentication, a digital signature, persistence, or a trusted audit chain.
 - Corrected the TypeScript type for optional derived metadata checks after CI identified the mismatch. Latest code commit: d3659402ad13d2dc9ad750820dc43c2b49faad94; latest test commit: 7bf9661c755356e5a3a6e26e417d52ec9bc91d89. CI pending.
+
+
+## Specialist benchmark coverage — revision 0.3 (27 Dec 2026)
+
+- Expanded the offline regression suite from five generic task cases to 13 role-linked cases, one for every registered specialist role.
+- Added coverage for Director conflict synthesis; crew radiation evidence; astrometry provenance (proper motion, parallax and epoch); robotics autonomy boundaries; metrology uncertainty and calibration; materials thermal evidence; crew medical hazard review; and planetary-protection governance.
+- Every case has bounded retries and latency, explicit allowed/required tools where applicable, and evidence/citation gates for research-heavy tasks. The runner now rejects unknown specialist-role identifiers.
+- Added regression tests requiring complete one-to-one coverage of all 13 registered roles and rejecting unregistered roles.
+- These are offline deterministic screening contracts. They do not invoke models, prove semantic accuracy, establish provider availability, or replace expert review. Live comparative inference remains gated on explicit credential and spend approval.

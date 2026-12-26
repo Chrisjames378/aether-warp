@@ -160,3 +160,13 @@ test('benchmark runner enforces bounded citation metadata and model identifiers'
     caseId, output: 'text', citations: [{ title: 't', url: 'https://example.org/' + 'x'.repeat(5_000) }],
   }]), /citation/);
 });
+
+
+test('benchmark runner rejects an unregistered specialist role', () => {
+  const first = AGENT_BENCHMARK_SUITE.cases[0]!;
+  const suite = {
+    ...AGENT_BENCHMARK_SUITE,
+    cases: [{ ...first, specialistRole: 'Unknown Specialist' }],
+  };
+  assert.throws(() => evaluateAgentBenchmarkRun('model-a', [], suite as never), /registered specialist role/);
+});

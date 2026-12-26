@@ -3,6 +3,7 @@ import {
   type AgentEvaluationResult,
   type AgentEvaluationTrace,
 } from './agentEvaluation';
+import { AGENT_ROLES, type AgentRole } from '../src/shared/warpTypes';
 import {
   AGENT_BENCHMARK_SUITE,
   type AgentBenchmarkSuite,
@@ -81,6 +82,9 @@ function validateSuiteDefinition(suite: AgentBenchmarkSuite): void {
       throw new TypeError(`Benchmark case at index ${index} must be an object.`);
     }
     const item = benchmarkCase as Record<string, unknown>;
+    if (typeof item.specialistRole !== 'string' || !AGENT_ROLES.includes(item.specialistRole as AgentRole)) {
+      throw new TypeError(`Benchmark case at index ${index} must identify a registered specialist role.`);
+    }
     if (typeof item.prompt !== 'string' || !item.prompt.trim() || item.prompt.length > 20_000
       || typeof item.referenceOutcome !== 'string' || !item.referenceOutcome.trim() || item.referenceOutcome.length > 20_000) {
       throw new TypeError(`Benchmark case at index ${index} must have a prompt and reference outcome.`);

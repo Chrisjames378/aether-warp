@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENT_BENCHMARK_SUITE } from '../server/agentBenchmarkSuite';
+import { AGENT_ROLES } from '../src/shared/warpTypes';
 
 test('benchmark suite has a stable version and unique case identifiers', () => {
   assert.match(AGENT_BENCHMARK_SUITE.version, /^\d{4}-\d{2}-\d{2}\.\d+$/);
-  assert.equal(AGENT_BENCHMARK_SUITE.cases.length, 5);
+  assert.equal(AGENT_BENCHMARK_SUITE.cases.length, 13);
   const ids = AGENT_BENCHMARK_SUITE.cases.map((item) => item.evaluation.id);
   assert.equal(new Set(ids).size, ids.length);
 });
@@ -37,4 +38,11 @@ test('fleet benchmark anchors only the registry seed mass and keeps other unknow
   assert.ok(fleet);
   assert.equal(fleet.evaluation.numericAssertions?.[0]?.expected, 42_800);
   assert.match(fleet.referenceOutcome, /unknown component-level values remain undefined/);
+});
+
+
+test('benchmark suite maps every registered specialist role exactly once', () => {
+  const roles = AGENT_BENCHMARK_SUITE.cases.map((item) => item.specialistRole);
+  assert.deepEqual([...roles].sort(), [...AGENT_ROLES].sort());
+  assert.equal(new Set(roles).size, AGENT_ROLES.length);
 });
