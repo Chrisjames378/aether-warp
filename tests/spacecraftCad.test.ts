@@ -12,7 +12,6 @@ import {
   analyzeCadMeshTopology,
   measureCadEnclosedVolume,
   measureCadSurfaceCentroid,
-  measureCadSurfaceArea,
   findCadComponentOverlaps,
   createCadGeometryReview,
   createCadEvidenceReview,
