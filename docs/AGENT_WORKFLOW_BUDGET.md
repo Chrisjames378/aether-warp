@@ -18,3 +18,18 @@ This is an application-level fail-closed control, not a provider-enforced spend 
 ## Validation
 
 The unit tests cover concurrent over-reservation, a breach latch that remains active after the other concurrent stage settles, overflow protection, reservation limits, strict usage validation and release behaviour.
+
+
+## Autonomous cycle checkpoint journal
+
+The autonomous 13-role cycle records a bounded lifecycle journal in the existing mission state file. Each record stores a cycle ID, timestamps, completed stage names, the currently active stage and a terminal status. It does not store prompts, model outputs, tool arguments, credentials or provider responses.
+
+- The server writes a checkpoint before a stage starts and after it completes.
+- On process restart, any checkpoint still marked `running` is converted to `interrupted`. The active stage is cleared and a recovery note is retained.
+- Interrupted stages are never automatically replayed. Operators must inspect the cycle record and Director log before manually starting another cycle, avoiding accidental duplicate provider calls or side effects.
+- `GET /api/agent-cycles` returns the bounded latest 20 records with `Cache-Control: no-store`. It explicitly reports that automatic replay is disabled.
+- Persisted records are schema-checked and malformed entries are discarded. Error text is sanitized and bounded.
+
+**Important storage limitation:** this journal uses the same local JSON state file as the existing mission state. Writes are best-effort and may be unavailable or ephemeral on serverless hosting such as Vercel. It is not yet a durable cross-instance journal, transactional database, distributed lock or crash-proof source of truth. A dedicated approved database or durable Cloudflare storage backend is still required before claiming reliable restart recovery across deployments or instances.
+
+Unit tests cover ordered stage transitions, mismatched completions, restart interruption, no automatic replay and bounded/sanitized persisted history.
