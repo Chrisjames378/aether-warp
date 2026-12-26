@@ -1272,9 +1272,6 @@ async function startServer() {
       if (cycleBudgetHalted) {
         throw new Error('Autonomous cycle halted by aggregate workflow budget protection.');
       }
-      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
-      // A cycle is only reported completed after its terminal checkpoint is durable.
-      persistAgentCycleCheckpoint(persistStateStrict);
       missionState.totalCyclesCompleted += 1;
       if (safetyApproved) {
         missionState.progress = Math.min(
@@ -1319,7 +1316,9 @@ async function startServer() {
 
       recordTelemetrySample(true);
       writeNotebookLmDossier();
-      persistState();
+      // Commit progress, counters, telemetry and the completed journal record together.
+      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
+      persistAgentCycleCheckpoint(persistStateStrict);
       if (missionState.autopilot24x7) {
         nextCycleTimestampMs = Date.now() + missionState.cycleIntervalSeconds * 1000;
       }
