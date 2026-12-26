@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HybridModelId } from '../src/shared/warpTypes';
 import {
   getModelCostRate,
@@ -456,12 +457,13 @@ export async function streamSingleModel(
   prompt: string,
   systemInstruction: string,
   onToken: (delta: string) => void,
+  telemetryRequestId?: string,
 ): Promise<HybridCallResult> {
   const started = Date.now();
   try {
     const result = await streamSingleModelInternal(modelId, prompt, systemInstruction, onToken);
     if (modelId !== 'local-echo' && modelId !== 'mock-reasoner') {
-      recordModelCallSuccess(result);
+      recordModelCallSuccess(result, telemetryRequestId);
     }
     return result;
   } catch (error) {
@@ -471,6 +473,7 @@ export async function streamSingleModel(
         MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown',
         Date.now() - started,
         error,
+        telemetryRequestId,
       );
     }
     throw error;
@@ -508,6 +511,9 @@ export async function streamHybridModelWithFallback(
     );
   }
 
+  // Correlate every provider attempt in this fallback chain without retaining
+  // prompts, outputs, or provider error messages in telemetry.
+  const telemetryRequestId = randomUUID();
   let firstErr: Error | null = null;
   let hasVerifiedCandidate = false;
   for (const candidate of candidates) {
@@ -521,7 +527,7 @@ export async function streamHybridModelWithFallback(
       return await streamSingleModel(candidate, prompt, systemInstruction, (delta) => {
         emittedOutput = true;
         onToken(delta);
-      });
+      }, telemetryRequestId);
     } catch (err) {
       const candidateError = err instanceof Error ? err : new Error('Stream failed');
       // Once bytes have reached the caller, switching providers would splice
