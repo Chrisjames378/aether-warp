@@ -8,9 +8,6 @@ import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
 type Deck = 'bridge' | 'habitation' | 'engineering' | 'cargo';
 type Drawing = 'top' | 'side' | 'front';
-const LENGTH = 142;
-const WIDTH = 36;
-const HEIGHT = 24;
 const SCALES = [100, 250, 500, 1000];
 
 export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
