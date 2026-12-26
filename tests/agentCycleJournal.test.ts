@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { AgentCycleCheckpoint } from '../server/agentCycleJournal';
 import {
   completeAgentCycleStage,
   finishAgentCycle,
@@ -42,7 +43,7 @@ test('journal rejects mismatched stage completion and finishing an interrupted c
 });
 
 test('journal sanitizes persisted input and caps retained entries', () => {
-  let journal = [];
+  let journal: AgentCycleCheckpoint[] = [];
   for (let i = 0; i < 25; i++) journal = startAgentCycle(journal, `cycle-${String(i).padStart(3, '0')}`, t0);
   assert.equal(getAgentCycleJournalSnapshot(journal).length, 20);
   const recovered = recoverAgentCycleJournal([{ cycleId: 'bad', status: 'running' }], t1);
