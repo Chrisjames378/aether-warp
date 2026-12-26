@@ -1,6 +1,7 @@
 import {
   AgentCycleCheckpoint,
   getAgentCycleJournalSnapshot,
+  isValidAgentCycleCheckpoint,
 } from './agentCycleJournal';
 
 export interface VersionedAgentCycleJournal {
@@ -40,8 +41,7 @@ function validateJournal(journal: readonly AgentCycleCheckpoint[]): void {
   }
   const ids = new Set<string>();
   for (const entry of journal) {
-    if (!entry || typeof entry !== 'object' || typeof entry.cycleId !== 'string'
-      || ids.has(entry.cycleId)) {
+    if (!isValidAgentCycleCheckpoint(entry) || ids.has(entry.cycleId)) {
       throw new TypeError('Agent cycle journal contains an invalid or duplicate cycle ID.');
     }
     ids.add(entry.cycleId);
