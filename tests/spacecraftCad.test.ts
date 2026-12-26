@@ -219,7 +219,7 @@ test("component overlap broad phase flags only positive three-axis intersections
   const result = findCadComponentOverlaps([
     { ...base, id: "a" },
     { ...base, id: "b", centerM: { x: 1, y: 0, z: 0 } },
-    { ...base, id: "c", centerM: { x: 2, y: 0, z: 0 } },
+    { ...base, id: "c", centerM: { x: 3, y: 0, z: 0 } },
   ]);
   assert.equal(result.length, 1);
   assert.equal(result[0].intersectionVolumeUnits3, 4);
