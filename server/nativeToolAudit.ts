@@ -93,7 +93,7 @@ export function getNativeToolAuditSnapshot(limit = 100): NativeToolAuditSnapshot
     capacity: MAX_EVENTS,
     retained: events.length,
     dropped,
-    events: events.slice(-boundedLimit).map((event) => ({ ...event })),
+    events: (boundedLimit === 0 ? [] : events.slice(-boundedLimit)).map((event) => ({ ...event })),
   };
 }
 
