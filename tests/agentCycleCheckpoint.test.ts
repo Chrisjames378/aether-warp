@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { persistAgentCycleCheckpoint } from '../server/agentCycleCheckpoint';
+import {
+  persistAgentCycleCheckpoint,
+  persistAgentCycleCheckpointWithRollback,
+} from '../server/agentCycleCheckpoint';
 
 test('checkpoint guard completes only after the persistence callback succeeds', () => {
   let writes = 0;
@@ -19,4 +22,36 @@ test('checkpoint guard propagates a clear fail-closed error when persistence fai
       return true;
     },
   );
+});
+
+test('failed terminal checkpoint restores the previous in-memory journal snapshot', () => {
+  const running = { status: 'running', activeStage: null };
+  const completed = { status: 'completed', activeStage: null };
+  let current = running;
+  const storageError = new Error('disk full');
+
+  assert.throws(
+    () => persistAgentCycleCheckpointWithRollback(
+      running,
+      completed,
+      (value) => { current = value; },
+      () => { throw storageError; },
+    ),
+    /checkpoint could not be persisted/i,
+  );
+  assert.equal(current, running);
+});
+
+test('successful terminal checkpoint retains the completed snapshot', () => {
+  const running = { status: 'running' };
+  const completed = { status: 'completed' };
+  let current = running;
+
+  persistAgentCycleCheckpointWithRollback(
+    running,
+    completed,
+    (value) => { current = value; },
+    () => {},
+  );
+  assert.equal(current, completed);
 });
