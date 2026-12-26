@@ -201,7 +201,7 @@ export function HybridModelsPanel({
   const [telemetryData, setTelemetryData] = useState<{
     capacity: number; retained: number; dropped: number;
     events: Array<{
-      id: string; occurredAt: string; modelId: string; provider: string;
+      id: string; requestId?: string; occurredAt: string; modelId: string; provider: string;
       status: 'success' | 'error'; latencyMs: number; tokens: number | null;
       inputTokens: number | null; outputTokens: number | null;
       usageSource: string; estimatedCostUsd: number | null; costBasis: string | null;
@@ -2044,7 +2044,7 @@ export function HybridModelsPanel({
               <h3 className="text-xs font-semibold text-slate-100">Live Model Operations Telemetry</h3>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
-              Read-only request history from standard and streaming model calls. Prompts and responses are never shown or stored here. Usage provenance and estimated cost are kept distinct.
+              Read-only request history from standard and streaming model calls. Attempts sharing a request ID belong to the same fallback chain. Prompts and responses are never shown or stored here; usage provenance and estimated cost remain distinct.
             </p>
             <label className="block text-[10px] font-mono text-slate-400">
               Server telemetry token · panel memory only
@@ -2101,6 +2101,7 @@ export function HybridModelsPanel({
                           <span>Est. ${event.estimatedCostUsd == null ? '—' : event.estimatedCostUsd.toFixed(5)} USD</span>
                         </div>
                         <p className="text-[9px] text-slate-600">{new Date(event.occurredAt).toLocaleString()} · {event.errorClass ? `Error class: ${event.errorClass}` : `Cost basis: ${event.costBasis ?? 'unavailable'}`}</p>
+                        {event.requestId && <p className="text-[9px] font-mono text-cyan-500/80" title={`Full request ID: ${event.requestId}`}>Fallback request · {event.requestId.slice(0, 12)}</p>}
                       </div>
                     ))}
                   </div>
