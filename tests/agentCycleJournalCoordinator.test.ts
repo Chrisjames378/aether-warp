@@ -70,8 +70,9 @@ test('concurrent coordinator updates preserve both cycle records through CAS ret
     'coordinator-concurrent-left',
     'coordinator-concurrent-right',
   ]));
-  assert.ok(left.revision >= 2);
-  assert.ok(right.revision >= 2);
+  assert.ok(left.revision >= 1);
+  assert.ok(right.revision >= 1);
+  assert.equal(latest.revision, 2);
 });
 
 test('coordinator stops after bounded repeated CAS conflicts', async () => {
