@@ -141,8 +141,9 @@ export function finishAgentCycle(
   const current = journal.find((item) => item.cycleId === cycleId);
   if (!current || current.status !== 'running') throw new Error('Cannot finish a non-running agent cycle.');
   if (current.activeStage !== null) throw new Error('Cannot finish an agent cycle while a stage is active.');
-  if (!validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
-    throw new TypeError('Invalid agent cycle terminal timestamp.');
+  if (!validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle terminal timestamp.');
+  if (!isAtOrAfter(timestamp, current.updatedAt)) {
+    throw new TypeError('Agent cycle terminal timestamp cannot move backwards (non-monotonic timestamp).');
   }
   const safeError = cleanError(error);
   return append(journal, {
