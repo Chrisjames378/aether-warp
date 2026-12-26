@@ -55,7 +55,7 @@ export function recordModelCallSuccess(result: HybridCallResult, requestId?: str
     provider: result.provider,
     status: 'success',
     latencyMs: finiteNonNegative(result.latencyMs) ? result.latencyMs : 0,
-    tokens: hasProviderUsage ? result.inputTokens + result.outputTokens : hasEstimatedTokens ? result.tokens : null,
+    tokens: hasProviderUsage ? result.inputTokens! + result.outputTokens! : hasEstimatedTokens ? result.tokens : null,
     inputTokens: hasProviderUsage ? result.inputTokens : null,
     outputTokens: hasProviderUsage ? result.outputTokens : null,
     usageSource: hasProviderUsage ? 'provider-reported' : hasEstimatedTokens ? 'estimated' : 'unavailable',
