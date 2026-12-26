@@ -20,6 +20,7 @@ import { callGeminiInteraction } from './geminiInteractions';
 import { calculateGeminiModelCostUsd } from './geminiPricing';
 import { shouldAllowOfflineDiagnosticFallback } from './modelSafetyPolicy';
 import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
+import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 
 const STREAM_FAILOVER_ORDER: readonly HybridModelId[] = [
   'openai-gpt-6.3-astra',
@@ -104,12 +105,27 @@ async function streamSingleModelInternal(
       throw new HybridRouterError('Circuit breaker OPEN for OpenAI.', 503);
     }
 
+    const gatewayEnvironment = readAiGatewayEnvironment();
+    const gatewayResult = resolveAiGatewayConfig(gatewayEnvironment);
+    if (gatewayEnvironment.enabled?.trim().toLowerCase() === 'true' && !gatewayResult.config) {
+      throw new HybridRouterError(
+        'Cloudflare AI Gateway is enabled but its server-only configuration is invalid or incomplete. Direct-provider fallback is blocked.',
+        503,
+      );
+    }
+
     try {
       const response = await callOpenAiResponses(
         {
           modelId,
           providerModelId: cfg.targetModel!,
           apiKey,
+          ...(gatewayResult.config
+            ? {
+                endpointUrl: `${gatewayResult.config.baseUrl}/responses`,
+                gatewayAuthToken: gatewayResult.config.token,
+              }
+            : {}),
           prompt,
           systemInstruction,
         },
