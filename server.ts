@@ -1317,8 +1317,17 @@ async function startServer() {
       recordTelemetrySample(true);
       writeNotebookLmDossier();
       // Commit progress, counters, telemetry and the completed journal record together.
-      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
-      persistAgentCycleCheckpoint(persistStateStrict);
+      // If the terminal write fails, restore the in-memory running checkpoint so
+      // the failure path cannot accidentally persist a completed status later.
+      const journalBeforeCompletion = getAgentCycleJournalSnapshot(missionState.agentCycleJournal);
+      const completedJournal = finishAgentCycle(journalBeforeCompletion, cycleId, 'completed');
+      missionState.agentCycleJournal = completedJournal;
+      try {
+        persistAgentCycleCheckpoint(persistStateStrict);
+      } catch (checkpointError) {
+        missionState.agentCycleJournal = journalBeforeCompletion;
+        throw checkpointError;
+      }
       if (missionState.autopilot24x7) {
         nextCycleTimestampMs = Date.now() + missionState.cycleIntervalSeconds * 1000;
       }
