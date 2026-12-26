@@ -338,3 +338,21 @@ test('all CAD geometry metrics and projections ignore meshes hidden by ancestor 
     }
   });
 });
+
+
+test("sweep-and-prune envelope screening preserves stable pair ordering and excludes face contact", () => {
+  const base = { meshUuid: "m", name: "part", path: "part", vertices: 8, triangles: 12, sizeM: { x: 2, y: 2, z: 2 }, centerM: { x: 0, y: 0, z: 0 }, surfaceAreaUnits2: 24, materials: [] };
+  const manifest = [
+    { ...base, id: "a", centerM: { x: 0, y: 0, z: 0 } },
+    { ...base, id: "b", centerM: { x: 1, y: 0, z: 0 } },
+    { ...base, id: "c", centerM: { x: 0.5, y: 0, z: 0 } },
+    { ...base, id: "d", centerM: { x: 4, y: 0, z: 0 } },
+    { ...base, id: "touching", centerM: { x: 2, y: 0, z: 0 } },
+  ];
+  const overlaps = findCadComponentOverlaps(manifest);
+  assert.deepEqual(overlaps.map(({ firstComponentId, secondComponentId }) => [firstComponentId, secondComponentId]), [
+    ["a", "b"], ["a", "c"], ["b", "c"],
+  ]);
+  assert.ok(overlaps.every((candidate) => candidate.intersectionVolumeUnits3 > 0));
+  assert.deepEqual(findCadComponentOverlaps(manifest), overlaps);
+});

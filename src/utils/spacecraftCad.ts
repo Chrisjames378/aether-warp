@@ -371,7 +371,7 @@ export function findCadComponentOverlaps(manifest: CadComponentRecord[], toleran
   if (!Array.isArray(manifest)) throw new Error("Component manifest must be an array.");
   if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1) throw new Error("Overlap tolerance must be between 0 and 1 GLB units.");
   const ids = new Set<string>();
-  for (const [index, component] of manifest.entries()) {
+  const intervals = manifest.map((component, index) => {
     if (!component || typeof component.id !== "string" || !component.id.trim()) throw new Error(`Component at index ${index} has no stable ID.`);
     if (ids.has(component.id)) throw new Error(`Duplicate component ID: ${component.id}.`);
     ids.add(component.id);
@@ -381,24 +381,49 @@ export function findCadComponentOverlaps(manifest: CadComponentRecord[], toleran
       if (typeof center !== "number" || !Number.isFinite(center)) throw new Error(`Component ${component.id} has an invalid ${axis} envelope centre.`);
       if (!Number.isFinite(center - size / 2) || !Number.isFinite(center + size / 2)) throw new Error(`Component ${component.id} has an unrepresentable ${axis} envelope.`);
     }
-  }
-  const results: CadOverlapCandidate[] = [];
-  for (let i = 0; i < manifest.length; i++) for (let j = i + 1; j < manifest.length; j++) {
-    const a = manifest[i], b = manifest[j];
-    const overlap = {
-      x: Math.min(a.centerM.x + a.sizeM.x / 2, b.centerM.x + b.sizeM.x / 2) - Math.max(a.centerM.x - a.sizeM.x / 2, b.centerM.x - b.sizeM.x / 2),
-      y: Math.min(a.centerM.y + a.sizeM.y / 2, b.centerM.y + b.sizeM.y / 2) - Math.max(a.centerM.y - a.sizeM.y / 2, b.centerM.y - b.sizeM.y / 2),
-      z: Math.min(a.centerM.z + a.sizeM.z / 2, b.centerM.z + b.sizeM.z / 2) - Math.max(a.centerM.z - a.sizeM.z / 2, b.centerM.z - b.sizeM.z / 2),
+    return {
+      index,
+      minX: component.centerM.x - component.sizeM.x / 2,
+      maxX: component.centerM.x + component.sizeM.x / 2,
+      minY: component.centerM.y - component.sizeM.y / 2,
+      maxY: component.centerM.y + component.sizeM.y / 2,
+      minZ: component.centerM.z - component.sizeM.z / 2,
+      maxZ: component.centerM.z + component.sizeM.z / 2,
     };
-    if (overlap.x > tolerance && overlap.y > tolerance && overlap.z > tolerance) {
-      const intersectionVolumeUnits3 = overlap.x * overlap.y * overlap.z;
-      if (!Number.isFinite(intersectionVolumeUnits3)) throw new Error("Component envelope intersection exceeds numeric limits.");
-      results.push({ firstComponentId: a.id, secondComponentId: b.id, overlap, intersectionVolumeUnits3 });
+  });
+
+  // Sweep along X: only pairs with overlapping X intervals reach the Y/Z checks.
+  // Stable index ordering keeps exported findings deterministic regardless of sort ties.
+  const ordered = [...intervals].sort((a, b) => a.minX - b.minX || a.index - b.index);
+  const active: typeof ordered = [];
+  const results: CadOverlapCandidate[] = [];
+  for (const current of ordered) {
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].maxX - current.minX <= tolerance) active.splice(i, 1);
     }
+    for (const prior of active) {
+      const overlap = {
+        x: Math.min(prior.maxX, current.maxX) - Math.max(prior.minX, current.minX),
+        y: Math.min(prior.maxY, current.maxY) - Math.max(prior.minY, current.minY),
+        z: Math.min(prior.maxZ, current.maxZ) - Math.max(prior.minZ, current.minZ),
+      };
+      if (overlap.x > tolerance && overlap.y > tolerance && overlap.z > tolerance) {
+        const intersectionVolumeUnits3 = overlap.x * overlap.y * overlap.z;
+        if (!Number.isFinite(intersectionVolumeUnits3)) throw new Error("Component envelope intersection exceeds numeric limits.");
+        const first = manifest[Math.min(prior.index, current.index)];
+        const second = manifest[Math.max(prior.index, current.index)];
+        results.push({ firstComponentId: first.id, secondComponentId: second.id, overlap, intersectionVolumeUnits3 });
+      }
+    }
+    active.push(current);
   }
+  results.sort((a, b) => {
+    const ai = manifest.findIndex((component) => component.id === a.firstComponentId);
+    const bi = manifest.findIndex((component) => component.id === b.firstComponentId);
+    return ai - bi || manifest.findIndex((component) => component.id === a.secondComponentId) - manifest.findIndex((component) => component.id === b.secondComponentId);
+  });
   return results;
 }
-
 
 export type CadGeometryReview = {
   status: "REVIEW_REQUIRED" | "NO_SCREENING_FLAGS";
