@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { resolveCadInteriorRooms, validateCadInteriorMetadata } from '../src/utils/spacecraftInterior';
+
+const sample = {
+  schemaVersion: 1,
+  coordinateFrame: 'gltf-y-up-right-handed',
+  units: 'glb',
+  decks: [{ id: 'deck-01', name: 'Habitation', elevationUnits: 2.5 }],
+  rooms: [
+    { id: 'crew-quarters', name: 'Crew quarters', deckId: 'deck-01', meshPaths: ['Habitation / Crew quarters'], walkableBounds: { min: { x: -2, y: 0, z: -3 }, max: { x: 2, y: 2.4, z: 3 } } },
+    { id: 'galley', name: 'Galley', deckId: 'deck-01', meshPaths: ['Habitation / Galley'], walkableBounds: { min: { x: 2, y: 0, z: -3 }, max: { x: 4, y: 2.4, z: 3 } } },
+  ],
+  portals: [{ id: 'door-crew-galley', fromRoomId: 'crew-quarters', toRoomId: 'galley', meshPath: 'Habitation / Door 01' }],
+};
+
+test('interior metadata validates decks, rooms, walkable bounds and room-to-room portals', () => {
+  const result = validateCadInteriorMetadata(sample);
+  assert.equal(result.rooms.length, 2);
+  assert.equal(result.portals[0].toRoomId, 'galley');
+  assert.deepEqual(result.rooms[0].walkableBounds.min, { x: -2, y: 0, z: -3 });
+});
+
+test('interior metadata rejects unsupported frames, duplicate IDs and unknown references', () => {
+  assert.throws(() => validateCadInteriorMetadata({ ...sample, units: 'm' }), /authored GLB units/);
+  assert.throws(() => validateCadInteriorMetadata({ ...sample, decks: [...sample.decks, sample.decks[0]] }), /Duplicate deck ID/);
+  assert.throws(() => validateCadInteriorMetadata({ ...sample, portals: [{ id: 'bad', fromRoomId: 'missing', toRoomId: 'galley' }] }), /two different known rooms/);
+  assert.throws(() => validateCadInteriorMetadata({ ...sample, rooms: [{ ...sample.rooms[0], walkableBounds: { min: { x: 1, y: 0, z: 0 }, max: { x: 1, y: 2, z: 3 } } }, sample.rooms[1]] }), /positive volume/);
+});
+
+test('interior metadata rejects mesh paths assigned to multiple rooms and malformed paths', () => {
+  const duplicate = { ...sample, rooms: [sample.rooms[0], { ...sample.rooms[1], meshPaths: sample.rooms[0].meshPaths }] };
+  assert.throws(() => validateCadInteriorMetadata(duplicate), /assigned to more than one room/);
+  assert.throws(() => validateCadInteriorMetadata({ ...sample, rooms: [{ ...sample.rooms[0], meshPaths: [] }, sample.rooms[1]] }), /one or more named GLB mesh paths/);
+});
+
+test('room resolution reports missing imported geometry rather than substituting a procedural room', () => {
+  const metadata = validateCadInteriorMetadata(sample);
+  assert.deepEqual(resolveCadInteriorRooms(metadata, [{ path: 'Habitation / Crew quarters' }]), [
+    { roomId: 'crew-quarters', matchedMeshPaths: ['Habitation / Crew quarters'], missingMeshPaths: [] },
+    { roomId: 'galley', matchedMeshPaths: [], missingMeshPaths: ['Habitation / Galley'] },
+  ]);
+});

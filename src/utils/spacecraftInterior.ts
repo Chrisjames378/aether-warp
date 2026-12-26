@@ -1,0 +1,128 @@
+export type CadBounds3 = {
+  min: { x: number; y: number; z: number };
+  max: { x: number; y: number; z: number };
+};
+
+export interface CadInteriorRoom {
+  id: string;
+  name: string;
+  deckId: string;
+  meshPaths: string[];
+  walkableBounds: CadBounds3;
+}
+
+export interface CadInteriorDeck {
+  id: string;
+  name: string;
+  elevationUnits: number;
+}
+
+export interface CadInteriorPortal {
+  id: string;
+  fromRoomId: string;
+  toRoomId: string;
+  meshPath?: string;
+}
+
+export interface CadInteriorMetadata {
+  schemaVersion: 1;
+  coordinateFrame: 'gltf-y-up-right-handed';
+  units: 'glb';
+  decks: CadInteriorDeck[];
+  rooms: CadInteriorRoom[];
+  portals: CadInteriorPortal[];
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 160;
+}
+
+function finiteVector(value: unknown, label: string): { x: number; y: number; z: number } {
+  if (!record(value) || !['x', 'y', 'z'].every((axis) => typeof value[axis] === 'number' && Number.isFinite(value[axis]))) {
+    throw new Error(`${label} must contain finite x, y and z coordinates.`);
+  }
+  return { x: value.x as number, y: value.y as number, z: value.z as number };
+}
+
+/** Validate a companion interior manifest; bounds and paths remain in authored GLB coordinates. */
+export function validateCadInteriorMetadata(value: unknown): CadInteriorMetadata {
+  if (!record(value) || value.schemaVersion !== 1 || value.coordinateFrame !== 'gltf-y-up-right-handed' || value.units !== 'glb') {
+    throw new Error('Interior metadata must use schemaVersion 1, glTF Y-up coordinates and authored GLB units.');
+  }
+  if (!Array.isArray(value.decks) || !Array.isArray(value.rooms) || !Array.isArray(value.portals)) {
+    throw new Error('Interior metadata must include deck, room and portal arrays.');
+  }
+  if (value.decks.length > 100 || value.rooms.length > 2_000 || value.portals.length > 4_000) {
+    throw new Error('Interior metadata exceeds the supported deck, room or portal limits.');
+  }
+
+  const deckIds = new Set<string>();
+  const decks = value.decks.map((item, index): CadInteriorDeck => {
+    if (!record(item) || !nonEmpty(item.id) || !nonEmpty(item.name) || typeof item.elevationUnits !== 'number' || !Number.isFinite(item.elevationUnits)) {
+      throw new Error(`Deck ${index + 1} has invalid identity, name or elevation.`);
+    }
+    if (deckIds.has(item.id)) throw new Error(`Duplicate deck ID: ${item.id}`);
+    deckIds.add(item.id);
+    return { id: item.id, name: item.name, elevationUnits: item.elevationUnits };
+  });
+
+  const roomIds = new Set<string>();
+  const ownedMeshPaths = new Set<string>();
+  const rooms = value.rooms.map((item, index): CadInteriorRoom => {
+    if (!record(item) || !nonEmpty(item.id) || !nonEmpty(item.name) || !nonEmpty(item.deckId) || !deckIds.has(item.deckId)) {
+      throw new Error(`Room ${index + 1} has invalid identity or references an unknown deck.`);
+    }
+    if (roomIds.has(item.id)) throw new Error(`Duplicate room ID: ${item.id}`);
+    roomIds.add(item.id);
+    if (!Array.isArray(item.meshPaths) || item.meshPaths.length === 0 || item.meshPaths.length > 500 || !item.meshPaths.every(nonEmpty)) {
+      throw new Error(`Room ${item.id} must map to one or more named GLB mesh paths.`);
+    }
+    for (const path of item.meshPaths) {
+      if (ownedMeshPaths.has(path)) throw new Error(`GLB mesh path is assigned to more than one room: ${path}`);
+      ownedMeshPaths.add(path);
+    }
+    if (!record(item.walkableBounds)) throw new Error(`Room ${item.id} is missing walkable bounds.`);
+    const min = finiteVector(item.walkableBounds.min, `Room ${item.id} minimum bounds`);
+    const max = finiteVector(item.walkableBounds.max, `Room ${item.id} maximum bounds`);
+    if (!['x', 'y', 'z'].every((axis) => max[axis as 'x' | 'y' | 'z'] > min[axis as 'x' | 'y' | 'z'])) {
+      throw new Error(`Room ${item.id} walkable bounds must have positive volume.`);
+    }
+    return { id: item.id, name: item.name, deckId: item.deckId, meshPaths: [...item.meshPaths], walkableBounds: { min, max } };
+  });
+
+  const portalIds = new Set<string>();
+  const portals = value.portals.map((item, index): CadInteriorPortal => {
+    if (!record(item) || !nonEmpty(item.id) || !nonEmpty(item.fromRoomId) || !nonEmpty(item.toRoomId) || item.fromRoomId === item.toRoomId || !roomIds.has(item.fromRoomId) || !roomIds.has(item.toRoomId)) {
+      throw new Error(`Portal ${index + 1} must connect two different known rooms.`);
+    }
+    if (portalIds.has(item.id)) throw new Error(`Duplicate portal ID: ${item.id}`);
+    portalIds.add(item.id);
+    if (item.meshPath !== undefined && !nonEmpty(item.meshPath)) throw new Error(`Portal ${item.id} has an invalid mesh path.`);
+    return { id: item.id, fromRoomId: item.fromRoomId, toRoomId: item.toRoomId, ...(item.meshPath ? { meshPath: item.meshPath } : {}) };
+  });
+
+  return { schemaVersion: 1, coordinateFrame: 'gltf-y-up-right-handed', units: 'glb', decks, rooms, portals };
+}
+
+export interface CadInteriorRoomResolution {
+  roomId: string;
+  matchedMeshPaths: string[];
+  missingMeshPaths: string[];
+}
+
+/** Resolve metadata paths against the imported component manifest without fabricating missing geometry. */
+export function resolveCadInteriorRooms(
+  metadata: CadInteriorMetadata,
+  components: readonly { path: string }[],
+): CadInteriorRoomResolution[] {
+  const available = new Set(components.map((component) => component.path));
+  return metadata.rooms.map((room) => ({
+    roomId: room.id,
+    matchedMeshPaths: room.meshPaths.filter((path) => available.has(path)),
+    missingMeshPaths: room.meshPaths.filter((path) => !available.has(path)),
+  }));
+}
