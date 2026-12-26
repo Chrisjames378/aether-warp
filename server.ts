@@ -354,10 +354,14 @@ if (missionState.telemetryHistory.length === 0) {
   recordTelemetrySample(true);
 }
 
+function persistStateStrict(): void {
+  missionState.agentMemorySnapshot = agentMemory.exportSnapshot();
+  writeJsonFileAtomically(DATA_FILE, missionState);
+}
+
 function persistState(): void {
   try {
-    missionState.agentMemorySnapshot = agentMemory.exportSnapshot();
-    writeJsonFileAtomically(DATA_FILE, missionState);
+    persistStateStrict();
   } catch (error) {
     console.error(
       '[AETHER-WARP] State persistence failed; latest changes may not survive restart.',
@@ -1062,7 +1066,8 @@ async function startServer() {
       const cycleStartedAt = new Date().toISOString();
       const cycleId = crypto.randomUUID();
       missionState.agentCycleJournal = startAgentCycle(missionState.agentCycleJournal, cycleId, cycleStartedAt);
-      persistState();
+      // Do not make a provider call until its cycle record is durably checkpointed.
+      persistStateStrict();
       const runStage = async (role: AgentRole, stagePrompt: string) => {
         activeCycleStage = role;
         broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
@@ -1088,7 +1093,8 @@ async function startServer() {
           costUsd: costEstimate,
         });
         missionState.agentCycleJournal = startAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
-        persistState();
+        // A failed checkpoint prevents this stage from invoking a provider.
+        persistStateStrict();
         let res;
         let reservationSettled = false;
         try {
@@ -1125,7 +1131,8 @@ async function startServer() {
           throw stageError;
         }
         missionState.agentCycleJournal = completeAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
-        persistState();
+        // Do not proceed to another stage if completion cannot be persisted.
+        persistStateStrict();
         agentMemory.record(role, res.text, res.modelId);
         return res;
       };
@@ -1265,6 +1272,8 @@ async function startServer() {
         throw new Error('Autonomous cycle halted by aggregate workflow budget protection.');
       }
       missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
+      // A cycle is only reported completed after its terminal checkpoint is durable.
+      persistStateStrict();
       missionState.totalCyclesCompleted += 1;
       if (safetyApproved) {
         missionState.progress = Math.min(
@@ -1322,7 +1331,7 @@ async function startServer() {
             missionState.agentCycleJournal, activeJournalEntry.cycleId, 'failed', new Date().toISOString(),
             'Cycle halted; inspect the Director log for the operational error.',
           );
-          persistState();
+          persistStateStrict();
         } catch {
           // Preserve the running checkpoint so restart recovery marks it interrupted.
         }
