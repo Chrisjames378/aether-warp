@@ -66,6 +66,33 @@ test('groups fallback attempt events by request ID without exposing request cont
   assert.equal(JSON.stringify(events).includes('private provider detail'), false);
 });
 
+test('rejects malformed numeric metrics and unsafe correlation metadata', () => {
+  resetModelCallTelemetryForTests();
+  const malformed = result({
+    tokens: -4,
+    inputTokens: -2,
+    outputTokens: 2.5,
+    costUsd: -0.5,
+    latencyMs: Number.NaN,
+  });
+  recordModelCallSuccess(malformed, 'request id containing private data');
+  const event = getModelCallTelemetry().events[0];
+  assert.equal(event.requestId, undefined);
+  assert.equal(event.tokens, null);
+  assert.equal(event.inputTokens, null);
+  assert.equal(event.outputTokens, null);
+  assert.equal(event.usageSource, 'unavailable');
+  assert.equal(event.estimatedCostUsd, null);
+  assert.equal(event.latencyMs, 0);
+});
+
+test('sanitizes unusual error names before telemetry retention', () => {
+  resetModelCallTelemetryForTests();
+  const unsafeError = Object.assign(new Error('do not retain'), { name: 'Error: private details' });
+  recordModelCallFailure('model', 'provider', 1, unsafeError);
+  assert.equal(getModelCallTelemetry().events[0].errorClass, 'UnknownError');
+});
+
 test('bounds retained events and reports dropped telemetry', () => {
   resetModelCallTelemetryForTests();
   for (let i = 0; i < 505; i++) recordModelCallSuccess(result({ latencyMs: i }));
