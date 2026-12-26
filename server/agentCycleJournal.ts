@@ -14,7 +14,7 @@ export interface AgentCycleCheckpoint {
 const MAX_JOURNAL_ENTRIES = 20;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
 const STAGE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/;
-const ISO_DATE = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 function validTimestamp(value: unknown): value is string {
   return typeof value === 'string' && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
@@ -26,7 +26,7 @@ function isAtOrAfter(candidate: string, previous: string): boolean {
 
 function cleanError(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  return value.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 240);
+  return value.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
 }
 
 function validCheckpoint(value: unknown): value is AgentCycleCheckpoint {
