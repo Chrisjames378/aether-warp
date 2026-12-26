@@ -116,3 +116,12 @@ test('native tool audit authorization accepts case-insensitive bearer scheme', (
   assert.equal(isNativeToolAuditAuthorized(`bearer ${token}`, token), true);
   assert.equal(isNativeToolAuditAuthorized(`BEARER ${token}`, token), true);
 });
+
+test('native tool audit returns no events for a zero limit', () => {
+  resetNativeToolAuditForTests();
+  recordNativeToolAudit(event(1));
+  recordNativeToolAudit(event(2));
+  const snapshot = getNativeToolAuditSnapshot(0);
+  assert.equal(snapshot.retained, 2);
+  assert.equal(snapshot.events.length, 0);
+});
