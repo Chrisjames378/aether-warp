@@ -1887,16 +1887,16 @@ export async function invokeSingleModel(
   modelId: HybridModelId,
   prompt: string,
   systemInstruction: string,
-  options: { nativeTools?: NativeAgentToolBundle } = {},
+  options: { nativeTools?: NativeAgentToolBundle; telemetryRequestId?: string } = {},
 ): Promise<HybridCallResult> {
   const started = Date.now();
   try {
     const result = await invokeSingleModelInternal(modelId, prompt, systemInstruction, options);
-    recordModelCallSuccess(result);
+    recordModelCallSuccess(result, options.telemetryRequestId);
     return result;
   } catch (error) {
     const provider = MODEL_PROVIDER_CONFIG[modelId]?.provider ?? 'Unknown';
-    recordModelCallFailure(modelId, provider, Date.now() - started, error);
+    recordModelCallFailure(modelId, provider, Date.now() - started, error, options.telemetryRequestId);
     throw error;
   }
 }
@@ -1970,6 +1970,7 @@ export async function callHybridModelWithFallback(
   if (!Number.isSafeInteger(maxProviderAttempts) || maxProviderAttempts < 1 || maxProviderAttempts > 12) {
     throw new HybridRouterError('Provider failover attempt limit must be an integer from 1 to 12.', 400);
   }
+  const telemetryRequestId = randomUUID();
   let attemptedProviders = 0;
   let hasEligibleCandidate = false;
   let firstUpstreamError: HybridRouterError | null = null;
@@ -1983,7 +1984,10 @@ export async function callHybridModelWithFallback(
     if (!canAttemptProvider(attemptedProviders, maxProviderAttempts)) break;
     attemptedProviders += 1;
     try {
-      return await invokeSingleModel(candidate, prompt, systemInstruction, options);
+      return await invokeSingleModel(candidate, prompt, systemInstruction, {
+        ...options,
+        telemetryRequestId,
+      });
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
       if (!firstUpstreamError) {
