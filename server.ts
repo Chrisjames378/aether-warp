@@ -1364,6 +1364,9 @@ async function startServer() {
       // If the terminal write fails, restore the in-memory running checkpoint so
       // the failure path cannot accidentally persist a completed status later.
       await updateAgentCycleJournal((journal) => finishAgentCycle(journal, cycleId, 'completed'));
+      // The remote journal and local mission snapshot are separate stores; after
+      // the remote terminal commit, flush the non-journal mission fields locally.
+      if (activeJournalBackend === 'cloudflare') persistState();
       if (missionState.autopilot24x7) {
         nextCycleTimestampMs = Date.now() + missionState.cycleIntervalSeconds * 1000;
       }
