@@ -7,6 +7,7 @@ import {
   validateCadUpload,
   validateGlbBinary,
   validateSpacecraftDimensions,
+  verifyCadMetadataForModel,
 } from '../src/utils/spacecraftCad';
 
 test('CAD dimensions validate and reject missing, non-finite, negative and implausible values', () => {
@@ -39,11 +40,36 @@ test('GLB header validation rejects malformed, wrong-version and mismatched-leng
   assert.equal(validateGlbBinary(valid).valid, false);
 });
 
-test('FreeCAD metadata must explicitly declare the supported SI schema', () => {
-  assert.deepEqual(validateCadMetadata({
-    schemaVersion: 1, units: 'm', dimensions: { lengthM: 142, widthM: 36, heightM: 24 },
-  }), { lengthM: 142, widthM: 36, heightM: 24 });
-  assert.throws(() => validateCadMetadata({ schemaVersion: 1, units: 'mm', dimensions: { lengthM: 142, widthM: 36, heightM: 24 } }));
+test('FreeCAD sidecar requires schema v2, SI units, digest, filename and coordinate frame', () => {
+  const valid = {
+    schemaVersion: 2, units: 'm', glbSha256: 'a'.repeat(64), glbFileName: 'ship.glb',
+    coordinateFrame: 'gltf-y-up-right-handed',
+    dimensions: { lengthM: 142, widthM: 36, heightM: 24 },
+  };
+  assert.deepEqual(validateCadMetadata(valid), {
+    dimensions: { lengthM: 142, widthM: 36, heightM: 24 },
+    glbSha256: 'a'.repeat(64), glbFileName: 'ship.glb',
+  });
+  assert.throws(() => validateCadMetadata({ ...valid, units: 'mm' }));
+  assert.throws(() => validateCadMetadata({ ...valid, glbSha256: 'not-a-hash' }));
+  assert.throws(() => validateCadMetadata({ ...valid, coordinateFrame: 'unknown' }));
+});
+
+test('CAD sidecar checksum and filename must match the exact selected GLB', async () => {
+  const bytes = new TextEncoder().encode('exact glb bytes');
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const metadata = {
+    schemaVersion: 2, units: 'm', glbSha256: hash, glbFileName: 'ship.glb',
+    coordinateFrame: 'gltf-y-up-right-handed',
+    dimensions: { lengthM: 142, widthM: 36, heightM: 24 },
+  };
+  assert.deepEqual(await verifyCadMetadataForModel(metadata, buffer, 'ship.glb'), metadata.dimensions);
+  await assert.rejects(() => verifyCadMetadataForModel(metadata, buffer, 'other.glb'), /different GLB/);
+  const altered = bytes.slice();
+  altered[0] ^= 1;
+  await assert.rejects(() => verifyCadMetadataForModel(metadata, altered.buffer, 'ship.glb'), /checksum/);
 });
 
 test('CAD upload gate accepts only non-empty GLB files up to 100 MB', () => {

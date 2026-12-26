@@ -46,14 +46,38 @@ export function validateGlbBinary(buffer: ArrayBuffer) {
   return { valid: true as const, reason: '' };
 }
 
-/** Validate FreeCAD's SI sidecar metadata without trusting its declared units. */
-export function validateCadMetadata(value: unknown): SpacecraftDimensions {
+/** Metadata v2 is cryptographically associated with one exact GLB byte stream. */
+export function validateCadMetadata(value: unknown): { dimensions: SpacecraftDimensions; glbSha256: string; glbFileName: string } {
   if (!value || typeof value !== 'object') throw new Error('CAD metadata must be a JSON object.');
   const metadata = value as Record<string, unknown>;
-  if (metadata.schemaVersion !== 1 || metadata.units !== 'm') {
-    throw new Error('Unsupported CAD metadata schema or units; expected schemaVersion 1 and metres.');
+  if (metadata.schemaVersion !== 2 || metadata.units !== 'm') {
+    throw new Error('Unsupported CAD metadata; expected schemaVersion 2 and metres.');
   }
-  return validateSpacecraftDimensions(metadata.dimensions);
+  if (typeof metadata.glbSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(metadata.glbSha256)) {
+    throw new Error('CAD metadata must contain a valid SHA-256 digest for its GLB model.');
+  }
+  if (typeof metadata.glbFileName !== 'string' || !metadata.glbFileName.trim()) {
+    throw new Error('CAD metadata must identify the exported GLB filename.');
+  }
+  if (metadata.coordinateFrame !== 'gltf-y-up-right-handed') {
+    throw new Error('Unsupported coordinate frame; expected glTF Y-up, right-handed.');
+  }
+  return {
+    dimensions: validateSpacecraftDimensions(metadata.dimensions),
+    glbSha256: metadata.glbSha256,
+    glbFileName: metadata.glbFileName,
+  };
+}
+
+/** Verify the sidecar against the exact selected GLB before accepting its dimensions. */
+export async function verifyCadMetadataForModel(value: unknown, glb: ArrayBuffer, modelName: string) {
+  const metadata = validateCadMetadata(value);
+  if (metadata.glbFileName !== modelName) throw new Error('This sidecar names a different GLB file.');
+  if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 verification is unavailable in this browser context.');
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', glb);
+  const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  if (actual !== metadata.glbSha256) throw new Error('CAD metadata checksum does not match the selected GLB. Re-export the model and sidecar together.');
+  return metadata.dimensions;
 }
 
 export function validateCadUpload(file: { name?: string; size?: number; type?: string }) {
