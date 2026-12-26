@@ -31,7 +31,7 @@ import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 import { AgentWorkflowBudget } from './agentWorkflowBudget';
 import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
-import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS } from './providerAttemptPolicy';
+import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS, resolveProviderAttemptLimit } from './providerAttemptPolicy';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -2107,7 +2107,7 @@ export async function runAgentEnsemble(params: {
         nativeTools: params.nativeTools,
         // Failed intermediate attempts have no reliable partial usage. Until
         // adapters report it, a budgeted stage gets one provider attempt only.
-        maxProviderAttempts: 1,
+        maxProviderAttempts: resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, Boolean(params.workflowBudget)),
       },
     ),
     params.nativeTools?.maxCalls ?? 0,
@@ -2120,7 +2120,10 @@ export async function runAgentEnsemble(params: {
       params.verifierModel,
       `Prompt: ${params.prompt}\n\nPrimary (${primary.modelId}) Response: ${primary.text}`,
       systemVerifier,
-      { allowOfflineFallback: params.allowOfflineFallback ?? true },
+      {
+        allowOfflineFallback: params.allowOfflineFallback ?? true,
+        maxProviderAttempts: resolveProviderAttemptLimit(DEFAULT_MAX_PROVIDER_ATTEMPTS, Boolean(params.workflowBudget)),
+      },
     ),
     0,
   );
