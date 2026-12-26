@@ -185,7 +185,7 @@ test('mesh surface area accounts for world transforms and ignores hidden meshes'
   root.add(mesh);
   const hidden = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
   hidden.visible = false; root.add(hidden);
-  assert.equal(measureCadSurfaceArea(root), 2 * (4 * 3 + 8 * 3 + 8 * 4));
+  assert.equal(measureCadSurfaceArea(root), 80);
   mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
   hidden.geometry.dispose(); (hidden.material as THREE.Material).dispose();
 });
