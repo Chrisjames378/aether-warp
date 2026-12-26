@@ -31,6 +31,7 @@ import { buildNativeToolSystemInstruction, type NativeAgentToolBundle } from './
 import { readAiGatewayEnvironment, resolveAiGatewayConfig } from './cloudflareAiGatewayConfig';
 import { AgentWorkflowBudget } from './agentWorkflowBudget';
 import { recordModelCallFailure, recordModelCallSuccess } from './modelCallTelemetry';
+import { canAttemptProvider, DEFAULT_MAX_PROVIDER_ATTEMPTS } from './providerAttemptPolicy';
 
 export class HybridRouterError extends Error {
   statusCode: number;
@@ -1932,7 +1933,7 @@ export async function callHybridModelWithFallback(
   preferredModel: HybridModelId,
   prompt: string,
   systemInstruction: string,
-  options: { allowOfflineFallback?: boolean; nativeTools?: NativeAgentToolBundle } = {},
+  options: { allowOfflineFallback?: boolean; nativeTools?: NativeAgentToolBundle; maxProviderAttempts?: number } = {},
 ): Promise<HybridCallResult> {
   // Direct diagnostic invocation never simulates native tool execution.
   if (preferredModel === 'local-echo' || preferredModel === 'mock-reasoner') {
@@ -1965,6 +1966,11 @@ export async function callHybridModelWithFallback(
       'gemini-4-carbon',
     ].includes(id);
 
+  const maxProviderAttempts = options.maxProviderAttempts ?? DEFAULT_MAX_PROVIDER_ATTEMPTS;
+  if (!Number.isSafeInteger(maxProviderAttempts) || maxProviderAttempts < 1 || maxProviderAttempts > 12) {
+    throw new HybridRouterError('Provider failover attempt limit must be an integer from 1 to 12.', 400);
+  }
+  let attemptedProviders = 0;
   let hasEligibleCandidate = false;
   let firstUpstreamError: HybridRouterError | null = null;
   for (const candidate of ordered) {
@@ -1974,6 +1980,8 @@ export async function callHybridModelWithFallback(
     // of unnecessary catalogue requests when the preferred route is healthy.
     if (!(await isModelRouteEligible(candidate))) continue;
     hasEligibleCandidate = true;
+    if (!canAttemptProvider(attemptedProviders, maxProviderAttempts)) break;
+    attemptedProviders += 1;
     try {
       return await invokeSingleModel(candidate, prompt, systemInstruction, options);
     } catch (err) {
@@ -2000,6 +2008,12 @@ export async function callHybridModelWithFallback(
     );
   }
 
+  if (attemptedProviders >= maxProviderAttempts) {
+    throw new HybridRouterError(
+      `Provider failover stopped after ${attemptedProviders} attempted routes to bound latency and unplanned inference spend. Configure a deliberate higher limit only when required.`,
+      firstUpstreamError?.statusCode ?? 502,
+    );
+  }
   throw firstUpstreamError ?? new HybridRouterError('All configured hybrid model routes failed.', 502);
 }
 
