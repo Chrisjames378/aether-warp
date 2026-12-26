@@ -89,7 +89,7 @@ export function startAgentCycle(
   cycleId: string,
   timestamp = new Date().toISOString(),
 ): AgentCycleCheckpoint[] {
-  if (!ID.test(cycleId) || !validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle identity or timestamp.');
+  if (typeof cycleId !== 'string' || !ID.test(cycleId) || !validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle identity or timestamp.');
   if (journal.some((item) => item.cycleId === cycleId)) throw new Error('Agent cycle ID has already been used.');
   const entry: AgentCycleCheckpoint = {
     cycleId, status: 'running', startedAt: timestamp, updatedAt: timestamp,
@@ -106,7 +106,7 @@ export function startAgentCycleStage(
 ): AgentCycleCheckpoint[] {
   const current = journal.find((item) => item.cycleId === cycleId);
   if (!current || current.status !== 'running') throw new Error('Cannot start a stage for a non-running agent cycle.');
-  if (!STAGE.test(stage) || !validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
+  if (typeof stage !== 'string' || !STAGE.test(stage) || !validTimestamp(timestamp) || !isAtOrAfter(timestamp, current.updatedAt)) {
     throw new TypeError('Invalid agent cycle stage or non-monotonic timestamp.');
   }
   if (current.activeStage !== null) throw new Error('Cannot start a new stage while another stage is active.');
