@@ -113,7 +113,7 @@ export function getModelEvaluationHistory(limit = 25): {
     capacity: MAX_HISTORY,
     retained: history.length,
     dropped,
-    records: history.slice(-bounded).map((record) => ({
+    records: (bounded === 0 ? [] : history.slice(-bounded)).map((record) => ({
       ...record,
       decision: JSON.parse(JSON.stringify(record.decision)) as ModelPromotionDecision,
     })),
