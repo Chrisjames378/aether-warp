@@ -54,3 +54,37 @@ test('coordinator validates transformed journal output', async () => {
   await coordinator.initialize([]);
   await assert.rejects(() => coordinator.update(() => [{ cycleId: 'bad' } as never]), /validation/);
 });
+
+test('concurrent coordinator updates preserve both cycle records through CAS retry', async () => {
+  const store = new InMemoryAgentCycleJournalStore();
+  const coordinatorA = new AgentCycleJournalCoordinator(store, 5);
+  const coordinatorB = new AgentCycleJournalCoordinator(store, 5);
+  await coordinatorA.initialize([]);
+  const [left, right] = await Promise.all([
+    coordinatorA.update((journal) => startAgentCycle(journal, 'coordinator-concurrent-left', t0)),
+    coordinatorB.update((journal) => startAgentCycle(journal, 'coordinator-concurrent-right', t0)),
+  ]);
+  const latest = await store.read();
+  assert.equal(latest.journal.length, 2);
+  assert.deepEqual(new Set(latest.journal.map((entry) => entry.cycleId)), new Set([
+    'coordinator-concurrent-left',
+    'coordinator-concurrent-right',
+  ]));
+  assert.ok(left.revision >= 2);
+  assert.ok(right.revision >= 2);
+});
+
+test('coordinator stops after bounded repeated CAS conflicts', async () => {
+  const seed = new InMemoryAgentCycleJournalStore();
+  const coordinator = new AgentCycleJournalCoordinator({
+    read: () => seed.read(),
+    compareAndSwap: async (_revision, _journal) => ({
+      committed: false,
+      snapshot: { revision: 1, journal: [] },
+    }),
+  }, 2);
+  await assert.rejects(
+    () => coordinator.update((journal) => startAgentCycle(journal, 'coordinator-conflict-limit', t0)),
+    /conflicted repeatedly/,
+  );
+});
