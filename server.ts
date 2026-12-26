@@ -79,6 +79,15 @@ import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeTo
 import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
+import {
+  AgentCycleCheckpoint,
+  completeAgentCycleStage,
+  finishAgentCycle,
+  getAgentCycleJournalSnapshot,
+  recoverAgentCycleJournal,
+  startAgentCycle,
+  startAgentCycleStage,
+} from './server/agentCycleJournal';
 import { DailyBudgetAdmissionLedger } from './server/dailyBudgetAdmission';
 import { parseSafetyVerdict } from './server/agentSafetyVerdict';
 import { parseAgentChallenge } from './server/agentChallenge';
@@ -133,6 +142,7 @@ interface PersistedState {
   flightState: LiveFlightState;
   alerts: AlertEvent[];
   routePlan: MultiLegRoutePlan | null;
+  agentCycleJournal: AgentCycleCheckpoint[];
 }
 
 function utcDateKey(): string {
@@ -220,6 +230,7 @@ function loadInitialState(): PersistedState {
     flightState: createInitialFlightState(4.24),
     alerts: [],
     routePlan: null,
+    agentCycleJournal: [],
   };
 
   try {
@@ -278,6 +289,7 @@ function loadInitialState(): PersistedState {
         },
         alerts: Array.isArray(raw.alerts) ? raw.alerts.slice(-40) : [],
         routePlan: raw.routePlan && typeof raw.routePlan === 'object' ? raw.routePlan : null,
+        agentCycleJournal: recoverAgentCycleJournal(raw.agentCycleJournal).journal,
       };
     }
   } catch {
@@ -463,6 +475,7 @@ function getStatusSnapshot(): MissionSnapshot {
     flightState: missionState.flightState,
     alerts: missionState.alerts.slice(-40),
     routePlan: missionState.routePlan,
+    agentCycleJournal: getAgentCycleJournalSnapshot(missionState.agentCycleJournal),
   };
 }
 
@@ -1038,6 +1051,9 @@ async function startServer() {
       let cycleStageIndex = 0;
       let cycleBudgetHalted = false;
       const cycleStartedAt = new Date().toISOString();
+      const cycleId = crypto.randomUUID();
+      missionState.agentCycleJournal = startAgentCycle(missionState.agentCycleJournal, cycleId, cycleStartedAt);
+      persistState();
       const runStage = async (role: AgentRole, stagePrompt: string) => {
         activeCycleStage = role;
         broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
@@ -1062,6 +1078,8 @@ async function startServer() {
           toolCalls: toolEstimate,
           costUsd: costEstimate,
         });
+        missionState.agentCycleJournal = startAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
+        persistState();
         let res;
         let reservationSettled = false;
         try {
@@ -1097,6 +1115,8 @@ async function startServer() {
           }
           throw stageError;
         }
+        missionState.agentCycleJournal = completeAgentCycleStage(missionState.agentCycleJournal, cycleId, role);
+        persistState();
         agentMemory.record(role, res.text, res.modelId);
         return res;
       };
@@ -1221,6 +1241,7 @@ async function startServer() {
         );
       }
 
+      missionState.agentCycleJournal = finishAgentCycle(missionState.agentCycleJournal, cycleId, 'completed');
       const cycleBudgetSnapshot = cycleBudget.snapshot();
       await appendAgentLog(
         'Director',
@@ -1285,6 +1306,18 @@ async function startServer() {
       }
     } catch (err) {
       const formatted = formatUpstreamApiError(err);
+      const activeJournalEntry = missionState.agentCycleJournal.find((entry) => entry.status === 'running');
+      if (activeJournalEntry) {
+        try {
+          missionState.agentCycleJournal = finishAgentCycle(
+            missionState.agentCycleJournal, activeJournalEntry.cycleId, 'failed', new Date().toISOString(),
+            'Cycle halted; inspect the Director log for the operational error.',
+          );
+          persistState();
+        } catch {
+          // Preserve the running checkpoint so restart recovery marks it interrupted.
+        }
+      }
       await appendAgentLog('Director', `Cycle halted: ${formatted.message}`, 0, 0, {
         error: true,
       });
