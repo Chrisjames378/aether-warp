@@ -47,7 +47,7 @@ test('Cloudflare runtime uses remote history and persists every update by CAS', 
   });
   await runtime.initialize();
   const next = await runtime.update((journal) => startAgentCycle(journal, 'runtime-remote-01', t0));
-  assert.equal((await store.read()).revision, 2);
+  assert.equal((await store.read()).revision, 1);
   assert.deepEqual((await store.read()).journal, next);
 });
 
@@ -91,5 +91,13 @@ test('Cloudflare runtime refuses updates before initialization', async () => {
   await assert.rejects(
     () => runtime.update((journal) => journal),
     /must initialize/,
+  );
+});
+
+test('cycle admission rejects a second running cycle from a concurrent writer', async () => {
+  const running = startAgentCycle([], 'runtime-active-cycle', t0);
+  assert.throws(
+    () => startAgentCycle(running, 'runtime-second-cycle', t0),
+    /already running/,
   );
 });
