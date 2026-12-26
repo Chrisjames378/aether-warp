@@ -98,6 +98,9 @@ export function startAgentCycle(
 ): AgentCycleCheckpoint[] {
   if (typeof cycleId !== 'string' || !ID.test(cycleId) || !validTimestamp(timestamp)) throw new TypeError('Invalid agent cycle identity or timestamp.');
   if (journal.some((item) => item.cycleId === cycleId)) throw new Error('Agent cycle ID has already been used.');
+  if (journal.some((item) => item.status === 'running')) {
+    throw new Error('Another autonomous agent cycle is already running; concurrent cycle admission is blocked.');
+  }
   const entry: AgentCycleCheckpoint = {
     cycleId, status: 'running', startedAt: timestamp, updatedAt: timestamp,
     completedStages: [], activeStage: null,
