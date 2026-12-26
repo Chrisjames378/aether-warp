@@ -6,11 +6,19 @@ import {
 import { AgentCycleJournalCoordinator } from './agentCycleJournalCoordinator';
 import type { AgentCycleJournalBackend } from './agentCycleJournalRuntimeConfig';
 
+export interface AgentCycleJournalLeaseManager {
+  acquireLease(ownerId: string, ttlMs?: number): Promise<unknown>;
+  heartbeatLease(ttlMs?: number): Promise<unknown>;
+  releaseLease(): Promise<void>;
+}
+
 export interface AgentCycleJournalRuntimeOptions {
   backend: AgentCycleJournalBackend;
   initialJournal: readonly AgentCycleCheckpoint[];
   coordinator?: AgentCycleJournalCoordinator;
   persistLocal?: (journal: AgentCycleCheckpoint[]) => void;
+  leaseManager?: AgentCycleJournalLeaseManager;
+  leaseOwnerId?: string;
 }
 
 /**
@@ -21,6 +29,9 @@ export interface AgentCycleJournalRuntimeOptions {
 export class AgentCycleJournalRuntime {
   private journal: AgentCycleCheckpoint[];
   private initialized = false;
+  private leaseTimer: ReturnType<typeof setInterval> | null = null;
+  private leaseLost = false;
+  private leaseHeartbeatInFlight = false;
 
   constructor(private readonly options: AgentCycleJournalRuntimeOptions) {
     this.journal = getAgentCycleJournalSnapshot(options.initialJournal);
@@ -36,6 +47,22 @@ export class AgentCycleJournalRuntime {
     if (this.initialized) return getAgentCycleJournalSnapshot(this.journal);
 
     if (this.options.backend === 'cloudflare') {
+      if (this.options.leaseManager) {
+        const ownerId = this.options.leaseOwnerId;
+        if (!ownerId || ownerId.length < 8 || ownerId.length > 128) {
+          throw new TypeError('Cloudflare journal runtime requires a valid unique lease owner ID.');
+        }
+        await this.options.leaseManager.acquireLease(ownerId, 30_000);
+        this.leaseLost = false;
+        this.leaseTimer = setInterval(() => {
+          if (this.leaseHeartbeatInFlight || this.leaseLost) return;
+          this.leaseHeartbeatInFlight = true;
+          void this.options.leaseManager!.heartbeatLease(30_000)
+            .catch(() => { this.leaseLost = true; })
+            .finally(() => { this.leaseHeartbeatInFlight = false; });
+        }, 10_000);
+        this.leaseTimer.unref?.();
+      }
       const coordinator = this.options.coordinator!;
       const remote = await coordinator.initialize(this.journal);
       // A shared store cannot distinguish a crashed owner from another live
@@ -57,6 +84,7 @@ export class AgentCycleJournalRuntime {
     transform: (current: readonly AgentCycleCheckpoint[]) => readonly AgentCycleCheckpoint[],
   ): Promise<AgentCycleCheckpoint[]> {
     if (!this.initialized) throw new Error('Agent cycle journal runtime must initialize before updates.');
+    if (this.leaseLost) throw new Error('Agent journal lease was lost; remote writes are disabled until restart and reacquisition.');
     if (typeof transform !== 'function') throw new TypeError('Agent journal update requires a transformation.');
 
     if (this.options.backend === 'cloudflare') {
@@ -71,6 +99,16 @@ export class AgentCycleJournalRuntime {
     this.options.persistLocal!(next);
     this.journal = next;
     return getAgentCycleJournalSnapshot(this.journal);
+  }
+
+  async shutdown(): Promise<void> {
+    if (this.leaseTimer) {
+      clearInterval(this.leaseTimer);
+      this.leaseTimer = null;
+    }
+    if (this.options.leaseManager) {
+      await this.options.leaseManager.releaseLease();
+    }
   }
 
   snapshot(): AgentCycleCheckpoint[] {

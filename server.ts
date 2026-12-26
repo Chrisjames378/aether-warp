@@ -815,16 +815,21 @@ async function syncDossierToNotion(): Promise<{
 async function startServer() {
   const journalConfig = resolveAgentCycleJournalRuntimeConfig();
   activeJournalBackend = journalConfig.backend;
-  const journalCoordinator = journalConfig.backend === 'cloudflare'
-    ? new AgentCycleJournalCoordinator(new CloudflareWorkerAgentCycleJournalStore({
+  const remoteJournalStore = journalConfig.backend === 'cloudflare'
+    ? new CloudflareWorkerAgentCycleJournalStore({
         workerUrl: journalConfig.workerUrl!,
         authToken: journalConfig.authToken!,
-      }))
+      })
+    : undefined;
+  const journalCoordinator = remoteJournalStore
+    ? new AgentCycleJournalCoordinator(remoteJournalStore)
     : undefined;
   agentCycleJournalRuntime = new AgentCycleJournalRuntime({
     backend: journalConfig.backend,
     initialJournal: missionState.agentCycleJournal,
     coordinator: journalCoordinator,
+    leaseManager: remoteJournalStore,
+    leaseOwnerId: remoteJournalStore ? `aether-warp-node-${crypto.randomUUID()}` : undefined,
     persistLocal: (nextJournal) => {
       const previous = missionState.agentCycleJournal;
       missionState.agentCycleJournal = nextJournal;
@@ -3768,6 +3773,15 @@ async function startServer() {
     void refreshAndStoreSpaceWeather().catch(() => {});
   }, 15 * 60_000);
   spaceWeatherInterval.unref();
+
+  const releaseJournalLease = () => {
+    void agentCycleJournalRuntime?.shutdown().catch((error) => {
+      console.error('Agent journal lease release failed:', error);
+    });
+  };
+  process.once('SIGINT', releaseJournalLease);
+  process.once('SIGTERM', releaseJournalLease);
+  server.once('close', releaseJournalLease);
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`AETHER-WARP server listening on http://0.0.0.0:${PORT}`);
