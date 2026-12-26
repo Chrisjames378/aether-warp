@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createBlueprintSheetLayout, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { createBlueprintSheetLayout, extractCadComponentManifest, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 
 type ViewMode = 'exterior' | 'interior' | 'cutaway' | 'exploded';
@@ -28,6 +28,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
   const [modelName, setModelName] = useState('');
   const [importError, setImportError] = useState('');
   const [dimensions, setDimensions] = useState({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT });
+  const [componentManifest, setComponentManifest] = useState<ReturnType<typeof extractCadComponentManifest>>([]);
   const [dimensionSource, setDimensionSource] = useState<'nominal' | 'geometry-verified FreeCAD metadata'>('nominal');
 
   useEffect(() => {
@@ -78,6 +79,8 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       const loader = new GLTFLoader();
       loader.parse(modelData, '', (gltf) => {
         importedRoot.add(gltf.scene);
+        gltf.scene.updateMatrixWorld(true);
+        setComponentManifest(extractCadComponentManifest(gltf.scene));
         const bounds = new THREE.Box3().setFromObject(gltf.scene);
         const size = bounds.getSize(new THREE.Vector3());
         const center = bounds.getCenter(new THREE.Vector3());
@@ -88,7 +91,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         controls.maxDistance = maxDimension * 8;
         controls.minDistance = Math.max(maxDimension * 0.015, 0.1);
         controls.update();
-      }, (error) => setImportError(error instanceof Error ? error.message : 'The GLB could not be parsed.'));
+      }, (error) => { setComponentManifest([]); setImportError(error instanceof Error ? error.message : 'The GLB could not be parsed.'); });
     }
     const metal = new THREE.MeshStandardMaterial({ color: 0x91a6b8, metalness: 0.8, roughness: 0.25 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x1a2b3e, metalness: 0.6, roughness: 0.4 });
@@ -247,6 +250,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       const buffer = await file.arrayBuffer();
       const binaryCheck = validateGlbBinary(buffer);
       if (!binaryCheck.valid) { setImportError(binaryCheck.reason); return; }
+      setComponentManifest([]);
       setModelData(buffer);
       setModelName(file.name);
       // A newly selected model must never inherit the previous model's verified envelope.
@@ -311,7 +315,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
           </main>
           <aside className="space-y-4 border-t border-slate-800 bg-[#0a1220] p-4 lg:border-l lg:border-t-0">
             <div><h3 className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-slate-200"><Layers className="h-4 w-4 text-cyan-300" />Inspection controls</h3><p className="text-xs text-slate-400">Model envelope: {dimensions.lengthM} m × {dimensions.widthM} m × {dimensions.heightM} m</p><p className="mt-1 text-[10px] text-slate-500">Dimensions: {dimensionSource}</p><p className="mt-1 text-[10px] text-slate-500">Orbit around the entire hull and zoom in to inspect assemblies.</p></div>
-            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p><label className="mt-2 block text-[11px] font-semibold text-slate-200">FreeCAD dimensions sidecar (.json)</label><input type="file" accept=".json,application/json" onChange={(event) => void handleMetadataFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200" />{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT }); setDimensionSource('nominal'); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p><button type="button" onClick={() => { setMode('interior'); setBlueprints(false); setFirstPerson((v) => !v); }} aria-pressed={firstPerson} className="mt-2 w-full rounded-lg border border-cyan-800/60 px-3 py-2 text-[10px] text-cyan-200">{firstPerson ? 'Disable first-person navigation' : 'Enable first-person navigation'}</button><p className="mt-1 text-[10px] text-slate-500">Procedural concept interior; movement is bounded to a deck corridor. Imported GLB interiors are not automatically walkable.</p></div>
+            <div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Import engineering model (GLB)</label><input type="file" accept=".glb,model/gltf-binary" onChange={(event) => void handleCadFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200"/><p className="mt-1 text-[10px] text-slate-500">Binary glTF only · max 100 MB · export from Blender.</p><label className="mt-2 block text-[11px] font-semibold text-slate-200">FreeCAD dimensions sidecar (.json)</label><input type="file" accept=".json,application/json" onChange={(event) => void handleMetadataFile(event.target.files?.[0])} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-cyan-500/15 file:px-2 file:py-1.5 file:text-cyan-200" />{modelName && <p className="mt-1 break-all text-[10px] text-emerald-300">Loaded: {modelName}</p>}{importError && <p role="alert" className="mt-1 text-[10px] text-rose-300">{importError}</p>}{modelName && <button onClick={() => { setModelData(null); setModelName(''); setComponentManifest([]); setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT }); setDimensionSource('nominal'); setImportError(''); }} className="mt-2 rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-300">Remove imported model</button>}</div><div className="border-t border-slate-800 pt-3"><label className="mb-2 block text-[11px] font-semibold text-slate-200">Interior deck</label><div className="grid grid-cols-2 gap-2">{(['bridge', 'habitation', 'engineering', 'cargo'] as Deck[]).map((d) => <button key={d} onClick={() => { setDeck(d); setMode('interior'); setBlueprints(false); }} className={`rounded-lg border px-2 py-2 text-[10px] capitalize ${mode === 'interior' && deck === d ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400'}`}>{d}</button>)}</div><p className="mt-2 text-[10px] text-slate-500">{deckNames[deck]}</p><button type="button" onClick={() => { setMode('interior'); setBlueprints(false); setFirstPerson((v) => !v); }} aria-pressed={firstPerson} className="mt-2 w-full rounded-lg border border-cyan-800/60 px-3 py-2 text-[10px] text-cyan-200">{firstPerson ? 'Disable first-person navigation' : 'Enable first-person navigation'}</button><p className="mt-1 text-[10px] text-slate-500">Procedural concept interior; movement is bounded to a deck corridor. Imported GLB interiors are not automatically walkable.</p></div>
             <div className="border-t border-slate-800 pt-3"><label htmlFor="aether-scale" className="mb-2 block text-[11px] font-semibold text-slate-200">Drawing scale</label><select id="aether-scale" value={scale} onChange={(e) => setScale(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200">{SCALES.map((s) => <option key={s} value={s}>1:{s}</option>)}</select></div>
             <button onClick={() => { setBlueprints(true); setDrawing('top'); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-700/60 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-200"><Ruler className="h-4 w-4" />Open engineering blueprints</button>
             <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-[10px] leading-relaxed text-amber-200"><strong>Concept model — not certified CAD.</strong><br />Blueprints become true-to-scale engineering drawings after a dimensioned STEP/GLB/CAD model is imported and checked.</div>

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import test from 'node:test';
 import {
   createBlueprintSheetLayout,
+  extractCadComponentManifest,
   formatScaledEnvelope,
   metresToDrawingMillimetres,
   validateCadMetadata,
@@ -103,4 +105,18 @@ test('CAD upload gate accepts only non-empty GLB files up to 100 MB', () => {
   assert.equal(validateCadUpload({ name: 'ship.step', size: 1024 }).valid, false);
   assert.equal(validateCadUpload({ name: 'ship.glb', size: 0 }).valid, false);
   assert.equal(validateCadUpload({ name: 'ship.glb', size: 101 * 1024 * 1024 }).valid, false);
+});
+
+
+test('imported GLB component manifest reports named mesh hierarchy and measured geometry', () => {
+  const root = new THREE.Group(); root.name = 'Spacecraft';
+  const assembly = new THREE.Group(); assembly.name = 'Propulsion'; root.add(assembly);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 3, 4), new THREE.MeshStandardMaterial({ name: 'Titanium' }));
+  mesh.name = 'Main engine'; mesh.position.set(5, 0, 0); assembly.add(mesh);
+  const manifest = extractCadComponentManifest(root);
+  assert.equal(manifest.length, 1); assert.equal(manifest[0].name, 'Main engine');
+  assert.equal(manifest[0].path, 'Propulsion / Main engine'); assert.equal(manifest[0].vertices, 24); assert.equal(manifest[0].triangles, 12);
+  assert.deepEqual(manifest[0].sizeM, { x: 2, y: 3, z: 4 }); assert.deepEqual(manifest[0].centerM, { x: 5, y: 0, z: 0 });
+  assert.deepEqual(manifest[0].materials, ['Titanium']);
+  mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
 });

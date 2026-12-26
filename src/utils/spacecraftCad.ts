@@ -130,3 +130,33 @@ export function validateCadUpload(file: { name?: string; size?: number; type?: s
   if ((file.size ?? 0) > 100 * 1024 * 1024) return { valid: false, reason: 'GLB files must be 100 MB or smaller.' };
   return { valid: true as const, reason: '' };
 }
+
+import * as THREE from 'three';
+
+export type CadComponentRecord = {
+  id: string; name: string; path: string; vertices: number; triangles: number;
+  sizeM: { x: number; y: number; z: number }; centerM: { x: number; y: number; z: number }; materials: string[];
+};
+
+/** Build a read-only inspection manifest from the imported glTF scene graph. Values use the GLB authored units. */
+export function extractCadComponentManifest(root: THREE.Object3D): CadComponentRecord[] {
+  root.updateMatrixWorld(true);
+  const records: CadComponentRecord[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (bounds.isEmpty()) return;
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const position = object.geometry.getAttribute('position');
+    const vertices = position?.count ?? 0;
+    const indexCount = object.geometry.index?.count ?? vertices;
+    const materials = (Array.isArray(object.material) ? object.material : [object.material]).map((material) => material.name?.trim()).filter((name): name is string => Boolean(name));
+    const path: string[] = [];
+    let current: THREE.Object3D | null = object;
+    while (current && current !== root) { if (current.name.trim()) path.unshift(current.name.trim()); current = current.parent; }
+    const componentPath = path.length ? path.join(' / ') : 'Mesh ' + (records.length + 1);
+    records.push({ id: records.length + ':' + componentPath, name: object.name.trim() || ('Mesh ' + (records.length + 1)), path: componentPath, vertices, triangles: Math.floor(indexCount / 3), sizeM: { x: size.x, y: size.y, z: size.z }, centerM: { x: center.x, y: center.y, z: center.z }, materials: [...new Set(materials)] });
+  });
+  return records;
+}
