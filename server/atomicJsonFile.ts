@@ -52,3 +52,17 @@ export function writeJsonFileAtomically(filePath: string, value: unknown): void 
     }
   }
 }
+
+/** Parse persisted JSON without silently substituting defaults after corruption. */
+export function parsePersistedJson<T>(serialized: string, label = 'Persisted state'): T {
+  let value: unknown;
+  try {
+    value = JSON.parse(serialized) as unknown;
+  } catch (error) {
+    throw new Error(label + ' contains invalid JSON; refusing to replace it with defaults.', { cause: error });
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(label + ' must contain a JSON object; refusing to replace it with defaults.');
+  }
+  return value as T;
+}
