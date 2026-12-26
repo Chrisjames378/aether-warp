@@ -42,12 +42,15 @@ test('journal rejects mismatched stage completion and finishing an interrupted c
   assert.throws(() => finishAgentCycle(recovered, 'cycle-003', 'failed', t2));
 });
 
-test('journal sanitizes persisted input and caps retained entries', () => {
+test('journal caps valid retained entries and rejects malformed persisted history', () => {
   let journal: AgentCycleCheckpoint[] = [];
   for (let i = 0; i < 25; i++) journal = startAgentCycle(journal, `cycle-${String(i).padStart(3, '0')}`, t0);
   assert.equal(getAgentCycleJournalSnapshot(journal).length, 20);
-  const recovered = recoverAgentCycleJournal([{ cycleId: 'bad', status: 'running' }], t1);
-  assert.deepEqual(recovered.journal, []);
+  assert.throws(
+    () => recoverAgentCycleJournal([{ cycleId: 'bad', status: 'running' }], t1),
+    /refusing to discard recovery history/,
+  );
+  assert.deepEqual(recoverAgentCycleJournal(undefined, t1).journal, []);
 });
 
 test('journal rejects overlapping, repeated and out-of-order stage transitions', () => {
@@ -67,14 +70,16 @@ test('journal cannot overwrite a previously used cycle ID or finish with an acti
   assert.throws(() => finishAgentCycle(journal, 'cycle-005', 'completed', t2), /stage is active/);
 });
 
-test('recovery rejects invalid timestamps and drops duplicate or impossible persisted records', () => {
+test('recovery rejects invalid timestamps, impossible records and duplicate cycle IDs', () => {
   assert.throws(() => recoverAgentCycleJournal([], 'not-a-date'));
-  const recovered = recoverAgentCycleJournal([
+  assert.throws(() => recoverAgentCycleJournal([
     { cycleId: 'cycle-006', status: 'running', startedAt: t0, updatedAt: t0, completedStages: ['Director', 'Director'], activeStage: null },
+  ], t1), /refusing to discard recovery history/);
+  assert.throws(() => recoverAgentCycleJournal([
     { cycleId: 'cycle-007', status: 'completed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: 'Director' },
+  ], t1), /refusing to discard recovery history/);
+  assert.throws(() => recoverAgentCycleJournal([
     { cycleId: 'cycle-008', status: 'completed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: null },
     { cycleId: 'cycle-008', status: 'failed', startedAt: t0, updatedAt: t0, completedStages: [], activeStage: null },
-  ], t1);
-  assert.equal(recovered.journal.length, 1);
-  assert.equal(recovered.journal[0].cycleId, 'cycle-008');
+  ], t1), /duplicate cycle IDs/);
 });
