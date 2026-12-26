@@ -6,7 +6,6 @@ import {
 interface StorageTransaction {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<boolean>;
 }
 interface DurableStorage {
   transaction<T>(closure: (transaction: StorageTransaction) => Promise<T>): Promise<T>;
