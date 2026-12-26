@@ -12,6 +12,7 @@ import {
   analyzeCadMeshTopology,
   measureCadEnclosedVolume,
   measureCadSurfaceCentroid,
+  measureCadSurfaceArea,
   findCadComponentOverlaps,
   createCadGeometryReview,
   createCadEvidenceReview,
@@ -306,4 +307,35 @@ test('CAD evidence fingerprint is stable and changes when source bytes change', 
   assert.equal(await calculateCadModelSha256(firstBuffer), digest);
   assert.notEqual(await calculateCadModelSha256(secondBuffer), digest);
   await assert.rejects(() => calculateCadModelSha256(new ArrayBuffer(0)), /non-empty/);
+});
+
+
+test('all CAD geometry metrics and projections ignore meshes hidden by ancestor groups', () => {
+  const root = new THREE.Group();
+  const visible = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  visible.name = 'Visible';
+  const hiddenGroup = new THREE.Group();
+  hiddenGroup.visible = false;
+  const hidden = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8), new THREE.MeshBasicMaterial());
+  hidden.name = 'Hidden through parent';
+  hiddenGroup.add(hidden);
+  root.add(visible, hiddenGroup);
+  const topology = analyzeCadMeshTopology(root);
+  assert.equal(topology.meshCount, 1);
+  assert.equal(topology.triangleCount, 12);
+  assert.equal(measureCadSurfaceArea(root), 24);
+  assert.equal(measureCadEnclosedVolume(root), 8);
+  assert.deepEqual(measureCadSurfaceCentroid(root), { x: 0, y: 0, z: 0 });
+  assert.deepEqual(extractCadComponentManifest(root).map((item) => item.name), ['Visible']);
+  const projection = projectCadMeshOrthographic(root, 'top');
+  assert.ok(projection);
+  assert.equal(projection.bounds.maxX - projection.bounds.minX, 2);
+  assert.equal(projection.bounds.maxY - projection.bounds.minY, 2);
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
 });

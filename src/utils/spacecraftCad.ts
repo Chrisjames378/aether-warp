@@ -144,14 +144,8 @@ export function extractCadComponentManifest(root: THREE.Object3D): CadComponentR
   const records: CadComponentRecord[] = [];
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
-    // Match the rendered scene: a mesh under any hidden ancestor is excluded
-    // from the inspection manifest and its downstream geometry evidence.
-    let ancestor: THREE.Object3D | null = object;
-    while (ancestor && ancestor !== root.parent) {
-      if (!ancestor.visible) return;
-      if (ancestor === root) break;
-      ancestor = ancestor.parent;
-    }
+    // Match the rendered scene, including visibility inherited from parent groups.
+    if (!isCadObjectEffectivelyVisible(object, root)) return;
     const bounds = new THREE.Box3().setFromObject(object);
     if (bounds.isEmpty()) return;
     const size = bounds.getSize(new THREE.Vector3());
@@ -185,6 +179,17 @@ export function applyCadComponentIsolation(
   });
 }
 
+/** True only when a scene object and every ancestor through the supplied model root are visible. */
+function isCadObjectEffectivelyVisible(object: THREE.Object3D, root: THREE.Object3D): boolean {
+  let current: THREE.Object3D | null = object;
+  while (current) {
+    if (!current.visible) return false;
+    if (current === root) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
 export type CadOrthographicProjection = {
   view: BlueprintView;
   points: Array<{ x: number; y: number }>;
@@ -199,7 +204,7 @@ export function projectCadMeshOrthographic(root: THREE.Object3D, view: Blueprint
   root.updateMatrixWorld(true);
   const projected: Array<{ x: number; y: number }> = [];
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
     const position = object.geometry.getAttribute('position');
     if (!position) return;
     const vertex = new THREE.Vector3();
@@ -263,7 +268,7 @@ export function measureCadSurfaceArea(root: THREE.Object3D): number {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const ab = new THREE.Vector3(), ac = new THREE.Vector3(), cross = new THREE.Vector3();
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
     const geometry = object.geometry;
     const position = geometry.getAttribute('position');
     if (!position) return;
@@ -294,7 +299,7 @@ export function analyzeCadMeshTopology(root: THREE.Object3D): CadTopologyReport 
   const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3();
   const key = (p: THREE.Vector3) => Math.round(p.x * 1e6) + "," + Math.round(p.y * 1e6) + "," + Math.round(p.z * 1e6);
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
     const position = object.geometry.getAttribute("position");
     if (!position) return;
     report.meshCount++;
@@ -325,7 +330,7 @@ export function measureCadEnclosedVolume(root: THREE.Object3D): number | null {
   let volume = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), cross = new THREE.Vector3();
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
     const p = object.geometry.getAttribute("position"); if (!p) return;
     const index = object.geometry.index, count = index ? index.count : p.count;
     for (let i = 0; i + 2 < count; i += 3) {
@@ -344,7 +349,7 @@ export function measureCadSurfaceCentroid(root: THREE.Object3D): { x: number; y:
   let total = 0, x = 0, y = 0, z = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), cross = new THREE.Vector3();
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.visible) return;
+    if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, root)) return;
     const p = object.geometry.getAttribute("position"); if (!p) return;
     const index = object.geometry.index, count = index ? index.count : p.count;
     for (let i = 0; i + 2 < count; i += 3) {
