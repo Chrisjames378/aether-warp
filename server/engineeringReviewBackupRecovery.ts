@@ -106,6 +106,7 @@ export function verifyEngineeringReviewBackupForRecovery(input: {
     || anchor.projectId !== input.artifact.projectId
     || anchor.sequence !== input.artifact.sequence
     || anchor.checkpointDigest !== input.artifact.checkpointDigest
+    || anchor.updatedAt !== input.artifact.createdAt
     || !isUtcTimestamp(anchor.updatedAt)) {
     return {
       status: 'anchor-mismatch', valid: false, byteLength,
