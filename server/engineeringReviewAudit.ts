@@ -23,10 +23,16 @@ function isUuid(value: unknown): value is string {
 }
 
 function stableJson(value: unknown): string {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined) throw new Error('Audit payload contains an unsupported value.');
+    return encoded;
+  }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error('Audit payload contains a non-finite number.');
-    return JSON.stringify(value);
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined) throw new Error('Audit payload contains an unsupported number.');
+    return encoded;
   }
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
   if (typeof value === 'object') {
