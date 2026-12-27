@@ -1,4 +1,5 @@
-import { Activity, Cloud, Globe2, ShieldCheck, Sparkles } from 'lucide-react';
+import { Activity, BookOpen, Cloud, Globe2, HeartHandshake, ShieldCheck, Sparkles } from 'lucide-react';
+import { SCIENCE_LEARNING_MODULES, SCIENCE_LEARNING_SOURCES } from '../shared/agentLearningCharter';
 
 interface AgentTrustStripProps {
   agentCount: number;
@@ -15,7 +16,7 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
       aria-label="Aether Warp platform and agent status"
       className="no-print border-b border-cyan-950/70 bg-gradient-to-r from-[#07111f] via-[#0b1425] to-[#101225] px-4 py-3 lg:px-6"
     >
-      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-5">
+      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-6">
         <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-cyan-900/50 bg-slate-950/35 px-3 py-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
             <Sparkles className="h-4 w-4" />
@@ -60,6 +61,46 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
           </div>
         </div>
 
+
+        <details className="group min-w-0 rounded-xl border border-violet-900/50 bg-slate-950/35 px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-400/10 text-violet-300">
+              <BookOpen className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[9px] font-mono uppercase tracking-[0.16em] text-slate-500">Science learning</span>
+              <span className="block truncate text-xs font-semibold text-slate-100">7 learning modules</span>
+              <span className="block truncate text-[10px] text-slate-400">NASA · cryobiology · engineering</span>
+            </span>
+          </summary>
+          <div className="mt-3 max-h-64 space-y-2 overflow-y-auto border-t border-slate-800 pt-2">
+            {SCIENCE_LEARNING_MODULES.map((module) => (
+              <div key={module.id}>
+                <p className="text-[10px] font-semibold text-violet-200">{module.id} · {module.title}</p>
+                <p className="text-[9px] leading-relaxed text-slate-400">{module.learningObjectives[0]}</p>
+              </div>
+            ))}
+            <div className="border-t border-slate-800 pt-2">
+              <p className="mb-1 text-[9px] font-mono uppercase tracking-wider text-slate-500">Reference library</p>
+              {SCIENCE_LEARNING_SOURCES.map((source) => (
+                <a key={source.id} href={source.url} target="_blank" rel="noopener noreferrer" className="block py-1 text-[9px] text-cyan-300 hover:text-cyan-100 underline-offset-2 hover:underline">
+                  {source.organisation}: {source.title}
+                </a>
+              ))}
+            </div>
+          </div>
+        </details>
+
+        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-emerald-900/50 bg-slate-950/35 px-3 py-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-400/10 text-emerald-300">
+            <HeartHandshake className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[9px] font-mono uppercase tracking-[0.16em] text-slate-500">Agent conduct</p>
+            <p className="truncate text-xs font-semibold text-slate-100">Empathy · honesty · accountability</p>
+            <p className="truncate text-[10px] text-slate-400">Respectful · transparent · no false claims</p>
+          </div>
+        </div>
         <a
           href="https://aether-warp.vercel.app"
           target="_blank"
