@@ -170,7 +170,7 @@ test('every specialist can access the curated science curriculum and its source 
     };
     assert.equal(curriculum.status, 'LEARNING_PATH_NOT_MASTERY_CERTIFICATION');
     assert.ok(curriculum.sources.length >= 7);
-    assert.ok(curriculum.modules.length >= 7);
+    assert.ok(curriculum.modules.length >= 10);
     assert.ok(curriculum.sources.every((source) => /^https:\/\//.test(source.url)));
     assert.match(curriculum.completionMetric, /not proof of mastery/i);
   }
@@ -182,6 +182,9 @@ test('science curriculum covers spacecraft engineering, orbital flight, cryobiol
   assert.match(titles, /orbital mechanics/i);
   assert.match(titles, /Cryobiology/i);
   assert.match(titles, /Empathy, honesty/i);
+  assert.match(titles, /CAD, materials and manufacturing/i);
+  assert.match(titles, /Science evidence provenance/i);
+  assert.match(titles, /Integrated spacecraft subsystem budgets/i);
   assert.ok(SCIENCE_LEARNING_SOURCES.some((source) => source.id === 'NASA-SEH'));
   assert.ok(SCIENCE_LEARNING_SOURCES.some((source) => source.id === 'SOC-CRYO'));
 });
