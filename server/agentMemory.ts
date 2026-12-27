@@ -111,7 +111,7 @@ export const agentMemory = new AgentMemoryStore();
 
 export const AGENT_TOOL_ALLOWLISTS: Record<AgentRole, string[]> = {
   'Mission Planner': ['physics_solver', 'science_grounding', 'cycle_scheduler', 'science_curriculum'],
-  Director: ['physics_solver', 'dossier_lookup', 'budget_guard'],
+  Director: ['physics_solver', 'dossier_lookup', 'budget_guard', 'science_curriculum'],
   'Propulsion Physicist': ['physics_solver', 'envelope_optimizer', 'science_grounding', 'space_weather', 'science_curriculum'],
   'Red-Team Critic': ['physics_solver', 'circuit_health', 'envelope_optimizer', 'science_curriculum'],
   'Naval CAD': ['spacecraft_sizing', 'physics_solver', 'science_curriculum'],
