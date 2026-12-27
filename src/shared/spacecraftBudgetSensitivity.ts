@@ -8,7 +8,7 @@ import type {
 
 export interface SpacecraftBudgetSensitivityInput {
   mass: MassBudgetInput;
-  propulsion: Omit<PropulsionBudgetInput, 'dryMassKg' | 'propellantMassKg'>;
+  propulsion: Omit<PropulsionBudgetInput, 'dryMassKg' | 'payloadMassKg' | 'propellantMassKg'>;
   power: PowerBudgetInput;
   radiator: RadiatorInput;
   radio: RadioLinkBudgetInput;
