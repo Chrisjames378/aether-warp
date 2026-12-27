@@ -13,6 +13,14 @@ export interface EngineeringReviewAuditCheckpoint {
   signature: string;
 }
 
+export interface EngineeringReviewCheckpointTrustedKey {
+  keyId: string;
+  publicKey: KeyObject;
+  validFrom: string;
+  validUntil?: string;
+  revokedAt?: string;
+}
+
 type CheckpointPayload = Omit<EngineeringReviewAuditCheckpoint, 'signature'>;
 
 function canonicalPayload(payload: CheckpointPayload): string {
@@ -26,6 +34,12 @@ function canonicalPayload(payload: CheckpointPayload): string {
   });
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)
+    && !Number.isNaN(Date.parse(value));
+}
+
 function validatePayload(payload: CheckpointPayload): void {
   if (payload.version !== 1) throw new Error('Unsupported audit checkpoint version.');
   if (!UUID.test(payload.projectId)) throw new Error('Checkpoint project ID must be a UUID.');
@@ -33,9 +47,7 @@ function validatePayload(payload: CheckpointPayload): void {
     throw new Error('Checkpoint sequence must be a positive safe integer.');
   }
   if (!SHA256.test(payload.chainHeadHash)) throw new Error('Checkpoint chain head must be a SHA-256 digest.');
-  if (typeof payload.issuedAt !== 'string'
-    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(payload.issuedAt)
-    || Number.isNaN(Date.parse(payload.issuedAt))) {
+  if (!isUtcTimestamp(payload.issuedAt)) {
     throw new Error('Checkpoint issue time must be a valid UTC ISO-8601 timestamp.');
   }
   if (typeof payload.keyId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(payload.keyId)) {
@@ -74,7 +86,35 @@ export function verifyEngineeringReviewAuditCheckpoint(
 }
 
 /**
- * Ed25519 checkpoint primitives only. Private-key custody, rotation, external
- * timestamping, independent storage, and publication are deployment concerns.
- * A signature authenticates a checkpoint; it does not prove source evidence true.
+ * Resolves a checkpoint's key ID against a caller-managed public-key trust
+ * store and enforces the key's declared validity/revocation window.
+ * The trust store must be obtained from an independently controlled source.
+ */
+export function verifyEngineeringReviewAuditCheckpointWithTrustStore(
+  checkpoint: EngineeringReviewAuditCheckpoint,
+  trustedKeys: EngineeringReviewCheckpointTrustedKey[],
+): boolean {
+  try {
+    const matches = trustedKeys.filter((entry) => entry.keyId === checkpoint.keyId);
+    if (matches.length !== 1) return false;
+    const entry = matches[0];
+    if (entry.publicKey.asymmetricKeyType !== 'ed25519'
+      || !isUtcTimestamp(entry.validFrom)
+      || (entry.validUntil !== undefined && !isUtcTimestamp(entry.validUntil))
+      || (entry.revokedAt !== undefined && !isUtcTimestamp(entry.revokedAt))) return false;
+    const issued = Date.parse(checkpoint.issuedAt);
+    if (issued < Date.parse(entry.validFrom)) return false;
+    if (entry.validUntil !== undefined && issued >= Date.parse(entry.validUntil)) return false;
+    if (entry.revokedAt !== undefined && issued >= Date.parse(entry.revokedAt)) return false;
+    return verifyEngineeringReviewAuditCheckpoint(checkpoint, entry.publicKey);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ed25519 primitives and caller-supplied trust-store validation only.
+ * Private-key custody, KMS/HSM integration, trusted timestamps, independent
+ * trust-store publication and production wiring remain deployment concerns.
+ * A signature authenticates checkpoint bytes; it does not prove evidence true.
  */
