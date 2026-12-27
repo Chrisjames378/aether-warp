@@ -26,6 +26,12 @@ The third-body position is held fixed during a run. J2's equatorial axis is alig
 
 The workbench currently uses clearly labelled illustrative scenario defaults. They are not measured Aegis vessel mass, supplier specifications, qualified power generation, detailed thermal models or operational link results. Real project values must be sourced and reviewed before replacing the examples.
 
+### Deterministic budget sensitivity
+
+`src/shared/spacecraftBudgetSensitivity.ts` evaluates bounded adverse, nominal and favourable input scenarios for mass closure, ideal delta-v, average electrical margin, radiator area and RF link margin. The default UI scenario applies a simultaneous 10% shift to selected inputs; the helper bounds analyst variation to 0–20%.
+
+These are deterministic corner cases, not Monte Carlo samples, probability distributions or confidence intervals. The adverse/favourable combinations are deliberately conservative screening assumptions and do not model correlations, supplier tolerances, degradation distributions or mission-specific uncertainty. The result must not be interpreted as a validated design margin.
+
 ## 3. CAD manufacturing preflight
 
 `src/shared/cadManufacturingReview.ts` requires a SHA-256 model revision binding and explicit process, material, wall thickness, feature size, radii, tolerances, part envelope, mass, inspection plan, interfaces, load cases, material allowables and process qualification.
