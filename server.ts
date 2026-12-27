@@ -71,6 +71,7 @@ import {
   AGENT_TOOL_ALLOWLISTS,
   buildAgentToolContext,
 } from './server/agentMemory';
+import { AGENT_BEHAVIOUR_CHARTER } from './src/shared/agentLearningCharter';
 import { streamHybridModelWithFallback } from './server/modelStream';
 import { migratePersistedAgentModelMap } from './server/modelRegistryMigration';
 import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
@@ -1162,7 +1163,7 @@ async function startServer() {
           res = await callHybridModelWithFallback(
             modelMap[role],
             `${stagePrompt}\n${memoryCtx}\n${toolCtx}`,
-            AGENT_SYSTEM_TEMPLATES[role],
+            `${AGENT_SYSTEM_TEMPLATES[role]}\n\n${AGENT_BEHAVIOUR_CHARTER}`,
             { nativeTools },
           );
           const settlement = cycleBudget.settle(reservationId, {
