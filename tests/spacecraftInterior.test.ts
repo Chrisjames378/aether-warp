@@ -240,3 +240,28 @@ test('walkable bounds screening validates tolerance and both positive-volume bou
   assert.throws(() => screenCadInteriorWalkableBounds(bounds, bounds, Number.NaN), /tolerance/);
   assert.throws(() => screenCadInteriorWalkableBounds(bounds, { ...bounds, max: { x: 0, y: 1, z: 1 } }), /positive volume/);
 });
+
+
+test('walkable bounds screening applies tolerance per axis instead of to overlap volume', async () => {
+  const { screenCadInteriorWalkableBounds } = await import('../src/utils/spacecraftInterior');
+  const assembly = { min: { x: 0, y: 0, z: 0 }, max: { x: 100, y: 100, z: 100 } };
+  const barelyTouching = screenCadInteriorWalkableBounds(
+    { min: { x: 99.999, y: 10, z: 10 }, max: { x: 101, y: 90, z: 90 } },
+    assembly,
+    0.01,
+  );
+  assert.equal(barelyTouching.status, 'outside-assembly-envelope');
+  assert.equal(barelyTouching.overlapVolumeUnits3, 6.4);
+  const meaningfulOverlap = screenCadInteriorWalkableBounds(
+    { min: { x: 99, y: 10, z: 10 }, max: { x: 101, y: 90, z: 90 } },
+    assembly,
+    0.01,
+  );
+  assert.equal(meaningfulOverlap.status, 'partially-outside-assembly-envelope');
+});
+
+test('walkable bounds screening rejects volumes that overflow numeric range', async () => {
+  const { screenCadInteriorWalkableBounds } = await import('../src/utils/spacecraftInterior');
+  const huge = { min: { x: 0, y: 0, z: 0 }, max: { x: 1e200, y: 1e200, z: 1e200 } };
+  assert.throws(() => screenCadInteriorWalkableBounds(huge, huge), /numeric range/);
+});
