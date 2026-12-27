@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createEngineeringTradeStudyReport } from '../shared/engineeringTradeStudyReport';
 import {
   calculateMassProperties,
   estimateIdealDeltaV,
