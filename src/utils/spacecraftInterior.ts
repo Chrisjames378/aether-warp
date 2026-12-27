@@ -347,3 +347,38 @@ export function resolveCadInteriorRoomVisibility(
     .filter((path) => !owners.has(path));
   return { roomId, visibleMeshPaths, hiddenMeshPaths, missingMeshPaths, unmappedMeshPaths };
 }
+
+
+export interface CadInteriorDeckVisibility {
+  deckId: string;
+  visibleMeshPaths: string[];
+  hiddenMeshPaths: string[];
+  missingMeshPaths: string[];
+  unmappedMeshPaths: string[];
+}
+
+/** Resolve a deck inspection view; unassigned components remain visible. */
+export function resolveCadInteriorDeckVisibility(
+  metadata: CadInteriorMetadata,
+  deckId: string,
+  components: readonly { path: string }[],
+): CadInteriorDeckVisibility | null {
+  if (!metadata.decks.some((deck) => deck.id === deckId)) return null;
+  const deckRoomIds = new Set(metadata.rooms.filter((room) => room.deckId === deckId).map((room) => room.id));
+  const allRoomPaths = new Set(metadata.rooms.flatMap((room) => room.meshPaths));
+  const available = new Set(components.map((component) => component.path));
+  const visibleMeshPaths = metadata.rooms
+    .filter((room) => room.deckId === deckId)
+    .flatMap((room) => room.meshPaths)
+    .filter((path) => available.has(path));
+  const missingMeshPaths = metadata.rooms
+    .filter((room) => room.deckId === deckId)
+    .flatMap((room) => room.meshPaths)
+    .filter((path) => !available.has(path));
+  const hiddenMeshPaths = metadata.rooms
+    .filter((room) => !deckRoomIds.has(room.id))
+    .flatMap((room) => room.meshPaths)
+    .filter((path) => available.has(path));
+  const unmappedMeshPaths = components.map((component) => component.path).filter((path) => !allRoomPaths.has(path));
+  return { deckId, visibleMeshPaths, hiddenMeshPaths, missingMeshPaths, unmappedMeshPaths };
+}
