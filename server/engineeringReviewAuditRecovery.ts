@@ -7,6 +7,7 @@ import {
   type EngineeringReviewCheckpointTrustedKey,
 } from './engineeringReviewCheckpoint';
 import {
+  fingerprintEngineeringReviewCheckpoint,
   verifyEngineeringReviewCheckpointHistory,
   type EngineeringReviewCheckpointAnchor,
 } from './engineeringReviewCheckpointHistory';
@@ -36,18 +37,20 @@ export function verifyEngineeringReviewAuditRecovery(
   expectedAnchor?: EngineeringReviewCheckpointAnchor,
 ): EngineeringReviewAuditRecoveryResult {
   const errors: string[] = [];
-  if (!Array.isArray(events) || events.length === 0) {
+  const eventList = Array.isArray(events) ? events : [];
+  const checkpointList = Array.isArray(checkpoints) ? checkpoints : [];
+  if (eventList.length === 0) {
     errors.push('Audit export must contain at least one event.');
   }
-  if (!Array.isArray(checkpoints) || checkpoints.length === 0) {
+  if (checkpointList.length === 0) {
     errors.push('Audit export must contain at least one signed checkpoint.');
   }
 
   let chainValid = false;
   let verifiedEventCount = 0;
-  if (Array.isArray(events) && events.length > 0) {
+  if (eventList.length > 0) {
     try {
-      const chain = verifyEngineeringReviewAuditChain(events);
+      const chain = verifyEngineeringReviewAuditChain(eventList);
       chainValid = chain.valid;
       verifiedEventCount = chain.verifiedCount;
       errors.push(...chain.errors.map((message) => `Audit chain: ${message}`));
@@ -59,25 +62,26 @@ export function verifyEngineeringReviewAuditRecovery(
   let checkpointHistoryValid = false;
   let verifiedCheckpointCount = 0;
   let latestCheckpoint: EngineeringReviewAuditCheckpoint | undefined;
-  if (Array.isArray(checkpoints) && checkpoints.length > 0) {
+  let latestCheckpointDigest: string | undefined;
+  if (checkpointList.length > 0) {
     try {
       const history = verifyEngineeringReviewCheckpointHistory(
-        checkpoints,
+        checkpointList,
         trustedKeys,
-        expectedAnchor,
       );
       checkpointHistoryValid = history.valid;
       verifiedCheckpointCount = history.verifiedCount;
       errors.push(...history.errors.map((message) => `Checkpoint history: ${message}`));
-      latestCheckpoint = checkpoints[checkpoints.length - 1];
+      latestCheckpoint = checkpointList[checkpointList.length - 1];
+      latestCheckpointDigest = history.latest?.checkpointDigest;
     } catch {
       errors.push('Checkpoint history contains malformed records and could not be verified.');
     }
   }
 
-  if (events.length > 0 && latestCheckpoint) {
-    const chainHead = events[events.length - 1]?.eventHash;
-    const projectId = events[0]?.projectId;
+  if (eventList.length > 0 && latestCheckpoint) {
+    const chainHead = eventList[eventList.length - 1]?.eventHash;
+    const projectId = eventList[0]?.projectId;
     if (latestCheckpoint.chainHeadHash !== chainHead) {
       errors.push('Latest signed checkpoint does not bind the supplied audit-chain head.');
     }
@@ -87,16 +91,22 @@ export function verifyEngineeringReviewAuditRecovery(
   }
 
   const localIntegrityValid = chainValid && checkpointHistoryValid
-    && events.length > 0 && Boolean(latestCheckpoint)
+    && eventList.length > 0 && Boolean(latestCheckpoint)
     && !errors.some((message) => message.includes('does not bind')
       || message.includes('different project than'));
 
-  const independentlyAnchored = expectedAnchor !== undefined
-    && checkpointHistoryValid
-    && localIntegrityValid;
-
+  let independentlyAnchored = false;
   if (!expectedAnchor) {
     errors.push('Independent latest-checkpoint anchor is required to rule out rollback.');
+  } else if (!Number.isSafeInteger(expectedAnchor.sequence) || expectedAnchor.sequence < 1
+    || !/^[a-f0-9]{64}$/.test(expectedAnchor.checkpointDigest)) {
+    errors.push('Independent latest-checkpoint anchor is malformed.');
+  } else if (latestCheckpoint && latestCheckpointDigest
+    && expectedAnchor.sequence === latestCheckpoint.sequence
+    && expectedAnchor.checkpointDigest === latestCheckpointDigest) {
+    independentlyAnchored = localIntegrityValid;
+  } else {
+    errors.push('Recovery export does not match the independently stored latest checkpoint anchor.');
   }
 
   return {
