@@ -96,6 +96,8 @@ const SAFE_NATIVE_TOOLS = new Set([
   'fleet_registry',
   'science_curriculum',
   'systems_budget_reference',
+  'orbit_scenario_reference',
+  'engineering_provenance_reference',
 ]);
 
 const DEFINITIONS: Record<string, NativeToolSchema> = {
