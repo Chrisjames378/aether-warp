@@ -268,13 +268,17 @@ test('all 23 specialist roles can read the same bounded fleet engineering eviden
       vesselCount: number;
       totalEvidenceDomains: number;
       missingDomainCount: number;
-      vessels: Array<{ overallStatus: string; missingDomains: number }>;
+      vessels: Array<{ overallStatus: string; missingDomains: number; notProvidedDomains: string[] }>;
+      domainRequirements: Array<{ domain: string; evidence: string[] }>;
       interpretation: string;
     };
     assert.equal(result.status, 'EVIDENCE_GAP_REGISTER_NOT_DESIGN_APPROVAL');
     assert.equal(result.vesselCount, 6);
     assert.equal(result.totalEvidenceDomains, 14);
     assert.equal(result.missingDomainCount, 60);
+    assert.equal(result.domainRequirements.length, 14);
+    assert.ok(result.vessels.every((vessel) => vessel.notProvidedDomains.length === 10));
+    assert.ok(JSON.stringify(result).length <= 12_000, 'agent brief must remain under the native tool output limit');
     assert.ok(result.vessels.every((vessel) => vessel.overallStatus === 'conceptual-record-only'));
     assert.ok(result.vessels.every((vessel) => vessel.missingDomains === 10));
     assert.match(result.interpretation, /No readiness percentage/);
