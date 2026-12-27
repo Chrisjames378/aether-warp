@@ -122,3 +122,33 @@ export function buildUnifiedFleetReadinessRegister(
     interpretation: 'This register reports only whether a field is present in the shared vessel record. A declared-hypothesis field is not verified. Missing data are not inferred. No readiness percentage, flight approval or safety conclusion is produced.',
   };
 }
+
+
+/** Compact shared agent view: define domain requirements once, not once per vessel. */
+export function buildUnifiedFleetReadinessAgentBrief(
+  vessels: readonly EngineeringVesselRecord[] = AEGIS_YARD_FLEET,
+) {
+  const assessments = vessels.map(assessFleetVesselReadiness);
+  return {
+    schemaVersion: 1 as const,
+    status: 'EVIDENCE_GAP_REGISTER_NOT_DESIGN_APPROVAL' as const,
+    vesselCount: assessments.length,
+    totalEvidenceDomains: REQUIRED_DOMAINS.length,
+    populatedDomainCount: assessments.reduce((sum, vessel) => sum + vessel.populatedDomains, 0),
+    missingDomainCount: assessments.reduce((sum, vessel) => sum + vessel.missingDomains, 0),
+    domainRequirements: REQUIRED_DOMAINS,
+    vessels: assessments.map((vessel) => ({
+      vesselId: vessel.vesselId,
+      designation: vessel.designation,
+      name: vessel.name,
+      sourceModule: vessel.sourceModule,
+      overallStatus: vessel.overallStatus,
+      populatedDomains: vessel.populatedDomains,
+      missingDomains: vessel.missingDomains,
+      declaredHypothesisDomains: vessel.domains.filter((domain) => domain.status === 'declared-hypothesis').map((domain) => domain.domain),
+      notProvidedDomains: vessel.domains.filter((domain) => domain.status === 'not-provided').map((domain) => domain.domain),
+      warnings: vessel.warnings,
+    })),
+    interpretation: 'Field coverage only. Declared hypotheses are not verified. Missing data are not inferred. No readiness percentage, flight approval or safety conclusion is produced.',
+  };
+}
