@@ -163,6 +163,8 @@ test('every specialist can access the curated science curriculum and its source 
     const bundle = buildNativeAgentToolBundle(context(role));
     assert.ok(bundle.tools.some((tool) => tool.name === 'science_curriculum'), role + ' has science curriculum access');
     assert.ok(bundle.tools.some((tool) => tool.name === 'systems_budget_reference'), role + ' has systems budget reference access');
+    assert.ok(bundle.tools.some((tool) => tool.name === 'orbit_scenario_reference'), role + ' has orbital sensitivity access');
+    assert.ok(bundle.tools.some((tool) => tool.name === 'engineering_provenance_reference'), role + ' has provenance policy access');
     const curriculum = await bundle.execute('science_curriculum', {}) as {
       status: string;
       sources: Array<{ id: string; url: string }>;
@@ -221,4 +223,36 @@ test('systems budget reference exposes reproducible read-only calculations and e
   assert.ok(result.limitations.some((item) => /not verified Aegis vessel data/i.test(item)));
   assert.ok(JSON.stringify(result.inputs).includes('massKg'));
   await assert.rejects(bundle.execute('systems_budget_reference', { override: true }), /does not accept arguments/);
+});
+
+
+test('specialists receive bounded read-only orbital sensitivity and provenance policy tools', async () => {
+  for (const role of AGENT_ROLES) {
+    const bundle = buildNativeAgentToolBundle(context(role));
+    const orbit = await bundle.execute('orbit_scenario_reference', {}) as {
+      evidenceClass: string;
+      status: string;
+      result: { variationFraction: number; interpretation: string };
+      limitations: string[];
+    };
+    assert.equal(orbit.evidenceClass, 'derived');
+    assert.equal(orbit.status, 'ILLUSTRATIVE_ORBIT_SENSITIVITY');
+    assert.equal(orbit.result.variationFraction, 0.001);
+    assert.match(orbit.result.interpretation, /not a probability distribution/i);
+    assert.ok(orbit.limitations.length >= 4);
+    const policy = await bundle.execute('engineering_provenance_reference', {}) as {
+      status: string;
+      readOnly: boolean;
+      evidence: string[];
+      cad: string[];
+      authority: string;
+    };
+    assert.equal(policy.status, 'PROVENANCE_POLICY_REFERENCE');
+    assert.equal(policy.readOnly, true);
+    assert.ok(policy.evidence.some((item) => /Retracted sources/.test(item)));
+    assert.ok(policy.cad.some((item) => /SHA-256/.test(item)));
+    assert.match(policy.authority, /cannot approve engineering safety/i);
+  }
+  const bundle = buildNativeAgentToolBundle(context('Cryosleep Red-Team'));
+  await assert.rejects(bundle.execute('orbit_scenario_reference', { duration: 99 }), /does not accept arguments/);
 });
