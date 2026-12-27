@@ -141,11 +141,24 @@ export function validateRequirementEvidenceReference(reference: RequirementEvide
 
 export function validateIndependentReviewRecord(review: IndependentReviewRecord): string[] {
   const errors: string[] = [];
-  const [first, second] = review.reviewerIds;
-  if (!first?.trim() || !second?.trim() || first === second) errors.push('Two distinct reviewer identifiers are required.');
-  if (!review.requirementId.trim()) errors.push('A requirement ID is required.');
-  if (!review.rationale.trim() || review.rationale.length > 4000) errors.push('A bounded review rationale is required.');
-  if (!review.evidenceRefs.length) errors.push('At least one evidence reference is required.');
+  if (!review || typeof review !== 'object') return ['Review record must be an object.'];
+  const reviewers = Array.isArray(review.reviewerIds) ? review.reviewerIds : [];
+  const [first, second] = reviewers;
+  if (reviewers.length !== 2 || typeof first !== 'string' || typeof second !== 'string'
+    || !first.trim() || !second.trim() || first === second) {
+    errors.push('Two distinct reviewer identifiers are required.');
+  }
+  if (typeof review.requirementId !== 'string' || !SAFE_ID.test(review.requirementId)) {
+    errors.push('A valid requirement ID is required.');
+  } else if (!buildFleetRequirementRegister().requirements.some((item) => item.id === review.requirementId)) {
+    errors.push('Review requirement ID is not present in the controlled fleet baseline.');
+  }
+  if (!['accept-for-next-stage', 'reject', 'defer'].includes(review.decision)) errors.push('Review decision is invalid.');
+  if (typeof review.rationale !== 'string' || !review.rationale.trim() || review.rationale.length > 4000) errors.push('A bounded review rationale is required.');
+  if (!Array.isArray(review.evidenceRefs) || review.evidenceRefs.length === 0
+    || review.evidenceRefs.some((ref) => typeof ref !== 'string' || !SAFE_ID.test(ref))) {
+    errors.push('At least one valid evidence reference ID is required.');
+  }
   if (review.recordedBy !== 'human') errors.push('Only a human-entered review record is accepted.');
   if (review.authenticatedIdentity !== false) errors.push('This schema does not assert authenticated reviewer identity.');
   return errors;
@@ -153,10 +166,19 @@ export function validateIndependentReviewRecord(review: IndependentReviewRecord)
 
 export function validateEngineeringDefectRecord(defect: EngineeringDefectRecord): string[] {
   const errors: string[] = [];
-  if (!SAFE_ID.test(defect.id) || !SAFE_ID.test(defect.vesselId) || !SAFE_ID.test(defect.requirementId)) errors.push('Defect, vessel and requirement IDs must be stable identifiers.');
-  if (!defect.description.trim() || defect.description.length > 4000) errors.push('Defect description is required and must be bounded.');
+  if (!defect || typeof defect !== 'object') return ['Defect record must be an object.'];
+  const validId = (value: unknown): value is string => typeof value === 'string' && SAFE_ID.test(value);
+  if (!validId(defect.id) || !validId(defect.vesselId) || !validId(defect.requirementId)) {
+    errors.push('Defect, vessel and requirement IDs must be stable identifiers.');
+  } else {
+    const linkedRequirement = buildFleetRequirementRegister().requirements.find((item) => item.id === defect.requirementId);
+    if (!linkedRequirement) errors.push('Defect requirement ID is not present in the controlled fleet baseline.');
+    else if (linkedRequirement.vesselId !== defect.vesselId) errors.push('Defect vessel ID does not match its linked requirement.');
+  }
+  if (typeof defect.description !== 'string' || !defect.description.trim() || defect.description.length > 4000) errors.push('Defect description is required and must be bounded.');
   if (!['low', 'moderate', 'high', 'critical'].includes(defect.severity)) errors.push('Defect severity is invalid.');
   if (!['open', 'contained', 'awaiting-review'].includes(defect.status)) errors.push('Defect status is invalid.');
   if (!['human', 'agent'].includes(defect.createdBy)) errors.push('Defect creator must be identified as human or agent.');
+  if (!Array.isArray(defect.evidenceRefs) || defect.evidenceRefs.some((ref) => typeof ref !== 'string' || !SAFE_ID.test(ref))) errors.push('Defect evidence references must be valid stable identifiers.');
   return errors;
 }
