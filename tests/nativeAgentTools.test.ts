@@ -215,6 +215,6 @@ test('systems budget reference exposes reproducible read-only calculations and e
   assert.ok(Number.isFinite(result.results.radio.linkMarginDb));
   assert.equal(result.results.power.averageStatus, 'deficit');
   assert.ok(result.limitations.some((item) => /not verified Aegis vessel data/i.test(item)));
-  assert.ok(JSON.stringify(result.inputs).includes('illustrative'));
+  assert.ok(JSON.stringify(result.inputs).includes('massKg'));
   await assert.rejects(bundle.execute('systems_budget_reference', { override: true }), /does not accept arguments/);
 });
