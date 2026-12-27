@@ -59,7 +59,6 @@ import {
   SpaceWeatherSnapshot,
   STAR_SYSTEMS,
   StarSystem,
-  SubscriptionRecord,
   SystemReadinessReport,
   TelemetryHistoryPoint,
   USD_TO_NZD,
@@ -75,7 +74,7 @@ import {
 } from './utils/warpPhysics';
 
 
-import { BillingModal } from './components/BillingModal';
+import { HybridRouterSettingsModal } from './components/HybridRouterSettingsModal';
 
 import { TransitPredictionDialog } from './components/TransitPredictionDialog';
 
@@ -159,9 +158,6 @@ export default function App() {
     useState<Record<AgentRole, HybridModelId>>(DEFAULT_AGENT_MAP);
   const [hybridModels, setHybridModels] = useState<HybridModelDescriptor[]>([]);
   const [routingHistory, setRoutingHistory] = useState<AutoRouteResult[]>([]);
-  const [activeSubscriptions, setActiveSubscriptions] = useState<
-    Record<string, SubscriptionRecord>
-  >({});
   const [dossier, setDossier] = useState<MissionDossier>({
     propulsion:
       'Alcubierre-Lentz positive-energy soliton geometry (T_00 > 0) driven by dual counter-rotating REBCO superconducting plasma toroids (28T) and 4.8 GW p-B11 fusion.',
@@ -394,11 +390,6 @@ export default function App() {
     }
     if ('routePlan' in s) {
       setRoutePlan((s.routePlan as MultiLegRoutePlan) ?? null);
-    }
-    if (s.activeSubscriptions && typeof s.activeSubscriptions === 'object') {
-      setActiveSubscriptions(
-        s.activeSubscriptions as Record<string, SubscriptionRecord>,
-      );
     }
     if (typeof s.targetSystem === 'string') {
       const pool = [...STAR_SYSTEMS, ...(incomingCustomStars ?? customStars)];
@@ -3013,7 +3004,7 @@ export default function App() {
       </main>
 
       <div className="no-print">
-        <BillingModal
+        <HybridRouterSettingsModal
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           routingStrategy={routingStrategy}
@@ -3021,7 +3012,6 @@ export default function App() {
           autopilot24x7={autopilot24x7}
           cycleIntervalSeconds={cycleIntervalSeconds}
           models={hybridModels}
-          activeSubscriptions={activeSubscriptions}
           onSaveSettings={handleSaveSettings}
         />
         <TransitPredictionDialog
