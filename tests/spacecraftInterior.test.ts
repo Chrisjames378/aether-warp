@@ -210,3 +210,33 @@ test('deck visibility isolates rooms on the selected deck and preserves unmapped
   });
   assert.equal(resolveCadInteriorDeckVisibility(metadata, 'unknown-deck', []), null);
 });
+
+
+test('walkable bounds screening detects bounds inside, partially outside and outside the assembly envelope', async () => {
+  const { screenCadInteriorWalkableBounds } = await import('../src/utils/spacecraftInterior');
+  const assembly = { min: { x: -5, y: -2, z: -5 }, max: { x: 5, y: 4, z: 5 } };
+  assert.deepEqual(screenCadInteriorWalkableBounds(
+    { min: { x: -2, y: 0, z: -2 }, max: { x: 2, y: 3, z: 2 } }, assembly,
+  ), {
+    status: 'inside-assembly-envelope', outsideAxes: [], overlapVolumeUnits3: 48, walkableVolumeUnits3: 48,
+  });
+  const partial = screenCadInteriorWalkableBounds(
+    { min: { x: 4, y: 0, z: -2 }, max: { x: 7, y: 3, z: 2 } }, assembly,
+  );
+  assert.equal(partial.status, 'partially-outside-assembly-envelope');
+  assert.deepEqual(partial.outsideAxes, ['x']);
+  assert.equal(partial.overlapVolumeUnits3, 12);
+  const outside = screenCadInteriorWalkableBounds(
+    { min: { x: 8, y: 0, z: -2 }, max: { x: 10, y: 3, z: 2 } }, assembly,
+  );
+  assert.equal(outside.status, 'outside-assembly-envelope');
+  assert.equal(outside.overlapVolumeUnits3, 0);
+});
+
+test('walkable bounds screening validates tolerance and both positive-volume bounds', async () => {
+  const { screenCadInteriorWalkableBounds } = await import('../src/utils/spacecraftInterior');
+  const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
+  assert.throws(() => screenCadInteriorWalkableBounds(bounds, bounds, -1), /tolerance/);
+  assert.throws(() => screenCadInteriorWalkableBounds(bounds, bounds, Number.NaN), /tolerance/);
+  assert.throws(() => screenCadInteriorWalkableBounds(bounds, { ...bounds, max: { x: 0, y: 1, z: 1 } }), /positive volume/);
+});
