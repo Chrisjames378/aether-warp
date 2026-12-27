@@ -557,10 +557,10 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
                   <path d={`M${drawingData.x} ${drawingData.y - 4}V${drawingData.y + drawingData.modelHeightMm + 4} M${drawingData.x + drawingData.modelWidthMm} ${drawingData.y - 4}V${drawingData.y + drawingData.modelHeightMm + 4} M${drawingData.x} ${drawingData.y - 3}H${drawingData.x + drawingData.modelWidthMm}`} strokeWidth=".25" />
                 </g>
                 <g fill="#a5e9fa" fontFamily="monospace" fontSize="3.5">
-                  <text x={drawingData.marginMm} y="8">AETHER WARP · {drawing.toUpperCase()} VIEW · DIMENSIONED ENVELOPE</text>
+                  <text x={drawingData.marginMm} y="8">AETHER WARP · {drawing.toUpperCase()} VIEW · ENVELOPE SCHEMATIC</text>
                   <text x={drawingData.x + drawingData.modelWidthMm / 2} y={drawingData.y + drawingData.modelHeightMm + 10} textAnchor="middle">{drawingData.dimensionA} m</text>
                   <text x={drawingData.marginMm} y={drawingData.heightMm - 8}>{dimensionSource === 'nominal' ? 'NOMINAL' : 'IMPORTED / GEOMETRY VERIFIED'} · {dimensions.lengthM} × {dimensions.widthM} × {dimensions.heightM} m</text>
-                  <text x={drawingData.widthMm - drawingData.marginMm} y="8" textAnchor="end">SCALE 1:{scale}</text>
+                  <text x={drawingData.widthMm - drawingData.marginMm} y="8" textAnchor="end">{dimensionSource === 'geometry-verified FreeCAD metadata' ? `SCALE 1:${scale}` : `TARGET SCALE 1:${scale} · NOT VERIFIED`}</text>
                   <text x={drawingData.widthMm - drawingData.marginMm} y={drawingData.heightMm - 8} textAnchor="end">SCHEMATIC · NOT FOR FABRICATION</text>
                   <text x={drawingData.marginMm} y={drawingData.heightMm - 2}>CUSTOM SHEET · DIMENSIONS IN mm UNLESS NOTED</text>
                 </g>
