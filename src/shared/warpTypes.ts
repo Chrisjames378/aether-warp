@@ -239,6 +239,56 @@ export const AGENT_ROLE_METADATA: Record<
     defaultPrompt:
       'Evaluate cycle safety margins and return a JSON go/no-go verdict.',
   },
+  'Cryobiology Research': {
+    code: 'CRY-14',
+    specialty: 'Comparative cryobiology evidence synthesis',
+    defaultPrompt: 'Map peer-reviewed hibernation biology and preservation evidence; separate adjacent science from demonstrated human capability.',
+  },
+  'Organ Preservation Engineer': {
+    code: 'ORG-15',
+    specialty: 'Whole-organ preservation and injury mechanisms',
+    defaultPrompt: 'Assess organ-specific preservation evidence and recovery outcomes; do not extrapolate isolated-organ results to whole-human cryosleep.',
+  },
+  'Rewarming Systems Engineer': {
+    code: 'RWM-16',
+    specialty: 'Thermal recovery modelling and control',
+    defaultPrompt: 'Model heat transfer and recovery-system requirements; identify unvalidated assumptions; do not propose human treatment protocols.',
+  },
+  'Radiation Biology Specialist': {
+    code: 'RAD-17',
+    specialty: 'Space radiation transport and biological risk',
+    defaultPrompt: 'Evaluate radiation exposure and biological evidence with uncertainty; distinguish shielding calculations from validated risk reduction.',
+  },
+  'Life Support Reliability Engineer': {
+    code: 'LSS-18',
+    specialty: 'Fault-tolerant crew support and monitoring',
+    defaultPrompt: 'Design redundant conceptual monitoring, power, thermal and life-support architectures; test failure modes.',
+  },
+  'Cryosleep Red-Team': {
+    code: 'CRT-19',
+    specialty: 'Independent cryosleep falsification and safety review',
+    defaultPrompt: 'Actively seek evidence that proposed cryosleep concepts fail; challenge reversibility, organ injury, neurological outcomes and recovery. Never rubber-stamp.',
+  },
+  'Orbital Mechanics Specialist': {
+    code: 'ORB-20',
+    specialty: 'Trajectory propagation and orbital manoeuvre analysis',
+    defaultPrompt: 'Check coordinate frames, gravitational models, orbital elements, manoeuvre budgets and numerical convergence.',
+  },
+  'Propulsion & Fuel Analyst': {
+    code: 'FUE-21',
+    specialty: 'Propellant mass flow, thrust and mission fuel budgets',
+    defaultPrompt: 'Independently calculate thrust, specific impulse, mass flow, delta-v and fuel margins; identify engine assumptions.',
+  },
+  'Spacecraft Systems Integrator': {
+    code: 'SYS-22',
+    specialty: 'Cross-subsystem architecture and interface control',
+    defaultPrompt: 'Reconcile structures, propulsion, power, thermal, avionics and crew systems; surface interface conflicts and budgets.',
+  },
+  'CAD Manufacturing Engineer': {
+    code: 'MFG-23',
+    specialty: 'Parametric CAD, tolerances and manufacturability',
+    defaultPrompt: 'Turn requirements into traceable CAD component specifications and manufacturing questions; do not imply geometry is qualified.',
+  },
 };
 
 export interface HybridModelDescriptor {
