@@ -31,7 +31,7 @@ The finished product is one coherent application and one landing page, not three
 1. **Workspace shell:** common navigation, module registry, route ownership, responsive layout and shared project context. Shared schema-v1 vessel contract and Aegis-Yard source adapter are now implemented and covered by tests.
 2. **Fleet Lab parity:** verify the integrated route, registry and six-vessel catalogue; restore production route only through an approved release.
 3. **Aegis capability inventory:** completed source audit in `docs/AEGIS_YARD_MIGRATION_AUDIT.md`; map reusable modules versus host duplicates and Firebase/AI boundaries.
-4. **Shared engineering contracts:** normalize spacecraft, component, CAD asset, analysis, schedule, cost, risk and evidence schemas.
+4. **Shared engineering contracts:** schema-v1 vessel contract, Aegis adapter, six-vessel catalogue and in-app Aegis fleet panel are implemented; normalize component, CAD asset, analysis, schedule, cost, risk and evidence schemas next.
 5. **Aegis module migration:** bring its 3D, CAD, 4D and 5D features into the host one capability at a time; keep the companion link until parity tests pass.
 6. **Cross-module workflows:** create a vessel in Fleet Lab, open it in Aegis engineering tools, attach CAD/blueprints and evidence, then review it from the Aether-Warp AI/mission workspace.
 7. **Release gate:** full CI, import-security tests, browser/mobile checks, authenticated preview verification and human approval before merge/deploy.
