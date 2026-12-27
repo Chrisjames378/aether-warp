@@ -5,6 +5,7 @@ import {
   validateEngineeringDefectRecord,
   validateIndependentReviewRecord,
   validateRequirementEvidenceReference,
+  validateRequirementEvidenceBindings,
 } from '../src/shared/engineeringRequirements';
 
 test('builds stable requirement shells for every vessel and every evidence domain without claiming verification', () => {
@@ -69,4 +70,17 @@ test('review and defect records reject malformed values and broken vessel-requir
   assert.ok(validateEngineeringDefectRecord({ ...defect, requirementId: 'unknown:REQ:GEOMETRY' }).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...defect, evidenceRefs: [null] as never }).some((item) => /valid stable identifiers/i.test(item)));
   assert.ok(validateEngineeringDefectRecord(null as never).length > 0);
+});
+
+
+test('requirement evidence bindings resolve exact registered source revisions', () => {
+  const requirementId = buildFleetRequirementRegister().requirements[0].id;
+  const source = { id: 'paper-bound-1', uri: 'https://example.org/paper-v1', sha256: 'c'.repeat(64), evidenceClass: 'measured' as const, revision: 'rev-1' };
+  assert.deepEqual(validateRequirementEvidenceBindings(requirementId, [source], [source]), []);
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [{ ...source, revision: 'rev-2' }], [source]).some((item) => /metadata does not match/i.test(item)));
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [source], []).some((item) => /exactly one registered source/i.test(item)));
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [source, source], [source]).some((item) => /duplicated/i.test(item)));
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [source], [source, source]).some((item) => /duplicate evidence IDs/i.test(item)));
+  assert.ok(validateRequirementEvidenceBindings('unknown:REQ:GEOMETRY', [source], [source]).some((item) => /controlled fleet baseline/i.test(item)));
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [null] as never, [source]).length > 0);
 });
