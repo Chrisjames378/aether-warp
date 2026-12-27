@@ -34,3 +34,80 @@ test('authenticated reviews require two distinct verified operator identities ma
   assert.ok(validateAuthenticatedIndependentReview({ ...review, reviewerIds: ['spoofed', reviewers[1].userId] }, reviewers, [source]).some((item) => /exactly match/i.test(item)));
   assert.ok(validateAuthenticatedIndependentReview(review, reviewers, []).some((item) => /exactly one registered source/i.test(item)));
 });
+
+
+test('review authentication independently verifies two distinct Supabase access tokens', async () => {
+  const { authenticateAndValidateIndependentReview } = await import('../server/engineeringReviewAuth');
+  const { buildFleetRequirementRegister: buildRegister } = await import('../src/shared/engineeringRequirements');
+  const req = buildRegister().requirements[0];
+  const reviewerIds = [
+    '123e4567-e89b-42d3-a456-426614174000',
+    '223e4567-e89b-42d3-a456-426614174001',
+  ] as const;
+  const record = {
+    requirementId: req.id,
+    decision: 'defer' as const,
+    reviewerIds,
+    evidenceRefs: ['ev-auth'],
+    rationale: 'Independent review pending.',
+    recordedBy: 'human' as const,
+    authenticatedIdentity: false as const,
+  };
+  const evidence = {
+    id: 'ev-auth',
+    uri: 'https://example.org/evidence',
+    sha256: 'b'.repeat(64),
+    evidenceClass: 'derived' as const,
+    revision: 'r2',
+    vesselId: req.vesselId,
+    requirementId: req.id,
+  };
+  let calls = 0;
+  const fetcher = async (_url: string, _init: unknown) => {
+    const id = reviewerIds[calls++];
+    return { ok: true, status: 200, json: async () => ({ id, app_metadata: { role: 'operator' } }) };
+  };
+  const result = await authenticateAndValidateIndependentReview(
+    record,
+    ['token-one', 'token-two'],
+    { projectUrl: 'https://example-project.supabase.co', publishableKey: 'sb_publishable_test_key' },
+    [evidence],
+    fetcher,
+  );
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.errors, []);
+  assert.equal(calls, 2);
+  const duplicateToken = await authenticateAndValidateIndependentReview(
+    record,
+    ['same-token', 'same-token'],
+    { projectUrl: 'https://example-project.supabase.co', publishableKey: 'sb_publishable_test_key' },
+    [evidence],
+    fetcher,
+  );
+  assert.equal(duplicateToken.valid, false);
+  assert.match(duplicateToken.errors[0], /distinct reviewer access tokens/i);
+});
+
+test('review authentication fails closed when either Supabase identity lookup fails', async () => {
+  const { authenticateAndValidateIndependentReview } = await import('../server/engineeringReviewAuth');
+  const req = buildFleetRequirementRegister().requirements[0];
+  const record = {
+    requirementId: req.id,
+    decision: 'defer' as const,
+    reviewerIds: ['123e4567-e89b-42d3-a456-426614174000', '223e4567-e89b-42d3-a456-426614174001'] as const,
+    evidenceRefs: ['ev-auth'],
+    rationale: 'Independent review pending.',
+    recordedBy: 'human' as const,
+    authenticatedIdentity: false as const,
+  };
+  const fetcher = async () => ({ ok: false, status: 401, json: async () => ({}) });
+  const result = await authenticateAndValidateIndependentReview(
+    record,
+    ['token-one', 'token-two'],
+    { projectUrl: 'https://example-project.supabase.co', publishableKey: 'sb_publishable_test_key' },
+    [],
+    fetcher,
+  );
+  assert.equal(result.valid, false);
+  assert.match(result.errors[0], /both reviewer access tokens/i);
+});
