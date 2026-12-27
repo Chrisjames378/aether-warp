@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildFleetRequirementRegister,
+  validateEngineeringDefectRecord,
+  validateIndependentReviewRecord,
+  validateRequirementEvidenceReference,
+} from '../src/shared/engineeringRequirements';
+
+test('builds stable requirement shells for every vessel and every evidence domain without claiming verification', () => {
+  const register = buildFleetRequirementRegister();
+  assert.equal(register.vesselCount, 6);
+  assert.equal(register.requirementCount, 84);
+  assert.equal(register.needsEvidenceCount, 84);
+  assert.equal(register.readyForReviewCount, 0);
+  assert.equal(register.verifiedCount, 0);
+  assert.equal(new Set(register.requirements.map((item) => item.id)).size, 84);
+  assert.ok(register.requirements.every((item) => item.sourceBasis === 'hypothesis' && item.evidenceRefs.length === 0 && item.verified === false));
+  assert.match(register.interpretation, /authenticated reviewer identity/i);
+});
+
+test('evidence references require HTTPS, SHA-256, explicit class and revision', () => {
+  const valid = { id: 'paper-1', uri: 'https://example.org/paper', sha256: 'a'.repeat(64), evidenceClass: 'measured' as const, revision: 'rev-1' };
+  assert.deepEqual(validateRequirementEvidenceReference(valid), []);
+  assert.ok(validateRequirementEvidenceReference({ ...valid, uri: 'http://example.org', sha256: 'bad' }).length >= 2);
+});
+
+test('independent review records require two distinct human reviewers and evidence, without asserting identity authentication', () => {
+  const valid = { requirementId: 'av-01:REQ:GEOMETRY', decision: 'defer' as const, reviewerIds: ['reviewer-a', 'reviewer-b'] as const, evidenceRefs: ['evidence-1'], rationale: 'More CAD evidence required.', recordedBy: 'human' as const, authenticatedIdentity: false as const };
+  assert.deepEqual(validateIndependentReviewRecord(valid), []);
+  assert.ok(validateIndependentReviewRecord({ ...valid, reviewerIds: ['same', 'same'] }).some((item) => /distinct reviewer/i.test(item)));
+  assert.ok(validateIndependentReviewRecord({ ...valid, evidenceRefs: [] }).some((item) => /evidence reference/i.test(item)));
+});
+
+test('defect records remain open/contained/awaiting-review and require stable traceability', () => {
+  const valid = { id: 'defect-1', vesselId: 'av-01-kestrel', requirementId: 'av-01:REQ:GEOMETRY', severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
+  assert.deepEqual(validateEngineeringDefectRecord(valid), []);
+  assert.ok(validateEngineeringDefectRecord({ ...valid, id: 'bad id', description: '' }).length >= 2);
+});
