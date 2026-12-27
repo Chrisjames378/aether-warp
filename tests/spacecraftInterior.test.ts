@@ -251,7 +251,7 @@ test('walkable bounds screening applies tolerance per axis instead of to overlap
     0.01,
   );
   assert.equal(barelyTouching.status, 'outside-assembly-envelope');
-  assert.equal(barelyTouching.overlapVolumeUnits3, 6.4);
+  assert.ok(Math.abs(barelyTouching.overlapVolumeUnits3 - 6.4) < 1e-9);
   const meaningfulOverlap = screenCadInteriorWalkableBounds(
     { min: { x: 99, y: 10, z: 10 }, max: { x: 101, y: 90, z: 90 } },
     assembly,
