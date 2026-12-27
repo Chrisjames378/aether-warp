@@ -518,7 +518,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
     };
     const blob = new Blob([JSON.stringify(inventory, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = modelName.replace(/\\.glb$/i, '') + '-component-inventory.json'; a.click();
+    const a = document.createElement('a'); a.href = url; a.download = modelName.replace(/\.glb$/i, '') + '-component-inventory.json'; a.click();
     URL.revokeObjectURL(url);
   };
 
