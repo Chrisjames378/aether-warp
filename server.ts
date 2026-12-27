@@ -1111,12 +1111,8 @@ async function startServer() {
         : missionState.targetSystem;
 
       const modelMap = missionState.agentModelMap;
-      const cycleRoles: AgentRole[] = [
-        'Mission Planner', 'Director', 'Propulsion Physicist', 'Red-Team Critic',
-        'Naval CAD', 'Exo-Suit BioMed', 'Astrophysics Nav', 'Colony Robotics',
-        'Quantum Metrologist', 'Materials Scientist', 'Flight Ops Surgeon',
-        'Interstellar Diplomat', 'Fleet Safety Officer',
-      ];
+      // Dispatch the complete registered specialist roster; workflow budget and role-scoped tools still bound each stage.
+      const cycleRoles: AgentRole[] = [...AGENT_ROLES];
       const cycleBudget = new AgentWorkflowBudget({
         maxTotalTokens: 100_000,
         maxToolCalls: cycleRoles.reduce(
