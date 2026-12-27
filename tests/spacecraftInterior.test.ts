@@ -185,14 +185,24 @@ test('room visibility isolates mapped meshes while preserving unmapped component
 
 test('deck visibility isolates rooms on the selected deck and preserves unmapped structure', async () => {
   const { resolveCadInteriorDeckVisibility } = await import('../src/utils/spacecraftInterior');
-  const metadata = validateCadInteriorMetadata(sample);
-  assert.deepEqual(resolveCadInteriorDeckVisibility(metadata, 'habitation-deck', [
+  const metadata = validateCadInteriorMetadata({
+    ...sample,
+    decks: [...sample.decks, { id: 'deck-02', name: 'Engineering', elevationUnits: -1 }],
+    rooms: [...sample.rooms, {
+      id: 'reactor-room',
+      name: 'Reactor room',
+      deckId: 'deck-02',
+      meshPaths: ['Engineering / Reactor room'],
+      walkableBounds: { min: { x: -2, y: -2, z: -3 }, max: { x: 2, y: 0, z: 3 } },
+    }],
+  });
+  assert.deepEqual(resolveCadInteriorDeckVisibility(metadata, 'deck-01', [
     { path: 'Habitation / Crew quarters' },
     { path: 'Habitation / Galley' },
     { path: 'Engineering / Reactor room' },
     { path: 'Hull / Frame 01' },
   ]), {
-    deckId: 'habitation-deck',
+    deckId: 'deck-01',
     visibleMeshPaths: ['Habitation / Crew quarters', 'Habitation / Galley'],
     hiddenMeshPaths: ['Engineering / Reactor room'],
     missingMeshPaths: [],
