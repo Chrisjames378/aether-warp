@@ -7,7 +7,6 @@ import {
   type EngineeringReviewCheckpointTrustedKey,
 } from './engineeringReviewCheckpoint';
 import {
-  fingerprintEngineeringReviewCheckpoint,
   verifyEngineeringReviewCheckpointHistory,
   type EngineeringReviewCheckpointAnchor,
 } from './engineeringReviewCheckpointHistory';
