@@ -129,8 +129,8 @@ test('model registry includes GPT-6 plus xAI, Cohere, Together AI, and offline c
   assert.ok(VALID_HYBRID_MODEL_IDS.includes('mock-reasoner'));
 });
 
-test('newAgents roster defines all 13 specialist roles across 3 presets with templates and tools', () => {
-  assert.equal(AGENT_ROLES.length, 13);
+test('newAgents roster defines all 23 specialist roles across 3 presets with templates and tools', () => {
+  assert.equal(AGENT_ROLES.length, 23);
   for (const role of AGENT_ROLES) {
     assert.ok(AGENT_SYSTEM_TEMPLATES[role], `Missing template for ${role}`);
     assert.ok(AGENT_TOOL_ALLOWLISTS[role]?.length > 0, `Missing tools for ${role}`);
@@ -144,7 +144,7 @@ test('newAgents roster defines all 13 specialist roles across 3 presets with tem
   }
 });
 
-test('offline diagnostic channels respond at zero cost and fleet boot report covers all registered models and 13 agents', async () => {
+test('offline diagnostic channels respond at zero cost and fleet boot report covers all registered models and 23 agents', async () => {
   const echoRes = await invokeSingleModel(
     'local-echo',
     'Verify Lentz metric soliton telemetry',
@@ -174,7 +174,7 @@ test('offline diagnostic channels respond at zero cost and fleet boot report cov
 
   const report = await buildFleetDeployReport(STRATEGY_AGENT_PRESETS.balanced);
   assert.equal(report.modelsRegistered, BASE_MODEL_CATALOG.length);
-  assert.equal(report.agentsRegistered, 13);
+  assert.equal(report.agentsRegistered, 23);
   assert.equal(report.offlineChannelsCount, 2);
 });
 
@@ -210,7 +210,7 @@ test('physics optimal envelope solver reliably achieves 100% Sim Integrity for a
   }
 });
 
-test('AGENT_ROLE_METADATA defines valid codes, specialties, and defaultPrompts for all 13 roles', () => {
+test('AGENT_ROLE_METADATA defines valid codes, specialties, and defaultPrompts for all 23 roles', () => {
   const codes = new Set<string>();
   for (const role of AGENT_ROLES) {
     const meta = AGENT_ROLE_METADATA[role];
