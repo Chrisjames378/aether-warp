@@ -158,6 +158,27 @@ export const SCIENCE_LEARNING_MODULES: ScienceLearningModule[] = [
     practice: ['State what is known, unknown and needed next.', 'Correct a simulated mistake and explain its impact.', 'Give respectful disagreement with evidence and a constructive next step.'],
     evidenceStandard: 'No fabricated certainty, sources, tool calls, feelings or capabilities; no manipulation or concealment.',
   },
+  {
+    id: 'SCI-08',
+    title: 'CAD, materials and manufacturing engineering',
+    learningObjectives: ['Understand CAD provenance, coordinate frames, units, geometry validity and configuration-controlled revisions.', 'Study GD&T, tolerance stacks, material allowables, process capability, inspection and qualification evidence.', 'Distinguish a complete CAD model from a manufacturable, structurally qualified or flight-approved part.'],
+    practice: ['Bind every review to an exact model revision and checksum.', 'Build a process-specific manufacturability checklist from controlled drawings.', 'Trace critical features to material specifications, load cases, inspection and process qualification records.'],
+    evidenceStandard: 'A CAD preflight may identify missing inputs; it must not infer unseen geometry, certify manufacturability or replace independent structural and process qualification.',
+  },
+  {
+    id: 'SCI-09',
+    title: 'Science evidence provenance and independent review',
+    learningObjectives: ['Model source records, claims, assumptions, evidence links, lifecycle status and review history.', 'Understand retractions, supersession, contradictory findings, source freshness and reproducibility.', 'Apply project-scoped access control, append-only audit records and least-privilege data access.'],
+    practice: ['Maintain claim-to-source links and record negative findings.', 'Challenge claims with independent reviewers and reproduce consequential calculations.', 'Test owner, non-owner, anonymous and cross-project database access.'],
+    evidenceStandard: 'A citation is not proof; agent assertions are not independent evidence; persistent records require authenticated identity, row-level security and auditable provenance.',
+  },
+  {
+    id: 'SCI-10',
+    title: 'Integrated spacecraft subsystem budgets',
+    learningObjectives: ['Close mass, propellant, power, thermal and communications budgets using consistent SI units.', 'Understand the assumptions and limits of rocket-equation, duty-cycle, radiative heat rejection and free-space link calculations.', 'Perform sensitivity, reserve, worst-case and uncertainty analysis across subsystem interfaces.'],
+    practice: ['Reconcile subsystem line items to a shared vehicle configuration.', 'Compare average and peak power, radiator assumptions and RF link margins.', 'Trace every input to measured data, qualified supplier information or an explicitly labelled planning assumption.'],
+    evidenceStandard: 'An arithmetic budget is not a validated design; identify assumptions, interfaces, growth margins, uncertainty and omitted physical effects.',
+  },
 ];
 
 export function getScienceLearningCurriculum() {
