@@ -17,3 +17,11 @@ The requirement baseline creates 14 stable engineering requirement shells for ea
 ## Release boundary
 
 A requirement may only progress after project-specific acceptance criteria, revision-bound evidence, independent human review and authenticated audit storage are implemented. A successful schema validation is not a design verification, safety approval, or flight-readiness statement.
+
+
+## Scoped evidence ownership checks
+
+- `ScopedRequirementEvidenceRecord` adds an explicit vessel ID and requirement ID to each evidence metadata record.
+- `validateScopedRequirementEvidenceBindings` resolves each evidence ID against a supplied registry, rejects missing or duplicate records, validates the source metadata, and enforces exact vessel and requirement ownership.
+- `validateIndependentReviewRecord` and `validateEngineeringDefectRecord` accept an optional registered-source collection. When supplied, their evidence IDs are resolved and scope-checked; callers that omit the registry receive only the original structural checks.
+- This remains in-memory validation. It does not authenticate source publishers/reviewers, fetch or hash artifact bytes, or persist an audit trail. A durable, authenticated evidence registry remains a release requirement.
