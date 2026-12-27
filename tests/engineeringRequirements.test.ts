@@ -83,4 +83,5 @@ test('requirement evidence bindings resolve exact registered source revisions', 
   assert.ok(validateRequirementEvidenceBindings(requirementId, [source], [source, source]).some((item) => /duplicate evidence IDs/i.test(item)));
   assert.ok(validateRequirementEvidenceBindings('unknown:REQ:GEOMETRY', [source], [source]).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateRequirementEvidenceBindings(requirementId, [null] as never, [source]).length > 0);
+  assert.ok(validateRequirementEvidenceBindings(requirementId, [{ ...source, sha256: 7 } as never], [source]).length > 0);
 });
