@@ -24,8 +24,9 @@ testCase('sweeps expired inactive buckets', () => {
   limiter.consume('old', 1);
   limiter.consume('trigger-sweep', 2);
   limiter.consume('another', 102);
-  assert.ok(limiter.size <= 2);
+  // The fourth operation triggers the periodic sweep before creating a fresh bucket.
   assert.equal(limiter.consume('old', 103).allowed, true);
+  assert.equal(limiter.size, 2);
 });
 
 testCase('rejects invalid keys, timestamps and configuration', () => {
