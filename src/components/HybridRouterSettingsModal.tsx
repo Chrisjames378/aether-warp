@@ -6,7 +6,7 @@ import {
 } from '../shared/warpTypes';
 import { Cpu, Lock, ShieldAlert, X } from 'lucide-react';
 
-interface BillingModalProps {
+interface HybridRouterSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   routingStrategy: HybridStrategy;
@@ -31,7 +31,7 @@ export function HybridRouterSettingsModal({
   cycleIntervalSeconds,
   models,
   onSaveSettings,
-}: BillingModalProps) {
+}: HybridRouterSettingsModalProps) {
 
   const [draftStrategy, setDraftStrategy] = useState<HybridStrategy>(routingStrategy);
   const [draftBudgetUsd, setDraftBudgetUsd] = useState(budgetUsd);
@@ -94,24 +94,199 @@ export function HybridRouterSettingsModal({
           </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-slate-800 bg-[#070b17] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('hybrid')}
-              className={`px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 whitespace-nowrap transition-colors ${
-                tab === 'hybrid'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'bg-[#0b1120] text-slate-400 border border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>OpenAI &amp; Hybrid Router</span>
-            </button>
+        <div className="p-6 max-h-[75vh] overflow-y-auto">
+          {modalError && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 font-mono">
+              {modalError}
+            </div>
+          )}
 
 
+            <div className="space-y-5">
+              <div className="p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 flex items-start gap-3 text-xs text-slate-300">
+                <Lock className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium text-slate-100">
+                    Server-Managed OpenAI Primary &amp; Multi-Provider Secrets
+                  </p>
+                  <p className="text-slate-400 mt-0.5">
+                    Primary inference runs via `OPENAI_API_KEY` (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4o`, `o3-mini`). Optional backup providers (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_URL`) remain strictly server-side in Settings &rarr; Secrets.
+                  </p>
+                </div>
+              </div>
 
+              {/* 8-Provider 24/7 Failover Inventory */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {(
+                  [
+                    'OpenAI',
+                    'OpenRouter',
+                    'Groq',
+                    'Anthropic',
+                    'DeepSeek',
+                    'Mistral',
+                    'Google Gemini',
+                    'Local Ollama',
+                  ] as const
+                ).map((provider) => {
+                  const providerModels = models.filter(
+                    (m) => m.provider === provider,
+                  );
+                  const available = providerModels.some((m) => m.available);
+                  return (
+                    <div
+                      key={provider}
+                      className="p-3 rounded-xl bg-[#0b1120] border border-slate-800 space-y-1"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-200">
+                          {provider}
+                        </span>
+                        <span
+                          className={`font-mono text-[11px] ${
+                            available ? 'text-emerald-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {available ? '● Ready' : '○ Env Unset'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-slate-400">
+                        {providerModels.length} hybrid tier
+                        {providerModels.length > 1 ? 's' : ''} registered
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
 
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2">
+                  <label className="text-xs font-semibold text-slate-200 block">
+                    Hybrid Routing Strategy
+                  </label>
+                  <select
+                    value={draftStrategy}
+                    onChange={(e) =>
+                      setDraftStrategy(e.target.value as HybridStrategy)
+                    }
+                    className="w-full rounded-lg bg-[#060913] border border-slate-700 px-3 py-2.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="eco">
+                      Eco Hybrid (GPT-4o Mini + GPT-4.1 Mini)
+                    </option>
+                    <option value="balanced">
+                      Balanced R&amp;D (GPT-4o Mini + GPT-4o &amp; o3-mini)
+                    </option>
+                    <option value="rigor">
+                      Maximum Rigor (GPT-4o &amp; o3-mini Priority)
+                    </option>
+                    <option value="custom">
+                      Custom Per-Agent Matrix (Preserves custom agent assignments)
+                    </option>
+                  </select>
+                </div>
+
+                <div className="lg:col-span-5 p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>Daily Spend Circuit Breaker</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-mono text-slate-400 block mb-1">
+                        Hard Cap (USD $)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        max="500"
+                        value={draftBudgetUsd}
+                        onChange={(e) =>
+                          setDraftBudgetUsd(
+                            Math.max(0.5, parseFloat(e.target.value) || 0.5),
+                          )
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-[#060913] border border-slate-700 text-xs font-mono text-slate-100 tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-mono text-slate-400 block mb-1">
+                        Hard Cap (NZD $)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        value={Number((draftBudgetUsd * USD_TO_NZD).toFixed(2))}
+                        onChange={(e) => {
+                          const nzd = Math.max(
+                            0.92,
+                            parseFloat(e.target.value) || 0.92,
+                          );
+                          setDraftBudgetUsd(
+                            Number((nzd / USD_TO_NZD).toFixed(2)),
+                          );
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-[#060913] border border-slate-700 text-xs font-mono text-slate-100 tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold text-slate-200">
+                    24/7 Autonomous Background R&amp;D Scheduler
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Runs live 13-agent R&amp;D cycles &amp; arXiv/NASA grounding around the clock using real API calls.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <select
+                    value={draftIntervalSec}
+                    onChange={(e) => setDraftIntervalSec(Number(e.target.value))}
+                    className="rounded-lg bg-[#060913] border border-slate-700 px-3 py-2 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value={30}>Every 30s</option>
+                    <option value={60}>Every 60s</option>
+                    <option value={120}>Every 2m</option>
+                    <option value={300}>Every 5m</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setDraftAutopilot((prev) => !prev)}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-mono font-semibold border transition-colors ${
+                      draftAutopilot
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#060913] text-slate-400 border-slate-700'
+                    }`}
+                  >
+                    {draftAutopilot ? '24/7 ON' : '24/7 PAUSED'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSave}
+                  className="px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
         </div>
       </div>
     </div>
