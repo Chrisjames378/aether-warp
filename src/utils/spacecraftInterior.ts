@@ -310,3 +310,40 @@ export function transformCadInteriorBounds(bounds: CadBounds3, matrixElements: r
   }
   return { min, max };
 }
+
+
+export interface CadInteriorRoomVisibility {
+  roomId: string;
+  visibleMeshPaths: string[];
+  hiddenMeshPaths: string[];
+  missingMeshPaths: string[];
+  unmappedMeshPaths: string[];
+}
+
+/**
+ * Resolve a room inspection view without guessing mesh ownership.
+ * Components not assigned to any room remain visible; meshes assigned to
+ * other rooms are hidden. Missing room paths are reported, never substituted.
+ */
+export function resolveCadInteriorRoomVisibility(
+  metadata: CadInteriorMetadata,
+  roomId: string,
+  components: readonly { path: string }[],
+): CadInteriorRoomVisibility | null {
+  const room = metadata.rooms.find((candidate) => candidate.id === roomId);
+  if (!room) return null;
+  const available = new Set(components.map((component) => component.path));
+  const owners = new Map<string, string>();
+  for (const candidate of metadata.rooms) {
+    for (const path of candidate.meshPaths) owners.set(path, candidate.id);
+  }
+  const visibleMeshPaths = room.meshPaths.filter((path) => available.has(path));
+  const missingMeshPaths = room.meshPaths.filter((path) => !available.has(path));
+  const hiddenMeshPaths = [...owners.entries()]
+    .filter(([path, owner]) => owner !== roomId && available.has(path))
+    .map(([path]) => path);
+  const unmappedMeshPaths = components
+    .map((component) => component.path)
+    .filter((path) => !owners.has(path));
+  return { roomId, visibleMeshPaths, hiddenMeshPaths, missingMeshPaths, unmappedMeshPaths };
+}
