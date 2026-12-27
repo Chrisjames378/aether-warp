@@ -38,7 +38,7 @@ The finished product is one coherent application and one landing page, not three
 
 ## Explicitly out of scope
 
-- PayPal, subscriptions, billing plans and payment webhooks are not required for this engineering workspace. Do not add payment-provider credentials, payment flows or further billing features. Existing legacy billing code is technical debt to remove in a dedicated change with regression tests; it must not be presented as a required integration or enabled for this product.
+- PayPal, subscriptions, billing plans and payment webhooks are not required for this engineering workspace. Do not add payment-provider credentials, payment flows or further billing features. Legacy PayPal webhook handlers, subscription state, UI, environment variables and tests have been removed from this integration branch; payment processing is out of scope.
 - OrbitForge is not part of this project.
 - No production merge/deploy, database mutation, paid provider usage or external submission without explicit approval.
 
