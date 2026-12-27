@@ -106,6 +106,7 @@ import {
   dispatchMultiChannelWebhooks,
   isAllowedPublicWebhookUrl,
 } from './server/webhookSecurity';
+import { applyHttpSecurityHeaders } from './server/httpSecurityHeaders';
 
 dotenv.config();
 
@@ -843,6 +844,15 @@ async function startServer() {
   missionState.agentCycleJournal = await agentCycleJournalRuntime.initialize();
 
   const app = express();
+  app.disable('x-powered-by');
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    applyHttpSecurityHeaders(res);
+    res.setHeader('X-Request-Id', crypto.randomUUID());
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
   app.use(
     (
