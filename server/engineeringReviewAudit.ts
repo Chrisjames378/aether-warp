@@ -81,18 +81,33 @@ export function verifyEngineeringReviewAuditChain(
   let previousHash = GENESIS_REVIEW_AUDIT_HASH;
   const eventIds = new Set<string>();
   const idempotencyKeys = new Set<string>();
+  let chainProjectId: string | null = null;
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
     if (eventIds.has(event.eventId)) errors.push(`Event ${index} duplicates an event ID.`);
     if (idempotencyKeys.has(event.idempotencyKey)) errors.push(`Event ${index} duplicates an idempotency key.`);
     eventIds.add(event.eventId);
     idempotencyKeys.add(event.idempotencyKey);
+    if (chainProjectId === null) chainProjectId = event.projectId;
+    else if (event.projectId !== chainProjectId) errors.push(`Event ${index} belongs to a different project chain.`);
     if (event.previousHash !== previousHash) errors.push(`Event ${index} does not link to the preceding audit hash.`);
-    const { eventHash, ...unhashed } = event;
     let expectedHash = '';
-    try { expectedHash = hashEvent(unhashed); } catch { errors.push(`Event ${index} contains an invalid payload.`); }
-    if (!SHA256.test(eventHash) || eventHash !== expectedHash) errors.push(`Event ${index} hash does not match its content.`);
-    previousHash = eventHash;
+    try {
+      expectedHash = createEngineeringReviewAuditEvent({
+        eventId: event.eventId,
+        projectId: event.projectId,
+        review: event.review,
+        actorIds: event.actorIds,
+        occurredAt: event.occurredAt,
+        idempotencyKey: event.idempotencyKey,
+      }, event.previousHash).eventHash;
+    } catch {
+      errors.push(`Event ${index} contains invalid identity, timestamp, linkage, or payload fields.`);
+    }
+    if (!SHA256.test(event.eventHash) || event.eventHash !== expectedHash) {
+      errors.push(`Event ${index} hash does not match its content.`);
+    }
+    previousHash = event.eventHash;
   }
   return { valid: errors.length === 0, errors, verifiedCount: errors.length === 0 ? events.length : 0 };
 }
