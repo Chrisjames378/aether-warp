@@ -33,12 +33,19 @@ test('independent review records require two distinct human reviewers and eviden
   assert.deepEqual(validateIndependentReviewRecord(valid), []);
   assert.ok(validateIndependentReviewRecord({ ...valid, reviewerIds: ['same', 'same'] }).some((item) => /distinct reviewer/i.test(item)));
   assert.ok(validateIndependentReviewRecord({ ...valid, evidenceRefs: [] }).some((item) => /evidence reference/i.test(item)));
+  const scopedSource = { id: 'evidence-1', uri: 'https://example.org/review', sha256: 'e'.repeat(64), evidenceClass: 'measured' as const, revision: 'rev-1', vesselId: requirement.vesselId, requirementId: requirement.id };
+  assert.deepEqual(validateIndependentReviewRecord(valid, [scopedSource]), []);
+  assert.ok(validateIndependentReviewRecord(valid, []).some((item) => /exactly one registered source/i.test(item)));
+  assert.ok(validateIndependentReviewRecord(valid, [{ ...scopedSource, requirementId: buildFleetRequirementRegister().requirements[1].id }]).some((item) => /different requirement/i.test(item)));
 });
 
 test('defect records remain open/contained/awaiting-review and require stable traceability', () => {
   const requirement = buildFleetRequirementRegister().requirements[0];
   const valid = { id: 'defect-1', vesselId: requirement.vesselId, requirementId: requirement.id, severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
   assert.deepEqual(validateEngineeringDefectRecord(valid), []);
+  const scopedSource = { id: 'defect-evidence-1', uri: 'https://example.org/defect', sha256: 'f'.repeat(64), evidenceClass: 'measured' as const, revision: 'rev-1', vesselId: requirement.vesselId, requirementId: requirement.id };
+  assert.deepEqual(validateEngineeringDefectRecord({ ...valid, evidenceRefs: [scopedSource.id] }, [scopedSource]), []);
+  assert.ok(validateEngineeringDefectRecord({ ...valid, evidenceRefs: [scopedSource.id] }, [{ ...scopedSource, vesselId: buildFleetRequirementRegister().requirements[14].vesselId }]).some((item) => /different vessel/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...valid, id: 'bad id', description: '' }).length >= 2);
 });
 
