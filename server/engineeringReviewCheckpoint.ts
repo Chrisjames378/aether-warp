@@ -60,7 +60,7 @@ export function signEngineeringReviewAuditCheckpoint(
   privateKey: KeyObject,
 ): EngineeringReviewAuditCheckpoint {
   validatePayload(payload);
-  if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Audit checkpoint signing requires an Ed25519 private key.');
+  if (privateKey.type !== 'private' || privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Audit checkpoint signing requires an Ed25519 private key.');
   const signature = sign(null, Buffer.from(canonicalPayload(payload), 'utf8'), privateKey).toString('base64');
   return { ...payload, signature };
 }
@@ -72,13 +72,15 @@ export function verifyEngineeringReviewAuditCheckpoint(
   try {
     const { signature, ...payload } = checkpoint;
     validatePayload(payload);
-    if (publicKey.asymmetricKeyType !== 'ed25519' || typeof signature !== 'string'
-      || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) return false;
+    if (publicKey.type !== 'public' || publicKey.asymmetricKeyType !== 'ed25519'
+      || typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return false;
+    const signatureBytes = Buffer.from(signature, 'base64');
+    if (signatureBytes.length !== 64 || signatureBytes.toString('base64') !== signature) return false;
     return verify(
       null,
       Buffer.from(canonicalPayload(payload), 'utf8'),
       publicKey,
-      Buffer.from(signature, 'base64'),
+      signatureBytes,
     );
   } catch {
     return false;
@@ -98,7 +100,7 @@ export function verifyEngineeringReviewAuditCheckpointWithTrustStore(
     const matches = trustedKeys.filter((entry) => entry.keyId === checkpoint.keyId);
     if (matches.length !== 1) return false;
     const entry = matches[0];
-    if (entry.publicKey.asymmetricKeyType !== 'ed25519'
+    if (entry.publicKey.type !== 'public' || entry.publicKey.asymmetricKeyType !== 'ed25519'
       || !isUtcTimestamp(entry.validFrom)
       || (entry.validUntil !== undefined && !isUtcTimestamp(entry.validUntil))
       || (entry.revokedAt !== undefined && !isUtcTimestamp(entry.revokedAt))) return false;
