@@ -5,30 +5,11 @@
 export interface Vector3Mm { x: number; y: number; z: number }
 export interface MassElement { id: string; massKg: number; centreOfMassMm: Vector3Mm }
 export interface MassProperties { totalMassKg: number; centreOfMassMm: Vector3Mm }
-
-export interface PropulsionEstimate {
-  deltaVKmPerS: number;
-  effectiveExhaustVelocityMPerS: number;
-  massRatio: number;
-}
+export interface PropulsionEstimate { deltaVKmPerS: number; effectiveExhaustVelocityMPerS: number; massRatio: number }
 export interface PowerLoad { id: string; powerW: number; dutyCycle: number }
-export interface PowerBudget {
-  averageLoadW: number;
-  generationW: number;
-  reserveW: number;
-  marginW: number;
-  marginPercent: number;
-}
-export interface ThermalEstimate {
-  netHeatW: number;
-  radiatorAreaM2: number;
-  radiativeFluxWPerM2: number;
-}
-export interface LinkBudget {
-  freeSpacePathLossDb: number;
-  receivedPowerDbm: number;
-  linkMarginDb: number;
-}
+export interface PowerBudget { averageLoadW: number; generationW: number; reserveW: number; marginW: number; marginPercent: number | null }
+export interface ThermalEstimate { netHeatW: number; radiatorAreaM2: number; radiativeFluxWPerM2: number }
+export interface LinkBudget { freeSpacePathLossDb: number; receivedPowerDbm: number; linkMarginDb: number }
 
 const G0 = 9.80665;
 const SIGMA = 5.670374419e-8;
@@ -54,10 +35,9 @@ export function calculateMassProperties(elements: MassElement[]): MassProperties
     positive(item.massKg, `${item.id} massKg`);
     const c = item.centreOfMassMm;
     if (!c || ![c.x, c.y, c.z].every(finite)) throw new RangeError(`${item.id} centre of mass must contain finite millimetre coordinates.`);
-    total += item.massKg;
-    x += item.massKg * c.x; y += item.massKg * c.y; z += item.massKg * c.z;
+    total += item.massKg; x += item.massKg * c.x; y += item.massKg * c.y; z += item.massKg * c.z;
   }
-  if (!finite(total) || !finite(x) || !finite(y) || !finite(z)) throw new RangeError('Mass-property calculation exceeded the supported numeric range.');
+  if (![total, x, y, z].every(finite)) throw new RangeError('Mass-property calculation exceeded the supported numeric range.');
   return { totalMassKg: total, centreOfMassMm: { x: x / total, y: y / total, z: z / total } };
 }
 
@@ -66,11 +46,9 @@ export function estimateIdealDeltaV(dryMassKg: number, initialMassKg: number, sp
   if (initialMassKg <= dryMassKg) throw new RangeError('initialMassKg must exceed dryMassKg to represent usable propellant.');
   const massRatio = initialMassKg / dryMassKg;
   const effectiveExhaustVelocityMPerS = specificImpulseS * G0;
-  return {
-    deltaVKmPerS: effectiveExhaustVelocityMPerS * Math.log(massRatio) / 1000,
-    effectiveExhaustVelocityMPerS,
-    massRatio,
-  };
+  const deltaVKmPerS = effectiveExhaustVelocityMPerS * Math.log(massRatio) / 1000;
+  if (![massRatio, effectiveExhaustVelocityMPerS, deltaVKmPerS].every(finite)) throw new RangeError('Propulsion estimate exceeded the supported numeric range.');
+  return { deltaVKmPerS, effectiveExhaustVelocityMPerS, massRatio };
 }
 
 export function calculatePowerBudget(generationW: number, loads: PowerLoad[], reserveFraction = 0.2): PowerBudget {
@@ -86,18 +64,15 @@ export function calculatePowerBudget(generationW: number, loads: PowerLoad[], re
     nonNegative(load.powerW, `${load.id} powerW`);
     if (!finite(load.dutyCycle) || load.dutyCycle < 0 || load.dutyCycle > 1) throw new RangeError(`${load.id} dutyCycle must be in the range [0, 1].`);
     averageLoadW += load.powerW * load.dutyCycle;
+    if (!finite(averageLoadW)) throw new RangeError('Power budget exceeded the supported numeric range.');
   }
   const reserveW = averageLoadW * reserveFraction;
   const marginW = generationW - averageLoadW - reserveW;
-  return { averageLoadW, generationW, reserveW, marginW, marginPercent: generationW > 0 ? marginW / generationW * 100 : (marginW === 0 ? 0 : -Infinity) };
+  if (![reserveW, marginW].every(finite)) throw new RangeError('Power budget exceeded the supported numeric range.');
+  return { averageLoadW, generationW, reserveW, marginW, marginPercent: generationW > 0 ? marginW / generationW * 100 : null };
 }
 
-export function estimateRadiatorArea(
-  heatDissipationW: number,
-  radiatorTemperatureK: number,
-  environmentTemperatureK: number,
-  emissivity: number,
-): ThermalEstimate {
+export function estimateRadiatorArea(heatDissipationW: number, radiatorTemperatureK: number, environmentTemperatureK: number, emissivity: number): ThermalEstimate {
   nonNegative(heatDissipationW, 'heatDissipationW');
   positive(radiatorTemperatureK, 'radiatorTemperatureK');
   nonNegative(environmentTemperatureK, 'environmentTemperatureK');
@@ -105,7 +80,9 @@ export function estimateRadiatorArea(
   if (!finite(emissivity) || emissivity <= 0 || emissivity > 1) throw new RangeError('emissivity must be in the range (0, 1].');
   const radiativeFluxWPerM2 = emissivity * SIGMA * (radiatorTemperatureK ** 4 - environmentTemperatureK ** 4);
   positive(radiativeFluxWPerM2, 'radiativeFluxWPerM2');
-  return { netHeatW: heatDissipationW, radiatorAreaM2: heatDissipationW / radiativeFluxWPerM2, radiativeFluxWPerM2 };
+  const radiatorAreaM2 = heatDissipationW / radiativeFluxWPerM2;
+  if (!finite(radiatorAreaM2)) throw new RangeError('Thermal estimate exceeded the supported numeric range.');
+  return { netHeatW: heatDissipationW, radiatorAreaM2, radiativeFluxWPerM2 };
 }
 
 export function calculateRfLinkBudget(input: {
@@ -119,5 +96,7 @@ export function calculateRfLinkBudget(input: {
   positive(frequencyMHz, 'frequencyMHz'); positive(distanceKm, 'distanceKm'); nonNegative(systemLossDb, 'systemLossDb');
   const freeSpacePathLossDb = 32.44 + 20 * Math.log10(frequencyMHz) + 20 * Math.log10(distanceKm);
   const receivedPowerDbm = transmitPowerDbm + transmitGainDbi + receiveGainDbi - freeSpacePathLossDb - systemLossDb;
-  return { freeSpacePathLossDb, receivedPowerDbm, linkMarginDb: receivedPowerDbm - receiverSensitivityDbm };
+  const linkMarginDb = receivedPowerDbm - receiverSensitivityDbm;
+  if (![freeSpacePathLossDb, receivedPowerDbm, linkMarginDb].every(finite)) throw new RangeError('RF link estimate exceeded the supported numeric range.');
+  return { freeSpacePathLossDb, receivedPowerDbm, linkMarginDb };
 }
