@@ -35,7 +35,6 @@ import {
   SpaceWeatherSnapshot,
   STAR_SYSTEMS,
   StarSystem,
-  SubscriptionRecord,
   SystemReadinessReport,
   TelemetryHistoryPoint,
   USD_TO_NZD,
@@ -79,8 +78,6 @@ import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeTo
 import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { BoundedRateLimiter } from './server/boundedRateLimiter';
-import { verifyPayPalWebhookSignature } from './server/paypalWebhookVerification';
-import { recordPayPalWebhookEventId } from './server/paypalWebhookEventLedger';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
 import { persistAgentCycleCheckpoint } from './server/agentCycleCheckpoint';
@@ -143,8 +140,6 @@ interface PersistedState {
   logs: AgentLogEntry[];
   routingHistory: AutoRouteResult[];
   telemetryHistory: TelemetryHistoryPoint[];
-  activeSubscriptions: Record<string, SubscriptionRecord>;
-  processedPayPalWebhookEventIds: string[];
   outreachDispatches: OutreachDispatchRecord[];
   customStars: StarSystem[];
   agentMemorySnapshot?: Partial<Record<AgentRole, AgentMemoryItem[]>>;
@@ -233,8 +228,6 @@ function loadInitialState(): PersistedState {
     logs: [],
     routingHistory: [],
     telemetryHistory: [],
-    activeSubscriptions: {},
-    processedPayPalWebhookEventIds: [],
     outreachDispatches: [],
     customStars: [],
     spaceWeather: null,
@@ -291,9 +284,6 @@ function loadInitialState(): PersistedState {
         logs: Array.isArray(raw.logs) ? raw.logs.slice(-100) : [],
         routingHistory: Array.isArray(raw.routingHistory) ? raw.routingHistory.slice(-20) : [],
         telemetryHistory: loadedHistory,
-        processedPayPalWebhookEventIds: Array.isArray(raw.processedPayPalWebhookEventIds)
-          ? raw.processedPayPalWebhookEventIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128).slice(-2_000)
-          : [],
         outreachDispatches: Array.isArray(raw.outreachDispatches)
           ? raw.outreachDispatches.slice(-25)
           : [],
@@ -510,7 +500,6 @@ function getStatusSnapshot(): MissionSnapshot {
     scienceGrounding: missionState.scienceGrounding,
     telemetry,
     telemetryHistory: missionState.telemetryHistory,
-    activeSubscriptions: missionState.activeSubscriptions,
     outreachDispatches: missionState.outreachDispatches.slice(-15),
     customStars: missionState.customStars,
     spaceWeather: missionState.spaceWeather,
@@ -3022,7 +3011,6 @@ async function startServer() {
       const hasTermux = isAllowedPublicWebhookUrl(termuxUrl);
       const hasDiscord = isAllowedPublicWebhookUrl(discordUrl);
       const hasSlack = isAllowedPublicWebhookUrl(slackUrl);
-      const hasPaypalSig = Boolean(process.env.PAYPAL_CLIENT_ID?.trim() && process.env.PAYPAL_CLIENT_SECRET?.trim() && process.env.PAYPAL_WEBHOOK_ID?.trim());
       const grounding = missionState.scienceGrounding;
       const sw = missionState.spaceWeather;
 
@@ -3087,17 +3075,7 @@ async function startServer() {
               ? 'Public-host verified HTTPS alert & milestone delivery armed across configured channels.'
               : 'Add TERMUX_WEBHOOK_URL, DISCORD_WEBHOOK_URL, or SLACK_WEBHOOK_URL in Settings -> Secrets.',
         },
-        {
-          id: 'paypal_hmac',
-          name: 'PayPal Dual-Currency Webhook Listener',
-          category: 'Billing',
-          configured: hasPaypalSig,
-          mode: hasPaypalSig ? 'PayPal API verification configured' : 'Verification not configured',
-          detail: hasPaypalSig
-            ? `NZD/USD FX locked at ${USD_TO_NZD.toFixed(2)} (${Object.keys(missionState.activeSubscriptions).length} verified sub records).`
-            : 'Configure PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID in Settings -> Secrets; unverified events are rejected.',
-        },
-      ];
+integration billing item      ];
 
       const checkedAt = new Date().toISOString();
       const healthItems = items.map((item) => {
@@ -3217,102 +3195,6 @@ async function startServer() {
     const snapshot = getStatusSnapshot();
     broadcastWs({ type: 'STATE_UPDATE', state: snapshot });
     res.json({ status: 'dispatched', record, state: snapshot });
-  });
-
-  // Verify each notification with PayPal's official verification API before processing it.
-  app.post('/api/billing/paypal-webhook', async (req, res) => {
-    const verification = await verifyPayPalWebhookSignature(
-      {
-        authAlgo: req.header('paypal-auth-algo') || undefined,
-        certUrl: req.header('paypal-cert-url') || undefined,
-        transmissionId: req.header('paypal-transmission-id') || undefined,
-        transmissionSignature: req.header('paypal-transmission-sig') || undefined,
-        transmissionTime: req.header('paypal-transmission-time') || undefined,
-      },
-      req.body,
-      {
-        clientId: process.env.PAYPAL_CLIENT_ID,
-        clientSecret: process.env.PAYPAL_CLIENT_SECRET,
-        webhookId: process.env.PAYPAL_WEBHOOK_ID,
-        environment: process.env.PAYPAL_ENVIRONMENT,
-      },
-    );
-    if (!verification.verified) {
-      if (verification.reason === 'not-configured') {
-        res.status(503).json({ error: 'PayPal webhook verification is not configured.' });
-      } else if (verification.reason === 'provider-error') {
-        res.status(502).json({ error: 'PayPal verification service is unavailable.' });
-      } else {
-        res.status(401).json({ error: 'PayPal webhook verification failed.' });
-      }
-      return;
-    }
-
-    const eventType = String(req.body?.event_type || '');
-    const eventId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
-    if (!eventId || eventId.length > 128) {
-      res.status(400).json({ error: 'Missing or invalid PayPal webhook event ID.' });
-      return;
-    }
-    const resource = (req.body?.resource || {}) as { id?: string; plan_id?: string };
-    const subId = String(resource.id || '').trim();
-    if (!subId) {
-      res.status(400).json({ error: 'Missing PayPal subscription resource.id.' });
-      return;
-    }
-    const eventLedger = recordPayPalWebhookEventId(
-      missionState.processedPayPalWebhookEventIds,
-      eventId,
-      2_000,
-    );
-    if (eventLedger.duplicate) {
-      res.json({ received: true, duplicate: true, eventType, subscriptionId: subId });
-      return;
-    }
-    const planId = String(resource.plan_id || 'commander');
-    const planNameMap: Record<string, string> = {
-      explorer: 'Explorer (Hybrid BYO-Env)',
-      commander: 'Mission Commander (Managed Hybrid AI)',
-      enterprise: 'Orbital Enterprise / Agency',
-    };
-
-    if (
-      eventType === 'BILLING.SUBSCRIPTION.ACTIVATED' ||
-      eventType === 'BILLING.SUBSCRIPTION.RENEWED'
-    ) {
-      missionState.activeSubscriptions[subId] = {
-        status: 'ACTIVE',
-        planId,
-        planName: planNameMap[planId] || 'Mission Commander (Managed Hybrid AI)',
-        updatedAt: new Date().toISOString(),
-      };
-    } else if (
-      eventType === 'BILLING.SUBSCRIPTION.CANCELLED' ||
-      eventType === 'BILLING.SUBSCRIPTION.SUSPENDED'
-    ) {
-      missionState.activeSubscriptions[subId] = {
-        status: 'PAUSED',
-        planId,
-        planName: planNameMap[planId] || 'Mission Commander (Managed Hybrid AI)',
-        updatedAt: new Date().toISOString(),
-      };
-    }
-
-    const previousSubscription = missionState.activeSubscriptions[subId];
-    const previousEventIds = missionState.processedPayPalWebhookEventIds;
-    missionState.processedPayPalWebhookEventIds = eventLedger.eventIds;
-    try {
-      // Commit the subscription mutation and deduplication record together.
-      persistStateStrict();
-    } catch {
-      if (previousSubscription) missionState.activeSubscriptions[subId] = previousSubscription;
-      else delete missionState.activeSubscriptions[subId];
-      missionState.processedPayPalWebhookEventIds = previousEventIds;
-      res.status(500).json({ error: 'Could not persist verified PayPal event; delivery may be retried.' });
-      return;
-    }
-    broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
-    res.json({ received: true, eventType, subscriptionId: subId });
   });
 
   // Live SSE Token Streaming for Auto-Route or Specialist Agent Dispatch
