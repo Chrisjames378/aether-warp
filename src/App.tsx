@@ -124,6 +124,16 @@ const AGENT_COLORS: Record<string, string> = {
   'Flight Ops Surgeon': 'text-lime-300',
   'Interstellar Diplomat': 'text-pink-300',
   'Fleet Safety Officer': 'text-emerald-300',
+  'Cryobiology Research': 'text-violet-300',
+  'Organ Preservation Engineer': 'text-purple-300',
+  'Rewarming Systems Engineer': 'text-orange-300',
+  'Radiation Biology Specialist': 'text-amber-300',
+  'Life Support Reliability Engineer': 'text-teal-300',
+  'Cryosleep Red-Team': 'text-rose-300',
+  'Orbital Mechanics Specialist': 'text-sky-300',
+  'Propulsion & Fuel Analyst': 'text-cyan-300',
+  'Spacecraft Systems Integrator': 'text-indigo-300',
+  'CAD Manufacturing Engineer': 'text-yellow-300',
 };
 
 const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
@@ -140,6 +150,16 @@ const DEFAULT_AGENT_MAP: Record<AgentRole, HybridModelId> = {
   'Flight Ops Surgeon': 'openai-gpt-6.2-sol',
   'Interstellar Diplomat': 'openai-gpt-6-luna',
   'Fleet Safety Officer': 'openai-gpt-6.3-astra',
+  'Cryobiology Research': 'openai-gpt-6.2-sol',
+  'Organ Preservation Engineer': 'openai-gpt-6.2-sol',
+  'Rewarming Systems Engineer': 'openai-gpt-6.2-sol',
+  'Radiation Biology Specialist': 'openai-gpt-6.2-sol',
+  'Life Support Reliability Engineer': 'openai-gpt-6.2-sol',
+  'Cryosleep Red-Team': 'openai-gpt-6.3-astra',
+  'Orbital Mechanics Specialist': 'openai-gpt-6.2-sol',
+  'Propulsion & Fuel Analyst': 'openai-gpt-6.2-sol',
+  'Spacecraft Systems Integrator': 'openai-gpt-6.2-sol',
+  'CAD Manufacturing Engineer': 'openai-gpt-6.2-sol',
 };
 
 export default function App() {
