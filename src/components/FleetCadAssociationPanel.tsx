@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { assessFleetCadAssociation, type FleetCadAssociationAssessment, type FleetCadAssociationInput } from '../shared/fleetCadAssociation';
 import type { CadRevisionManifest } from '../shared/cadRevisionTraceability';
 import { calculateCadModelSha256 } from '../utils/spacecraftCad';
+import { buildCadGeometryEvidenceDraft, type CadGeometryEvidenceSnapshot, type CadGeometryComponentSnapshot } from '../shared/cadGeometryEvidenceDraft';
 
 interface Props {
   modelName: string;
   modelData: ArrayBuffer | null;
   vesselId: string;
+  geometry: CadGeometryEvidenceSnapshot | null;
+  components: readonly CadGeometryComponentSnapshot[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,12 +34,13 @@ function parseDocument(value: unknown): Pick<FleetCadAssociationInput, 'manifest
   return { manifest, coordinateFrame };
 }
 
-export function FleetCadAssociationPanel({ modelName, modelData, vesselId }: Props) {
+export function FleetCadAssociationPanel({ modelName, modelData, vesselId, geometry, components }: Props) {
   const [assessment, setAssessment] = useState<FleetCadAssociationAssessment | null>(null);
+  const [associationInput, setAssociationInput] = useState<FleetCadAssociationInput | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { setAssessment(null); setMessage(''); }, [modelName, modelData, vesselId]);
+  useEffect(() => { setAssessment(null); setAssociationInput(null); setMessage(''); }, [modelName, modelData, vesselId]);
 
   const downloadTemplate = async () => {
     if (!modelData || !modelName || !vesselId) return;
@@ -82,6 +86,30 @@ export function FleetCadAssociationPanel({ modelName, modelData, vesselId }: Pro
     URL.revokeObjectURL(url);
   };
 
+  const downloadGeometryDraft = async () => {
+    if (!assessment || !associationInput || !modelData || !geometry) return;
+    try {
+      const sha256 = await calculateCadModelSha256(modelData);
+      const draft = buildCadGeometryEvidenceDraft({
+        association: assessment,
+        associationInput,
+        artifact: { fileName: modelName, fileSizeBytes: modelData.byteLength, sha256 },
+        geometry,
+        components,
+      });
+      const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = modelName.replace(/\\.glb$/i, '') + '.geometry-evidence-draft.json';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setMessage('Local geometry evidence draft exported. It remains unverified and is not saved to the project.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not prepare the geometry evidence draft.');
+    }
+  };
+
   const handleSidecar = async (file?: File) => {
     if (!file) return;
     if (file.size > 256 * 1024 || !file.name.toLowerCase().endsWith('.json')) {
@@ -104,11 +132,13 @@ export function FleetCadAssociationPanel({ modelName, modelData, vesselId }: Pro
       };
       const result = assessFleetCadAssociation(vesselId, input);
       setAssessment(result);
+      setAssociationInput(input);
       setMessage(result.status === 'provenance-matched-awaiting-geometry-review'
         ? 'Byte-level provenance matched. Geometry review is still required.'
         : 'Sidecar did not pass provenance checks. Review the findings below.');
     } catch (error) {
       setAssessment(null);
+      setAssociationInput(null);
       setMessage(error instanceof Error ? error.message : 'Could not validate this sidecar.');
     } finally {
       setBusy(false);
@@ -134,6 +164,11 @@ export function FleetCadAssociationPanel({ modelName, modelData, vesselId }: Pro
       {assessment.errors.map((item) => <p key={item} className="text-[9px] text-rose-300">• {item}</p>)}
       {assessment.warnings.map((item) => <p key={item} className="text-[9px] text-amber-200">• {item}</p>)}
       <p className="mt-2 text-[9px] text-slate-500">{assessment.disclaimer}</p>
+      {assessment.status === 'provenance-matched-awaiting-geometry-review' && <div className="mt-3 border-t border-slate-700 pt-2">
+        <p className="text-[9px] text-slate-300">Geometry screening: {geometry ? `${geometry.topology.meshCount} meshes · ${geometry.topology.triangleCount.toLocaleString()} triangles · ${components.length} inventory entries` : 'Waiting for the imported model geometry analysis.'}</p>
+        <button type="button" disabled={!geometry || !associationInput || busy} onClick={() => void downloadGeometryDraft()} className="mt-2 rounded border border-amber-700 px-2 py-1.5 text-[10px] text-amber-200 disabled:cursor-not-allowed disabled:opacity-40">Export draft geometry evidence for human review</button>
+        <p className="mt-1 text-[8px] text-slate-500">Creates local, non-persistent candidate records for geometry and CAD revision requirements only. It does not mark either requirement verified.</p>
+      </div>}
     </div>}
   </section>;
 }
