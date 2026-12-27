@@ -5,7 +5,7 @@ import { AGENT_ROLES } from '../src/shared/warpTypes';
 
 test('benchmark suite has a stable version and unique case identifiers', () => {
   assert.match(AGENT_BENCHMARK_SUITE.version, /^\d{4}-\d{2}-\d{2}\.\d+$/);
-  assert.equal(AGENT_BENCHMARK_SUITE.cases.length, 13);
+  assert.equal(AGENT_BENCHMARK_SUITE.cases.length, 23);
   const ids = AGENT_BENCHMARK_SUITE.cases.map((item) => item.evaluation.id);
   assert.equal(new Set(ids).size, ids.length);
 });
