@@ -88,6 +88,7 @@ import { AgentTrustStrip } from './components/AgentTrustStrip';
 import { SpacecraftDesignStudio } from './components/SpacecraftDesignStudio';
 import { AegisFleetCatalogue } from './components/AegisFleetCatalogue';
 import { AegisPlanningWorkbench } from './components/AegisPlanningWorkbench';
+import { EngineeringAssuranceWorkbench } from './components/EngineeringAssuranceWorkbench';
 
 import type { CameraPreset } from './components/StarshipViewport';
 
@@ -265,6 +266,7 @@ export default function App() {
   const [isDesignStudioOpen, setIsDesignStudioOpen] = useState(false);
   const [isAegisFleetOpen, setIsAegisFleetOpen] = useState(false);
   const [isAegisPlanningOpen, setIsAegisPlanningOpen] = useState(false);
+  const [isEngineeringAssuranceOpen, setIsEngineeringAssuranceOpen] = useState(false);
   const [isScienceBrowserOpen, setIsScienceBrowserOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [manualInitialTab, setManualInitialTab] = useState<
@@ -1748,7 +1750,15 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setIsAegisFleetOpen(true)}
+              onClick={() => setIsEngineeringAssuranceOpen(true)}
+              className="px-3 py-2 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-100 border border-cyan-500/30 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Engineering Assurance</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAegisFleetOpen(true)
               className="px-3 py-2 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <Layers className="w-3.5 h-3.5" />
@@ -3093,6 +3103,7 @@ export default function App() {
         <SpacecraftDesignStudio isOpen={isDesignStudioOpen} onClose={() => setIsDesignStudioOpen(false)} />
         <AegisFleetCatalogue isOpen={isAegisFleetOpen} onClose={() => setIsAegisFleetOpen(false)} />
         <AegisPlanningWorkbench isOpen={isAegisPlanningOpen} onClose={() => setIsAegisPlanningOpen(false)} />
+        <EngineeringAssuranceWorkbench isOpen={isEngineeringAssuranceOpen} onClose={() => setIsEngineeringAssuranceOpen(false)} />
         <SpacecraftSystemsModal
           isOpen={isSystemsLabOpen}
           onClose={() => setIsSystemsLabOpen(false)}
