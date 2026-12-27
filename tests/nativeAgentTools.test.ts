@@ -203,7 +203,7 @@ test('systems budget reference exposes reproducible read-only calculations and e
   const result = await bundle.execute('systems_budget_reference', {}) as {
     evidenceClass: string;
     status: string;
-    results: { mass: { dryMassKg: number; wetMassKg: number }; propulsion: { idealDeltaVKmps: number }; power: { averageStatus: string }; radiator: { requiredAreaM2: number }; radio: { linkMarginDb: number } };
+    results: { mass: { dryMassKg: number; wetMassKg: number }; propulsion: { idealDeltaVKmps: number }; power: { averageStatus: string }; radiator: { requiredAreaM2: number }; radio: { linkMarginDb: number }; sensitivity: { variationFraction: number; mass: { dryMassKg: { low: number; nominal: number; high: number } }; propulsion: { idealDeltaVKmps: { low: number; nominal: number; high: number } }; interpretation: string } };
     limitations: string[];
     inputs: Record<string, unknown>;
   };
@@ -213,6 +213,10 @@ test('systems budget reference exposes reproducible read-only calculations and e
   assert.ok(result.results.propulsion.idealDeltaVKmps > 0);
   assert.ok(result.results.radiator.requiredAreaM2 > 0);
   assert.ok(Number.isFinite(result.results.radio.linkMarginDb));
+  assert.equal(result.results.sensitivity.variationFraction, 0.1);
+  assert.ok(result.results.sensitivity.mass.dryMassKg.high > result.results.sensitivity.mass.dryMassKg.nominal);
+  assert.ok(result.results.sensitivity.propulsion.idealDeltaVKmps.low < result.results.sensitivity.propulsion.idealDeltaVKmps.nominal);
+  assert.match(result.results.sensitivity.interpretation, /not statistical confidence bounds/);
   assert.equal(result.results.power.averageStatus, 'deficit');
   assert.ok(result.limitations.some((item) => /not verified Aegis vessel data/i.test(item)));
   assert.ok(JSON.stringify(result.inputs).includes('massKg'));
