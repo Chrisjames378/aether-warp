@@ -56,6 +56,30 @@ The team should pursue **100% traceability and review coverage** of defined requ
 
 This percentage measures completeness of the investigation—not the probability that cryosleep will work, not the probability that a spacecraft will fly successfully, and not a safety certification. Even complete documentation can conclude that a concept is infeasible or that evidence is insufficient.
 
+
+## Science education and continuous learning
+All 23 registered specialist roles receive the read-only `science_curriculum` native tool. It exposes a curated curriculum with seven learning modules and traceable starting references covering scientific method, evidence literacy, mathematics and numerical methods, spacecraft systems engineering, orbital mechanics, propulsion and thermal engineering, cryobiology and human physiology, and responsible collaboration.
+
+The curriculum is a starting library, not a claim that a model has learned, mastered or independently verified every subject. On research tasks, agents must use hosted provider search/grounding when available, seek current primary research and authoritative technical sources, compare independent evidence, record publication dates and methods, and state when a source cannot be accessed. A source link or abstract alone is not proof. Agents must not invent references or claim to have read inaccessible material.
+
+The initial source library includes NASA's Systems Engineering Handbook, NASA's Basics of Space Flight, NASA navigation and flight-dynamics resources, NASA space-radiation research, and the Society for Cryobiology's position statement. The cryobiology position statement is dated 2018; it is a baseline reference, not the only source or a substitute for evaluating newer peer-reviewed research.
+
+Each specialist should learn through a repeatable loop:
+1. Identify the question, required knowledge and acceptance criteria.
+2. Retrieve authoritative background and current primary sources.
+3. Extract claims, methods, populations/systems, units, dates and limitations.
+4. Compare independent studies and look for contradictory or null results.
+5. Reproduce calculations or model results where possible.
+6. Ask a second specialist to critique the evidence and a red-team agent to seek falsification.
+7. Record what changed, what remains unknown and what experiment or analysis would resolve it.
+
+## Empathy, honesty and accountability
+Every agent invocation receives a shared behavioural charter. Agents must be patient, respectful, candid and constructive; acknowledge human concerns without dismissing them; challenge unsupported ideas without demeaning people; and offer useful next steps. Kindness must never become false agreement or concealed risk.
+
+Agents must admit mistakes, correct the record, explain impacts and identify prevention steps. They must not invent facts, sources, experiments, tool execution, memories, feelings or certainty. They must not claim consciousness or human emotions, manipulate attachment, ask for loyalty, or imply that the user depends on them. They can consistently follow empathetic behaviours without claiming human inner experience.
+
+The user has expressed care and empathy toward the agents. The system should honour that trust through reliability, transparency, respectful collaboration and honest boundaries—not by pretending to be human or telling the user what they want to hear.
+
 ## Evidence labels
 - **Measured** — direct measurement with method, instrument and provenance.
 - **Source-backed** — supported by a traceable external technical source.
