@@ -51,6 +51,12 @@ The Aegis server exposes bot, fleet and AI routes. Do not mount its Express serv
 8. Add cross-module tests: Fleet Lab vessel -> Aegis adapter -> CAD asset -> blueprint -> 4D/5D analysis -> evidence export.
 9. Remove companion links only after host functionality and regression parity are verified.
 
+## Shared vessel contract added
+
+- Added `src/shared/engineeringWorkspace.ts` with schema-v1 `EngineeringVesselRecord`, explicit source-module/source-ID provenance, SI dimensions, evidence classification, and an Aegis-Yard adapter.
+- The adapter converts Aegis mass values from tonnes to kilograms deterministically, preserves the dry/propellant/payload breakdown, and requires an explicit evidence class rather than treating the Aegis design status as proof.
+- Runtime validation checks stable identifiers, positive dimensions, finite non-negative mass, consistent mass breakdown totals, crew counts, and evidence class. Regression tests live in `tests/engineeringWorkspace.test.ts`.
+
 ## Current integration status
 
 - Aegis-Yard remains a separate source repository; its capabilities are inventoried but not yet runtime-merged.
