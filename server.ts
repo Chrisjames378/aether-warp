@@ -78,6 +78,7 @@ import { buildNativeAgentToolBundle } from './server/nativeAgentTools';
 import { getNativeToolAuditSnapshot, isNativeToolAuditAuthorized, recordNativeToolAudit } from './server/nativeToolAudit';
 import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
+import { BoundedRateLimiter } from './server/boundedRateLimiter';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
 import { persistAgentCycleCheckpoint } from './server/agentCycleCheckpoint';
@@ -895,18 +896,21 @@ async function startServer() {
     );
   });
 
-  // Rate limiter for /api/* (60 req/min per IP)
-  const rateBuckets = new Map<string, number[]>();
+  // Process-local protection is bounded; multi-instance enforcement still needs
+  // an edge/shared limiter and must not be inferred from this middleware.
+  const apiRateLimiter = new BoundedRateLimiter({
+    limit: 60,
+    windowMs: 60_000,
+    maxKeys: 10_000,
+  });
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    const history = (rateBuckets.get(ip) || []).filter((ts) => now - ts < 60_000);
-    if (history.length >= 60) {
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const decision = apiRateLimiter.consume(key);
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(decision.retryAfterMs / 1_000))));
       res.status(429).json({ error: 'Rate limit exceeded (60 requests/min).' });
       return;
     }
-    history.push(now);
-    rateBuckets.set(ip, history);
     next();
   });
 
