@@ -4,6 +4,7 @@ import {
   calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget,
   calculateRadiatorArea, calculateRadioLinkBudget,
 } from '../shared/spacecraftSystemsBudgets';
+import { calculateSpacecraftBudgetSensitivity } from '../shared/spacecraftBudgetSensitivity';
 import { assessCadManufacturability } from '../shared/cadManufacturingReview';
 import { assessCryosleepProgrammeCoverage } from '../shared/cryosleepEvidenceReview';
 
@@ -89,7 +90,34 @@ export function EngineeringAssuranceWorkbench({ isOpen, onClose }: { isOpen: boo
         transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4,
         bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
       });
-      return { mass, propulsion, power, radiator, radio };
+      const sensitivity = calculateSpacecraftBudgetSensitivity({
+        mass: {
+          structureKg: 42_600, propulsionDryKg: 5_000, propellantKg: 31_400,
+          powerKg: 2_000, thermalKg: 1_500, avionicsKg: 800,
+          lifeSupportKg: 1_200, payloadKg: 8_500, crewKg: 900,
+          reserveFraction: Number(massReserve),
+        },
+        propulsion: { specificImpulseS: 450, thrustN: 250_000 },
+        power: {
+          generationW: Number(powerGeneration), reserveFraction: 0.2,
+          loads: [
+            { id: 'avionics', name: 'Avionics', peakW: 900, dutyCycle: 1 },
+            { id: 'life-support', name: 'Life support', peakW: 2_000, dutyCycle: 1 },
+            { id: 'thermal', name: 'Thermal control', peakW: 1_800, dutyCycle: 0.7 },
+            { id: 'communications', name: 'Communications', peakW: 1_200, dutyCycle: 0.25 },
+          ],
+        },
+        radiator: {
+          rejectedHeatW: Number(rejectedHeat), emissivity: 0.9,
+          radiatorTemperatureK: 350, sinkTemperatureK: 3, viewFactor: 0.8,
+        },
+        radio: {
+          frequencyHz: 8.4e9, rangeM: 1.5e11, transmitPowerW: 50,
+          transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4,
+          bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
+        },
+      });
+      return { mass, propulsion, power, radiator, radio, sensitivity };
     } catch (error) { return { error: error instanceof Error ? error.message : 'Invalid budget inputs' } as const; }
   }, [massReserve, powerGeneration, rejectedHeat]);
 
