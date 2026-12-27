@@ -8,7 +8,7 @@
 
 1. Reject empty payloads and payloads larger than 25 MiB.
 2. Validate artifact schema, project UUID, positive sequence, checkpoint digest, payload SHA-256, exact byte length, UTC creation time and deterministic storage key.
-3. Compare the artifact project, sequence and checkpoint digest with a separately supplied independent anchor, including its UTC update time.
+3. Compare the artifact project, sequence and checkpoint digest with a separately supplied independent anchor; require its UTC update time to exactly match the artifact creation time.
 4. Decode UTF-8 in fatal mode and parse JSON.
 5. Require a version-1 envelope containing non-empty event and checkpoint arrays.
 6. Require the first event and latest checkpoint to match the artifact project; require the latest checkpoint sequence to match the artifact sequence.
