@@ -150,6 +150,59 @@ export function validateRequirementEvidenceReference(reference: RequirementEvide
   return errors;
 }
 
+/**
+ * Confirms that requirement evidence references resolve to the supplied source
+ * registry and that the registered artifact metadata is identical. This is a
+ * consistency check only: it does not fetch, hash, authenticate or judge sources.
+ */
+export function validateRequirementEvidenceBindings(
+  requirementId: string,
+  references: readonly RequirementEvidenceReference[],
+  registeredSources: readonly RequirementEvidenceReference[],
+): string[] {
+  const errors: string[] = [];
+  if (typeof requirementId !== 'string' || !findControlledRequirement(requirementId)) {
+    errors.push('Evidence bindings must target a requirement in the controlled fleet baseline.');
+    return errors;
+  }
+  if (!Array.isArray(references) || !Array.isArray(registeredSources)) {
+    return [...errors, 'Evidence references and source registry must be arrays.'];
+  }
+
+  const sourceIds = new Set<string>();
+  const duplicateSourceIds = new Set<string>();
+  for (const source of registeredSources) {
+    if (!source || typeof source !== 'object' || typeof source.id !== 'string' || !SAFE_ID.test(source.id)) continue;
+    if (sourceIds.has(source.id)) duplicateSourceIds.add(source.id);
+    sourceIds.add(source.id);
+  }
+  if (duplicateSourceIds.size) errors.push('Source registry contains duplicate evidence IDs.');
+
+  const seen = new Set<string>();
+  for (const reference of references) {
+    errors.push(...validateRequirementEvidenceReference(reference));
+    if (!reference || typeof reference !== 'object' || typeof reference.id !== 'string' || !SAFE_ID.test(reference.id)) continue;
+    if (seen.has(reference.id)) {
+      errors.push(`Evidence reference ID ${reference.id} is duplicated for this requirement.`);
+      continue;
+    }
+    seen.add(reference.id);
+    const matches = registeredSources.filter((source) => source && typeof source === 'object' && source.id === reference.id);
+    if (matches.length !== 1) {
+      errors.push(`Evidence reference ${reference.id} must resolve to exactly one registered source.`);
+      continue;
+    }
+    const [registered] = matches;
+    if (registered.uri !== reference.uri
+      || registered.sha256?.toLowerCase() !== reference.sha256?.toLowerCase()
+      || registered.evidenceClass !== reference.evidenceClass
+      || registered.revision !== reference.revision) {
+      errors.push(`Evidence reference ${reference.id} metadata does not match the registered source revision.`);
+    }
+  }
+  return errors;
+}
+
 export function validateIndependentReviewRecord(review: IndependentReviewRecord): string[] {
   const errors: string[] = [];
   if (!review || typeof review !== 'object') return ['Review record must be an object.'];
