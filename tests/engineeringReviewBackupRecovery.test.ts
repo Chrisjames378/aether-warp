@@ -108,6 +108,18 @@ test('backup recovery rejects a different project or checkpoint anchor', () => {
   assert.equal(result.valid, false);
 });
 
+test('backup recovery rejects an anchor timestamp that differs from artifact creation time', () => {
+  const f = fixture();
+  const result = verifyEngineeringReviewBackupForRecovery({
+    artifact: f.write.artifact,
+    bytes: f.payload,
+    trustedKeys: [f.key],
+    independentAnchor: { ...f.anchor, updatedAt: '2026-12-28T00:03:00.000Z' },
+  });
+  assert.equal(result.status, 'anchor-mismatch');
+  assert.equal(result.valid, false);
+});
+
 test('backup recovery rejects invalid UTF-8 and malformed JSON', () => {
   const f = fixture();
   const invalid = new Uint8Array([0xc3, 0x28]);
