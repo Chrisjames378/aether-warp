@@ -80,6 +80,7 @@ import { getModelCallTelemetry } from './server/modelCallTelemetry';
 import { validateAgentRunEnvelope } from './server/agentRunEnvelope';
 import { BoundedRateLimiter } from './server/boundedRateLimiter';
 import { verifyPayPalWebhookSignature } from './server/paypalWebhookVerification';
+import { recordPayPalWebhookEventId } from './server/paypalWebhookEventLedger';
 import { AgentWorkflowBudget } from './server/agentWorkflowBudget';
 import { parsePersistedJson, writeJsonFileAtomically } from './server/atomicJsonFile';
 import { persistAgentCycleCheckpoint } from './server/agentCycleCheckpoint';
@@ -143,6 +144,7 @@ interface PersistedState {
   routingHistory: AutoRouteResult[];
   telemetryHistory: TelemetryHistoryPoint[];
   activeSubscriptions: Record<string, SubscriptionRecord>;
+  processedPayPalWebhookEventIds: string[];
   outreachDispatches: OutreachDispatchRecord[];
   customStars: StarSystem[];
   agentMemorySnapshot?: Partial<Record<AgentRole, AgentMemoryItem[]>>;
@@ -232,6 +234,7 @@ function loadInitialState(): PersistedState {
     routingHistory: [],
     telemetryHistory: [],
     activeSubscriptions: {},
+    processedPayPalWebhookEventIds: [],
     outreachDispatches: [],
     customStars: [],
     spaceWeather: null,
@@ -288,6 +291,9 @@ function loadInitialState(): PersistedState {
         logs: Array.isArray(raw.logs) ? raw.logs.slice(-100) : [],
         routingHistory: Array.isArray(raw.routingHistory) ? raw.routingHistory.slice(-20) : [],
         telemetryHistory: loadedHistory,
+        processedPayPalWebhookEventIds: Array.isArray(raw.processedPayPalWebhookEventIds)
+          ? raw.processedPayPalWebhookEventIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128).slice(-2_000)
+          : [],
         outreachDispatches: Array.isArray(raw.outreachDispatches)
           ? raw.outreachDispatches.slice(-25)
           : [],
@@ -3243,10 +3249,24 @@ async function startServer() {
     }
 
     const eventType = String(req.body?.event_type || '');
+    const eventId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    if (!eventId || eventId.length > 128) {
+      res.status(400).json({ error: 'Missing or invalid PayPal webhook event ID.' });
+      return;
+    }
     const resource = (req.body?.resource || {}) as { id?: string; plan_id?: string };
     const subId = String(resource.id || '').trim();
     if (!subId) {
       res.status(400).json({ error: 'Missing PayPal subscription resource.id.' });
+      return;
+    }
+    const eventLedger = recordPayPalWebhookEventId(
+      missionState.processedPayPalWebhookEventIds,
+      eventId,
+      2_000,
+    );
+    if (eventLedger.duplicate) {
+      res.json({ received: true, duplicate: true, eventType, subscriptionId: subId });
       return;
     }
     const planId = String(resource.plan_id || 'commander');
@@ -3278,7 +3298,19 @@ async function startServer() {
       };
     }
 
-    persistState();
+    const previousSubscription = missionState.activeSubscriptions[subId];
+    const previousEventIds = missionState.processedPayPalWebhookEventIds;
+    missionState.processedPayPalWebhookEventIds = eventLedger.eventIds;
+    try {
+      // Commit the subscription mutation and deduplication record together.
+      persistStateStrict();
+    } catch {
+      if (previousSubscription) missionState.activeSubscriptions[subId] = previousSubscription;
+      else delete missionState.activeSubscriptions[subId];
+      missionState.processedPayPalWebhookEventIds = previousEventIds;
+      res.status(500).json({ error: 'Could not persist verified PayPal event; delivery may be retried.' });
+      return;
+    }
     broadcastWs({ type: 'STATE_UPDATE', state: getStatusSnapshot() });
     res.json({ received: true, eventType, subscriptionId: subId });
   });
