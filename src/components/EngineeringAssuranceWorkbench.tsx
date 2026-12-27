@@ -38,9 +38,10 @@ export function EngineeringAssuranceWorkbench({ isOpen, onClose }: { isOpen: boo
         velocityMps: [0, 7_546.05329, 0],
         gravitationalParameterM3ps2: 3.986004418e14,
         primaryBodyRadiusM: 6_371_000,
+        j2ReferenceRadiusM: 6_378_137,
         durationS: Number(durationHours) * 3600,
         timeStepS: Number(stepSeconds),
-        ...(j2Enabled ? { primaryJ2: 1.08262668e-3 } : {}),
+        ...(j2Enabled ? { primaryJ2: 1.08262668e-3, j2ReferenceRadiusM: 6_378_137 } : {}),
         ...(thirdBodyEnabled ? { thirdBody: { gravitationalParameterM3ps2: 1.32712440018e20, positionFromPrimaryM: [149_597_870_700, 0, 0] as [number, number, number] } } : {}),
       });
     } catch (error) { return { error: error instanceof Error ? error.message : 'Invalid orbit inputs' } as const; }
@@ -53,7 +54,7 @@ export function EngineeringAssuranceWorkbench({ isOpen, onClose }: { isOpen: boo
         positionM: [7_000_000, 0, 0], velocityMps: [0, 7_546.05329, 0],
         gravitationalParameterM3ps2: 3.986004418e14, primaryBodyRadiusM: 6_371_000,
         durationS: Number(durationHours) * 3600, timeStepS: Number(stepSeconds),
-        ...(j2Enabled ? { primaryJ2: 1.08262668e-3 } : {}),
+        ...(j2Enabled ? { primaryJ2: 1.08262668e-3, j2ReferenceRadiusM: 6_378_137 } : {}),
       }, Number(stepSeconds), Number(stepSeconds) / 2);
     } catch { return null; }
   }, [durationHours, stepSeconds, j2Enabled]);
