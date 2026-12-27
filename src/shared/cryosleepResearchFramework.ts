@@ -83,6 +83,8 @@ export function createCryosleepResearchBrief(): {
   schemaVersion: 1;
   evidenceClass: 'research-roadmap-not-clinical-guidance';
   humanCryosleepStatus: 'not-demonstrated';
+  aspirationalTarget: string;
+  successMetric: string;
   workstreams: CryosleepResearchWorkstream[];
   decisionRule: string;
 } {
@@ -90,7 +92,9 @@ export function createCryosleepResearchBrief(): {
     schemaVersion: 1,
     evidenceClass: 'research-roadmap-not-clinical-guidance',
     humanCryosleepStatus: 'not-demonstrated',
+    aspirationalTarget: 'Investigate whether safe, reversible, long-duration human suspended animation can ever be demonstrated; do not assume the answer in advance.',
+    successMetric: 'Aim for 100% traceability and review coverage of defined research questions, risks, assumptions and evidence gaps. This is a completeness target, not a 100% probability of success or proof of safety.',
     workstreams: CRYOSLEEP_RESEARCH_WORKSTREAMS.map((item) => ({ ...item, requiredEvidence: [...item.requiredEvidence] })),
-    decisionRule: 'AI agents may compare literature and propose non-clinical research questions, but must not present an unvalidated intervention as safe, proven or suitable for human use.',
+    decisionRule: 'AI agents should pursue complete evidence coverage, compare literature, challenge hypotheses and propose non-clinical research questions. They must not convert an aspirational 100% target into a success probability or present an unvalidated intervention as safe, proven or suitable for human use.',
   };
 }
