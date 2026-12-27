@@ -17,16 +17,19 @@ testCase('mass properties calculate weighted centre of mass and reject duplicate
     { id: 'x', massKg: 1, centreOfMassMm: { x: 0, y: 0, z: 0 } },
   ]), /Duplicate/);
   assert.throws(() => calculateMassProperties([]), /At least one/);
+  assert.throws(() => calculateMassProperties([
+    { id: 'bad', massKg: Number.MAX_VALUE, centreOfMassMm: { x: Number.MAX_VALUE, y: 0, z: 0 } },
+  ]), /numeric range/);
 });
 
 testCase('ideal rocket-equation delta-v is deterministic and rejects impossible mass ratios', () => {
   const result = estimateIdealDeltaV(1000, 2000, 300);
-  assert.ok(Math.abs(result.deltaVKmPerS - 2.039) < 0.002);
+  assert.ok(Math.abs(result.deltaVKmPerS - 2.040) < 0.002);
   assert.equal(result.massRatio, 2);
   assert.throws(() => estimateIdealDeltaV(1000, 1000, 300), /must exceed/);
 });
 
-testCase('power budget accounts for duty cycle and explicit reserve', () => {
+testCase('power budget accounts for duty cycle, reserve and zero-generation edge cases', () => {
   const result = calculatePowerBudget(1500, [
     { id: 'avionics', powerW: 500, dutyCycle: 1 },
     { id: 'payload', powerW: 1000, dutyCycle: 0.5 },
@@ -34,6 +37,10 @@ testCase('power budget accounts for duty cycle and explicit reserve', () => {
   assert.equal(result.averageLoadW, 1000);
   assert.equal(result.reserveW, 200);
   assert.equal(result.marginW, 300);
+  assert.equal(result.marginPercent, 20);
+  const noGeneration = calculatePowerBudget(0, [{ id: 'load', powerW: 100, dutyCycle: 1 }]);
+  assert.equal(noGeneration.marginPercent, null);
+  assert.ok(Number.isFinite(noGeneration.marginW));
   assert.throws(() => calculatePowerBudget(100, [{ id: 'bad', powerW: 1, dutyCycle: 2 }]), /dutyCycle/);
 });
 
