@@ -69,3 +69,30 @@ test('review audit chain rejects duplicate event IDs and idempotency keys', () =
   assert.ok(result.errors.some((message) => /duplicates an event ID/i.test(message)));
   assert.ok(result.errors.some((message) => /duplicates an idempotency key/i.test(message)));
 });
+
+test('review audit verifier rejects mixed-project chains', () => {
+  const first = event('44444444-4444-4444-8444-444444444444', 'review-submit-key-0001');
+  const second = createEngineeringReviewAuditEvent({
+    eventId: '55555555-5555-4555-8555-555555555555',
+    projectId: '66666666-6666-4666-8666-666666666666',
+    review,
+    actorIds: reviewers,
+    occurredAt: '2026-12-28T00:00:00.000Z',
+    idempotencyKey: 'review-submit-key-0002',
+  }, first.eventHash);
+  const result = verifyEngineeringReviewAuditChain([first, second]);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((message) => /different project chain/i.test(message)));
+});
+
+test('review audit verifier revalidates reviewer identity and timestamp fields', () => {
+  const first = event('44444444-4444-4444-8444-444444444444', 'review-submit-key-0001');
+  const forged = {
+    ...first,
+    actorIds: [reviewers[0], '77777777-7777-4777-8777-777777777777'] as const,
+    occurredAt: 'not-a-timestamp',
+  };
+  const result = verifyEngineeringReviewAuditChain([forged]);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((message) => /invalid identity, timestamp/i.test(message)));
+});
