@@ -25,3 +25,11 @@ A requirement may only progress after project-specific acceptance criteria, revi
 - `validateScopedRequirementEvidenceBindings` resolves each evidence ID against a supplied registry, rejects missing or duplicate records, validates the source metadata, and enforces exact vessel and requirement ownership.
 - `validateIndependentReviewRecord` and `validateEngineeringDefectRecord` accept an optional registered-source collection. When supplied, their evidence IDs are resolved and scope-checked; callers that omit the registry receive only the original structural checks.
 - This remains in-memory validation. It does not authenticate source publishers/reviewers, fetch or hash artifact bytes, or persist an audit trail. A durable, authenticated evidence registry remains a release requirement.
+
+
+## Authenticated independent-review validation
+
+- Added `server/engineeringReviewAuth.ts` with `validateAuthenticatedIndependentReview`.
+- The helper accepts only two server-verified Supabase workspace identities, requires distinct user UUIDs, requires operator/admin roles, and checks that the recorded reviewer IDs match those identities in the same order.
+- It also invokes the scoped evidence validator, so every review source must resolve to exactly one registered record for the same vessel and requirement.
+- Security boundary: the helper is not yet wired into an HTTP review-submission endpoint or durable audit store. Callers must obtain each identity by independently verifying a separate Supabase access token with `verifySupabaseAccessToken`; never pass client-supplied identity objects. Until endpoint integration and persistence are complete, existing review records remain self-attested.
