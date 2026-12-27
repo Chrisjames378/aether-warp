@@ -17,6 +17,7 @@ import { getScienceLearningCurriculum } from '../src/shared/agentLearningCharter
 import { ALL_MANAGED_PROVIDERS } from './providerConfig';
 import { providerResilience } from './resilience';
 import { calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget, calculateRadiatorArea, calculateRadioLinkBudget } from '../src/shared/spacecraftSystemsBudgets';
+import { calculateSpacecraftBudgetSensitivity } from '../src/shared/spacecraftBudgetSensitivity';
 
 export type NativeToolSchema = {
   type: 'function';
@@ -423,6 +424,31 @@ export function buildNativeAgentToolBundle(
           transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4,
           bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
         });
+        const sensitivity = calculateSpacecraftBudgetSensitivity({
+          mass: {
+            structureKg: 42_600, propulsionDryKg: 5_000, propellantKg: 31_400,
+            powerKg: 2_000, thermalKg: 1_500, avionicsKg: 800,
+            lifeSupportKg: 1_200, payloadKg: 8_500, crewKg: 900,
+            reserveFraction: 0.15,
+          },
+          propulsion: { specificImpulseS: 450, thrustN: 250_000 },
+          power: {
+            generationW: 5_000, reserveFraction: 0.2,
+            loads: [
+              { id: 'avionics', name: 'Avionics', peakW: 900, dutyCycle: 1 },
+              { id: 'life-support', name: 'Life support', peakW: 2_000, dutyCycle: 1 },
+              { id: 'thermal', name: 'Thermal control', peakW: 1_800, dutyCycle: 0.7 },
+              { id: 'communications', name: 'Communications', peakW: 1_200, dutyCycle: 0.25 },
+            ],
+          },
+          radiator: { rejectedHeatW: 12_000, emissivity: 0.9, radiatorTemperatureK: 350, sinkTemperatureK: 3, viewFactor: 0.8 },
+          radio: {
+            frequencyHz: 8.4e9, rangeM: 1.5e11, transmitPowerW: 50,
+            transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4,
+            bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
+          },
+          variationFraction: 0.1,
+        });
         return boundedJson({
           evidenceClass: 'derived',
           status: 'ILLUSTRATIVE_ASSUMPTION_BASED_TRADE_STUDY',
@@ -434,7 +460,7 @@ export function buildNativeAgentToolBundle(
             radiator: { rejectedHeatW: 12000, emissivity: 0.9, radiatorTemperatureK: 350, sinkTemperatureK: 3, viewFactor: 0.8 },
             radio: { frequencyHz: 8.4e9, rangeM: 1.5e11, transmitPowerW: 50, transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4, bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10 },
           },
-          results: { mass, propulsion, power, radiator, radio },
+          results: { mass, propulsion, power, radiator, radio, sensitivity },
           limitations: [
             'Every input is illustrative and is not verified Aegis vessel data, a supplier specification or a qualified subsystem design.',
             'Ideal rocket equation excludes gravity, drag, steering, staging, residuals and engine transients.',
