@@ -61,6 +61,19 @@ test('combined perturbations and time-step comparison report model sensitivity',
   assert.ok(comparison.interpretation.includes('independent validated propagator'));
 });
 
+test('perturbed orbit catches a primary-body crossing inside an RK4 step', () => {
+  const result = propagatePerturbedOrbit({
+    ...earth,
+    positionM: [7_000_000, 0, 0],
+    velocityMps: [-20_000, 0, 0],
+    durationS: 60,
+    timeStepS: 60,
+  });
+  assert.equal(result.status, 'impact');
+  assert.ok(result.terminationReason?.includes('RK4 stage'));
+  assert.ok(result.states.every((state) => state.radiusM > earth.primaryBodyRadiusM));
+});
+
 test('perturbed propagation rejects invalid J2, third-body data and computational loads', () => {
   assert.throws(() => propagatePerturbedOrbit({ ...earth, primaryJ2: 4 }), /J2/);
   assert.throws(() => propagatePerturbedOrbit({
