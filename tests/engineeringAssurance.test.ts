@@ -8,6 +8,7 @@ import {
   calculateRadiatorArea,
   calculateRadioLinkBudget,
 } from '../src/shared/spacecraftSystemsBudgets';
+import { calculateSpacecraftBudgetSensitivity } from '../src/shared/spacecraftBudgetSensitivity';
 import { assessCadManufacturability } from '../src/shared/cadManufacturingReview';
 import { assessCryosleepWorkstreamReview, assessCryosleepProgrammeCoverage } from '../src/shared/cryosleepEvidenceReview';
 import type { EvidenceSourceRecord } from '../src/shared/scienceEvidenceLedger';
@@ -81,6 +82,52 @@ test('perturbed propagation rejects invalid J2, third-body data and computationa
     thirdBody: { gravitationalParameterM3ps2: 0, positionFromPrimaryM: [1, 0, 0] },
   }), /Third-body/);
   assert.throws(() => propagatePerturbedOrbit({ ...earth, timeStepS: 0.01 }), /50,000-step/);
+});
+
+
+test('spacecraft budget sensitivity returns bounded deterministic adverse and favourable cases', () => {
+  const result = calculateSpacecraftBudgetSensitivity({
+    mass: {
+      structureKg: 1000, propulsionDryKg: 500, propellantKg: 2000,
+      powerKg: 200, thermalKg: 100, avionicsKg: 80, lifeSupportKg: 120,
+      payloadKg: 300, crewKg: 500, reserveFraction: 0.1,
+    },
+    propulsion: { specificImpulseS: 300, thrustN: 20_000 },
+    power: {
+      generationW: 5_000, reserveFraction: 0.2,
+      loads: [{ id: 'avionics', name: 'Avionics', peakW: 800, dutyCycle: 1 }],
+    },
+    radiator: {
+      rejectedHeatW: 10_000, emissivity: 0.9, radiatorTemperatureK: 350,
+      sinkTemperatureK: 3, viewFactor: 0.8,
+    },
+    radio: {
+      frequencyHz: 8.4e9, rangeM: 1e9, transmitPowerW: 20,
+      transmitGainDbi: 40, receiveGainDbi: 45, systemLossDb: 3,
+      bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
+    },
+    variationFraction: 0.1,
+  });
+  assert.equal(result.variationFraction, 0.1);
+  assert.ok(result.mass.dryMassKg.low < result.mass.dryMassKg.nominal);
+  assert.ok(result.mass.dryMassKg.high > result.mass.dryMassKg.nominal);
+  assert.ok(result.propulsion.idealDeltaVKmps.low < result.propulsion.idealDeltaVKmps.nominal);
+  assert.ok(result.power.averageMarginW.low < result.power.averageMarginW.nominal);
+  assert.ok(result.radiator.requiredAreaM2.low < result.radiator.requiredAreaM2.nominal);
+  assert.ok(result.radio.linkMarginDb.low < result.radio.linkMarginDb.nominal);
+  assert.match(result.interpretation, /not statistical confidence bounds/);
+  assert.throws(() => calculateSpacecraftBudgetSensitivity({
+    mass: {
+      structureKg: 1, propulsionDryKg: 1, propellantKg: 1, powerKg: 1,
+      thermalKg: 1, avionicsKg: 1, lifeSupportKg: 1, payloadKg: 1, crewKg: 1,
+      reserveFraction: 0,
+    },
+    propulsion: { specificImpulseS: 300, thrustN: 1 },
+    power: { generationW: 1, reserveFraction: 0, loads: [{ id: 'x', name: 'x', peakW: 1, dutyCycle: 1 }] },
+    radiator: { rejectedHeatW: 1, emissivity: 0.9, radiatorTemperatureK: 350, sinkTemperatureK: 3, viewFactor: 1 },
+    radio: { frequencyHz: 1e9, rangeM: 1e6, transmitPowerW: 1, transmitGainDbi: 0, receiveGainDbi: 0, systemLossDb: 0, bandwidthHz: 1e3, noiseFigureDb: 0, requiredSnrDb: 0 },
+    variationFraction: 0.21,
+  }), /between 0 and 0.2/);
 });
 
 test('mass and propulsion budgets close from explicit inputs', () => {
