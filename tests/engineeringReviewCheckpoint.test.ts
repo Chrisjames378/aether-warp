@@ -30,6 +30,7 @@ test('audit checkpoint rejects payload tampering and wrong public key', () => {
     ...checkpoint, chainHeadHash: 'b'.repeat(64),
   }, pair.publicKey), false);
   assert.equal(verifyEngineeringReviewAuditCheckpoint(checkpoint, other.publicKey), false);
+  assert.equal(verifyEngineeringReviewAuditCheckpoint({ ...checkpoint, signature: 'AAAA' }, pair.publicKey), false);
 });
 
 test('audit checkpoint refuses malformed metadata and non-Ed25519 keys', () => {
@@ -43,6 +44,9 @@ test('audit checkpoint refuses malformed metadata and non-Ed25519 keys', () => {
   }, pair.publicKey), false);
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
   assert.throws(() => signEngineeringReviewAuditCheckpoint(payload, rsa.privateKey), /Ed25519/i);
+  assert.throws(() => signEngineeringReviewAuditCheckpoint(payload, pair.publicKey), /private key/i);
+  const valid = signEngineeringReviewAuditCheckpoint(payload, pair.privateKey);
+  assert.equal(verifyEngineeringReviewAuditCheckpoint(valid, pair.privateKey), false);
 });
 
 test('trust store verifies only the matching active key and declared validity window', () => {
