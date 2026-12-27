@@ -112,10 +112,26 @@ const SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
 export function validateRequirementEvidenceReference(reference: RequirementEvidenceReference): string[] {
   const errors: string[] = [];
-  if (!SAFE_ID.test(reference.id)) errors.push('Evidence reference ID is invalid.');
-  if (!/^https:\/\//i.test(reference.uri) || reference.uri.length > 2048) errors.push('Evidence URI must be HTTPS and no longer than 2048 characters.');
-  if (!SHA256.test(reference.sha256)) errors.push('Evidence SHA-256 must be 64 hexadecimal characters.');
-  if (!reference.revision.trim() || reference.revision.length > 128) errors.push('Evidence revision is required and must be bounded.');
+  if (!reference || typeof reference !== 'object') return ['Evidence reference must be an object.'];
+  if (typeof reference.id !== 'string' || !SAFE_ID.test(reference.id)) errors.push('Evidence reference ID is invalid.');
+
+  let parsedUri: URL | null = null;
+  if (typeof reference.uri !== 'string' || reference.uri.length > 2048) {
+    errors.push('Evidence URI must be HTTPS and no longer than 2048 characters.');
+  } else {
+    try {
+      parsedUri = new URL(reference.uri);
+    } catch {
+      errors.push('Evidence URI must be a valid absolute URL.');
+    }
+    if (parsedUri && (parsedUri.protocol !== 'https:' || !parsedUri.hostname
+      || parsedUri.username.length > 0 || parsedUri.password.length > 0)) {
+      errors.push('Evidence URI must use HTTPS, include a hostname and contain no embedded credentials.');
+    }
+  }
+
+  if (typeof reference.sha256 !== 'string' || !SHA256.test(reference.sha256)) errors.push('Evidence SHA-256 must be 64 hexadecimal characters.');
+  if (typeof reference.revision !== 'string' || !reference.revision.trim() || reference.revision.length > 128) errors.push('Evidence revision is required and must be bounded.');
   if (!['measured', 'derived', 'simulated', 'hypothesis'].includes(reference.evidenceClass)) errors.push('Evidence class is invalid.');
   return errors;
 }
