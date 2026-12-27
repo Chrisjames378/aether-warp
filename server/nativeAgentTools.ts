@@ -191,7 +191,7 @@ const DEFINITIONS: Record<string, NativeToolSchema> = {
   systems_budget_reference: {
     type: 'function',
     name: 'systems_budget_reference',
-    description: 'Run a deterministic, illustrative mass, propulsion, electrical power, radiator and RF-link budget scenario. Outputs are assumptions-based trade-study calculations, not verified Aegis vehicle data or qualified hardware performance.',
+    description: 'Run an illustrative mass, propulsion, electrical power, radiator and RF-link budget scenario with deterministic adverse/nominal/favourable sensitivity cases. Outputs are assumptions-based trade-study calculations, not statistical confidence bounds, verified Aegis vehicle data or qualified hardware performance.',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
     strict: true,
   },
