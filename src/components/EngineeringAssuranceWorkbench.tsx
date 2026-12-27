@@ -188,6 +188,28 @@ export function EngineeringAssuranceWorkbench({ isOpen, onClose }: { isOpen: boo
               <div className={cardClass}><h3 className="text-xs font-semibold text-slate-100">Power & thermal scenario</h3><p className="mt-2 text-xs text-slate-300">Average power margin: {numberValue(budgets.power.averageMarginW)} W · {budgets.power.averageStatus}</p><p className="text-xs text-slate-300">Radiator area: {numberValue(budgets.radiator.requiredAreaM2)} m²</p><p className="mt-2 text-[9px] text-slate-500">{budgets.radiator.assumptions.join(' ')}</p></div>
               <div className={cardClass + ' md:col-span-2'}><h3 className="text-xs font-semibold text-slate-100">Communications link scenario</h3><p className="mt-2 text-xs text-slate-300">Free-space loss: {numberValue(budgets.radio.freeSpacePathLossDb)} dB · SNR: {numberValue(budgets.radio.receivedSnrDb)} dB · Margin: {numberValue(budgets.radio.linkMarginDb)} dB</p><p className="text-[9px] text-slate-500">{budgets.radio.assumptions.join(' ')}</p></div>
             </div>}
+            {'error' in budgets ? null : <div className={cardClass}>
+              <h3 className="text-xs font-semibold text-slate-100">Deterministic sensitivity envelope</h3>
+              <p className="mt-1 text-[9px] text-slate-400">Simultaneous adverse / nominal / favourable input shifts of {numberValue(budgets.sensitivity.variationFraction * 100, 0)}%. These are scenario bounds, not probabilities or confidence intervals.</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  ['Dry mass (kg)', budgets.sensitivity.mass.dryMassKg],
+                  ['Ideal delta-v (km/s)', budgets.sensitivity.propulsion.idealDeltaVKmps],
+                  ['Average power margin (W)', budgets.sensitivity.power.averageMarginW],
+                  ['Radiator area (m²)', budgets.sensitivity.radiator.requiredAreaM2],
+                  ['RF link margin (dB)', budgets.sensitivity.radio.linkMarginDb],
+                ].map(([label, value]) => {
+                  const range = value as { low: number; nominal: number; high: number };
+                  return <div key={String(label)} className="rounded-lg bg-slate-950 p-3">
+                    <p className="text-[9px] text-slate-500">{String(label)}</p>
+                    <p className="mt-1 text-[10px] text-slate-300">Low {numberValue(range.low, 3)} · Base {numberValue(range.nominal, 3)}</p>
+                    <p className="text-[10px] text-cyan-200">High {numberValue(range.high, 3)}</p>
+                  </div>;
+                })}
+              </div>
+              <p className="mt-2 text-[9px] text-slate-500">{budgets.sensitivity.interpretation} Correlations and uncertainty distributions are not inferred.</p>
+              <p className="mt-2 text-[9px] text-amber-200">Adverse-case checks: power {budgets.sensitivity.power.conservativeStatus}; RF {budgets.sensitivity.radio.conservativeStatus}.</p>
+            </div>}
             <p className="text-[9px] text-amber-200">All displayed values are illustrative defaults, not Aegis vessel verified mass, supplier specifications, qualified power capacity, thermal design or an operational communications link.</p>
           </div>}
           {tab === 'cad' && <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
