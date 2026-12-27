@@ -1,0 +1,88 @@
+# Final seven release gates — 27 December 2026
+
+This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegis-Yard into one engineering workspace. A gate is complete only when its acceptance evidence exists; a committed foundation is not the same as a completed end-to-end capability.
+
+## 1. Geometry-based interior and spatial validation
+
+**Status: foundation committed; physical geometry validation remains open.**
+
+- Added a SHA-256 model-bound spatial preflight manifest and resolver in `src/utils/spacecraftSpatialPreflight.ts`.
+- Wired template export, manifest import, exact model-binding verification and results into `SpacecraftDesignStudio`.
+- Exact component hierarchy paths are matched against the imported inventory; authored portal width/height is compared with a user-supplied required envelope.
+- The result is blocked or ready for human review. It does not claim floor continuity, triangle-derived aperture measurements, collision volumes, swept-path clearance or safety approval.
+- First-person navigation on imported assemblies remains disabled.
+
+**Acceptance:** implement triangle-derived floor surfaces, portal opening geometry and obstacle/swept-volume collision tests; test on real source CAD assemblies; independent engineering review.
+
+## 2. Real spacecraft models and interior geometry
+
+**Status: partial; source models and provenance required.**
+
+- Six Aegis-Yard vessels are available as source-traceable records and envelope selections.
+- The design studio explicitly states that selecting a vessel does not load a real 3D model.
+- CAD import accepts GLB, STL and OBJ; STL/OBJ are normalized to GLB. Units remain unverified until matching FreeCAD metadata is verified.
+
+**Acceptance:** import actual vessel assemblies, verify coordinate frame and SI units, bind FreeCAD source and GLB digest, and test deck/room geometry against source drawings.
+
+## 3. Aegis-Yard runtime integration
+
+**Status: partial; reusable fleet and planning capabilities are in the host.**
+
+- Shared vessel schema, six-vessel adapter/catalogue, Aegis fleet selector and 4D/5D planning workbench are integrated.
+- Full Aegis-Yard 3D, blueprint, 4D/5D and review workflows have not all been ported. Source repository remains preserved.
+
+**Acceptance:** migrate modules individually, remove duplicate data contracts, prove feature parity and run cross-module create/open/edit/export tests.
+
+## 4. Secure persistent workspace backend
+
+**Status: database foundation exists; application authentication and data sync remain open.**
+
+- Dedicated Supabase project is active and contains six engineering tables: projects, spacecraft models, blueprint sheets, annotations, engineering reviews and project activity.
+- All six tables have RLS enabled with authenticated-owner policies.
+- Manual audit found redundant project-link predicates in annotation/review policies; corrected them to require the child row, sheet/model and parent project to share the same project ID.
+- Manual privilege audit found anonymous `TRUNCATE`, `REFERENCES` and `TRIGGER` grants. Revoked all anonymous table privileges; restricted authenticated/service roles to SELECT/INSERT/UPDATE/DELETE; adjusted future public-schema table defaults.
+- Remote migrations applied:
+  - `20261227105220_enforce_same_project_links_for_child_records`
+  - `20261227105309_revoke_excess_workspace_table_privileges`
+- Post-migration SQL inspection confirmed no anonymous grants on the six tables and only CRUD privileges for authenticated/service roles. Supabase security/health checks report complete with no security findings.
+
+**Acceptance:** add reproducible migration files to the repository, connect Supabase Auth in the app, test sign-in/session refresh/sign-out, owner isolation and cross-project denial, add private CAD storage with owner-scoped policies, and run authenticated browser tests. Do not put a secret/service-role key in browser code.
+
+## 5. AI models, research and agent workflows
+
+**Status: substantial framework exists; live model verification and full engineering-context workflow remain open.**
+
+- Existing multi-provider model router, specialist agents, budgets, telemetry and evidence boundaries are retained.
+- Catalogue entries are not treated as available solely because a key exists. Provider/model identity and live health need exact verification.
+- AI must not replace deterministic calculations or claim warp/FTL feasibility.
+
+**Acceptance:** verify each configured provider/model identifier, credential mapping, endpoint and structured-output capability; test bounded failover, budgets, citations, red-team review and AI access to shared project/vessel/CAD context.
+
+## 6. Deployment and end-to-end device verification
+
+**Status: not release-ready.**
+
+- Integration branch and draft PR #3 contain the current work.
+- The latest integration CI passes; production has not been changed.
+- A fresh preview and mobile/device acceptance run have not been confirmed for this head.
+
+**Acceptance:** successful Vercel preview for the exact branch head, route smoke tests, browser workflows, Android/Oppo A6x testing, desktop and responsive checks, runtime error review, then explicit approval before merge/deploy.
+
+## 7. Security, performance and full regression
+
+**Status: CI and database hardening improved; application-wide security gate remains open.**
+
+- GitHub CI includes TypeScript validation, full test suite and Vite production build.
+- Latest verified UI integration head: `3e1ae7275e81ced8487909ba239ef38958e94ef8`.
+- Its pull-request workflow completed successfully: 385 tests passed, 0 failed; TypeScript passed; Vite build passed.
+- Manual review found that `server/apiRoutePolicy.ts` is a route classification inventory, not proof that every Express route and WebSocket is protected by runtime identity/authorization. A complete identity-backed server/API/WebSocket enforcement pass is still required before public release.
+- Supabase currently reports 13 informational unused-index notices; the six workspace tables are empty, so these are expected at this stage and are not a reason to drop indexes.
+
+**Acceptance:** implement and test server/API/WebSocket authentication and role enforcement, CORS/origin and rate-limit policy, upload validation, secret handling, dependency/security scans, cross-user and cross-project tests, accessibility/performance checks, and end-to-end regression.
+
+## Current governance
+
+- Work continues on `integration/aether-space-systems`; draft PR #3 remains open and unmerged.
+- No production deployment, external submission or paid service change was performed.
+- PayPal and OrbitForge remain out of scope.
+- No Supabase service-role secret or other private credential is stored in the repository.
