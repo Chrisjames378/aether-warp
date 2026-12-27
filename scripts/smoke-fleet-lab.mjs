@@ -19,8 +19,8 @@ for (const path of [routeHtml, registryPath]) {
 const html = readFileSync(routeHtml, 'utf8');
 const registry = JSON.parse(readFileSync(registryPath, 'utf8'));
 
-assert.match(html, /<title>Aether Fleet Design Lab<\\/title>/i);
-assert.match(html, /fleet-registry\\.json/);
+assert.match(html, /<title>Aether Fleet Design Lab<\/title>/i);
+assert.match(html, /fleet-registry\.json/);
 assert.equal(registry.schemaVersion, 1);
 assert.ok(Array.isArray(registry.vessels), 'Fleet registry must expose a vessels array');
 assert.equal(registry.vessels.length, 6, 'Expected all six registered fleet concepts');
