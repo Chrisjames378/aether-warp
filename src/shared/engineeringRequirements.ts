@@ -100,7 +100,7 @@ export function buildFleetRequirementRegister(): {
     vesselCount: AEGIS_YARD_FLEET.length,
     requirementCount: requirements.length,
     needsEvidenceCount: requirements.filter((item) => item.status === 'needs-evidence').length,
-    readyForReviewCount: requirements.filter((item) => item.status === 'ready-for-independent-review').length,
+    readyForReviewCount: 0,
     verifiedCount: 0,
     requirements,
     interpretation: 'These are controlled requirement shells, not approved vessel requirements. All 84 records need project-specific values, evidence and authorised review. Agents cannot mark requirements verified or close defects. Review records in this schema are self-attested until connected to authenticated reviewer identity and durable audit storage.',
