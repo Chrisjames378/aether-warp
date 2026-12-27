@@ -85,9 +85,13 @@ These handlers currently have no general session/identity middleware visible at 
 - `POST /api/webhook/outbound`
 - `POST /api/mission/route-plan`
 
-### Webhook requiring provider verification
+### PayPal webhook verification
 
-- `POST /api/billing/paypal-webhook` currently checks a locally computed HMAC only when `PAYPAL_WEBHOOK_SECRET` is configured. When the secret is absent, the handler proceeds without that check. Do not treat this as production-grade PayPal webhook verification. Implement PayPal's supported webhook signature verification flow and fail closed when configuration is missing before using this endpoint for billing state.
+- `POST /api/billing/paypal-webhook` now calls PayPal's official `/v1/notifications/verify-webhook-signature` endpoint using an OAuth client-credentials token before processing any subscription event.
+- Required server-only configuration: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`; `PAYPAL_ENVIRONMENT` selects `sandbox` or `live` (defaults to `live`). The webhook ID must be the registered webhook ID, not the app/client ID.
+- The handler fails closed: missing configuration returns 503, missing/invalid signature metadata returns 401, and PayPal API failures return 502. Subscription state is not updated unless PayPal responds with `verification_status: SUCCESS`.
+- The verifier uses fixed PayPal API hosts, bounded request timeouts, and validates required header values before making outbound calls. Unit tests use mocked responses; they do not prove live PayPal credentials, webhook registration, or end-to-end delivery.
+- Event replay/idempotency persistence remains a separate required control before production billing use.
 
 ## Required route policy before implementation
 
@@ -106,7 +110,7 @@ Every route must be assigned one policy and tested. Default unknown routes to de
 3. Protect the WebSocket handshake using the same authenticated session and authorize subscriptions before sending any state.
 4. Protect all state-changing, provider-spend, outbound and private-read routes; keep explicit allowlist for public endpoints only.
 5. Replace per-process-only rate limiting with bounded shared or edge-enforced limits keyed by identity and IP; define behavior under store outage.
-6. Implement PayPal's official webhook verification and idempotency before accepting billing events.
+6. Add durable webhook event-ID idempotency/replay protection and validate the full sandbox delivery lifecycle before accepting production billing events.
 7. Add tests for anonymous denial, role denial, cross-user isolation, CSRF, origin mismatch, WebSocket denial, replay, rate-limit exhaustion, and secret leakage.
 
 ## Safety boundary
