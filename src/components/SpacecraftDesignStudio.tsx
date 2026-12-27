@@ -478,6 +478,7 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
       // files therefore use a distinct normalized GLB artifact name and digest.
       setModelName(extension === 'stl' || extension === 'obj' ? file.name.replace(/\.(stl|obj)$/i, '.glb') : file.name);
       // Imported STL/OBJ geometry is not presumed to be metres; sidecar verification is required.
+      setSelectedAegisVesselId('');
       setDimensions({ lengthM: LENGTH, widthM: WIDTH, heightM: HEIGHT });
       setDimensionSource('nominal');
       setImportError(extension === 'stl' || extension === 'obj'
