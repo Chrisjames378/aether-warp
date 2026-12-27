@@ -19,7 +19,7 @@ import { providerResilience } from './resilience';
 import { calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget, calculateRadiatorArea, calculateRadioLinkBudget } from '../src/shared/spacecraftSystemsBudgets';
 import { calculateSpacecraftBudgetSensitivity } from '../src/shared/spacecraftBudgetSensitivity';
 import { calculateOrbitScenarioEnvelope } from '../src/shared/orbitScenarioEnvelope';
-import { buildUnifiedFleetReadinessRegister } from '../src/shared/fleetEngineeringReadiness';
+import { buildUnifiedFleetReadinessAgentBrief } from '../src/shared/fleetEngineeringReadiness';
 
 export type NativeToolSchema = {
   type: 'function';
@@ -525,7 +525,7 @@ export function buildNativeAgentToolBundle(
       }
       case 'fleet_engineering_readiness': {
         assertNoArguments(name, argumentsValue);
-        return boundedJson(buildUnifiedFleetReadinessRegister());
+        return boundedJson(buildUnifiedFleetReadinessAgentBrief());
       }
       case 'fleet_registry': {
         assertNoArguments(name, argumentsValue);
