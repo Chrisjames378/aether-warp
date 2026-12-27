@@ -382,3 +382,52 @@ export function resolveCadInteriorDeckVisibility(
   const unmappedMeshPaths = components.map((component) => component.path).filter((path) => !allRoomPaths.has(path));
   return { deckId, visibleMeshPaths, hiddenMeshPaths, missingMeshPaths, unmappedMeshPaths };
 }
+
+
+export interface CadInteriorBoundsScreen {
+  status: 'inside-assembly-envelope' | 'partially-outside-assembly-envelope' | 'outside-assembly-envelope';
+  outsideAxes: Array<'x' | 'y' | 'z'>;
+  overlapVolumeUnits3: number;
+  walkableVolumeUnits3: number;
+}
+
+/**
+ * Compare authored walkable bounds with the complete imported assembly AABB.
+ * This is only a coordinate/envelope sanity check: it does not inspect floors,
+ * walls, obstacles, door openings, slopes or physical traversability.
+ */
+export function screenCadInteriorWalkableBounds(
+  walkableBounds: CadBounds3,
+  assemblyBounds: CadBounds3,
+  tolerance = 1e-6,
+): CadInteriorBoundsScreen {
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1) {
+    throw new Error('Bounds-screen tolerance must be finite and between 0 and 1 GLB units.');
+  }
+  const axes = ['x', 'y', 'z'] as const;
+  for (const axis of axes) {
+    if (!Number.isFinite(walkableBounds.min[axis]) || !Number.isFinite(walkableBounds.max[axis])
+      || walkableBounds.max[axis] <= walkableBounds.min[axis]
+      || !Number.isFinite(assemblyBounds.min[axis]) || !Number.isFinite(assemblyBounds.max[axis])
+      || assemblyBounds.max[axis] <= assemblyBounds.min[axis]) {
+      throw new Error('Walkable and assembly bounds must contain finite coordinates and positive volume.');
+    }
+  }
+  const outsideAxes = axes.filter((axis) =>
+    walkableBounds.min[axis] < assemblyBounds.min[axis] - tolerance
+    || walkableBounds.max[axis] > assemblyBounds.max[axis] + tolerance,
+  );
+  const overlapSize = axes.map((axis) => Math.max(0,
+    Math.min(walkableBounds.max[axis], assemblyBounds.max[axis])
+    - Math.max(walkableBounds.min[axis], assemblyBounds.min[axis]),
+  ));
+  const walkableSize = axes.map((axis) => walkableBounds.max[axis] - walkableBounds.min[axis]);
+  const overlapVolumeUnits3 = overlapSize[0] * overlapSize[1] * overlapSize[2];
+  const walkableVolumeUnits3 = walkableSize[0] * walkableSize[1] * walkableSize[2];
+  const status = outsideAxes.length === 0
+    ? 'inside-assembly-envelope'
+    : overlapVolumeUnits3 <= tolerance ** 3
+      ? 'outside-assembly-envelope'
+      : 'partially-outside-assembly-envelope';
+  return { status, outsideAxes: [...outsideAxes], overlapVolumeUnits3, walkableVolumeUnits3 };
+}
