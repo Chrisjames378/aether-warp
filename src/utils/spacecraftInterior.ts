@@ -28,6 +28,7 @@ export interface CadInteriorMetadata {
   schemaVersion: 1;
   coordinateFrame: 'gltf-y-up-right-handed';
   units: 'glb';
+  modelBinding?: { fileName: string; byteLength: number; sha256: string; digestAlgorithm: 'SHA-256' };
   decks: CadInteriorDeck[];
   rooms: CadInteriorRoom[];
   portals: CadInteriorPortal[];
@@ -105,7 +106,41 @@ export function validateCadInteriorMetadata(value: unknown): CadInteriorMetadata
     return { id: item.id, fromRoomId: item.fromRoomId, toRoomId: item.toRoomId, ...(item.meshPath ? { meshPath: item.meshPath } : {}) };
   });
 
-  return { schemaVersion: 1, coordinateFrame: 'gltf-y-up-right-handed', units: 'glb', decks, rooms, portals };
+  let modelBinding: CadInteriorMetadata['modelBinding'];
+  if (value.modelBinding !== undefined) {
+    if (!record(value.modelBinding)
+      || !nonEmpty(value.modelBinding.fileName)
+      || typeof value.modelBinding.byteLength !== 'number'
+      || !Number.isSafeInteger(value.modelBinding.byteLength)
+      || value.modelBinding.byteLength <= 0
+      || value.modelBinding.digestAlgorithm !== 'SHA-256'
+      || typeof value.modelBinding.sha256 !== 'string'
+      || !/^[a-f0-9]{64}$/.test(value.modelBinding.sha256)) {
+      throw new Error('Interior model binding must include a filename, positive byte length and SHA-256 digest.');
+    }
+    modelBinding = {
+      fileName: value.modelBinding.fileName,
+      byteLength: value.modelBinding.byteLength,
+      sha256: value.modelBinding.sha256,
+      digestAlgorithm: 'SHA-256',
+    };
+  }
+  return { schemaVersion: 1, coordinateFrame: 'gltf-y-up-right-handed', units: 'glb', ...(modelBinding ? { modelBinding } : {}), decks, rooms, portals };
+}
+
+/** Reject a bound interior manifest when it was authored for a different GLB. */
+export function verifyCadInteriorModelBinding(
+  metadata: CadInteriorMetadata,
+  model: { fileName: string; byteLength: number; sha256: string },
+): void {
+  if (!metadata.modelBinding) {
+    throw new Error('This interior manifest is not bound to a specific GLB. Export a fresh starter manifest and transfer its modelBinding before using it.');
+  }
+  if (metadata.modelBinding.fileName !== model.fileName
+    || metadata.modelBinding.byteLength !== model.byteLength
+    || metadata.modelBinding.sha256 !== model.sha256) {
+    throw new Error('Interior manifest belongs to a different GLB file or revision. Export a new starter manifest for the currently inspected model.');
+  }
 }
 
 export interface CadInteriorRoomResolution {
