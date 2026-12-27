@@ -112,11 +112,14 @@ test('sidecar dimensions must match the measured Y-up GLB geometry envelope', ()
   assert.throws(() => validateMeasuredGlbEnvelope(sidecar, { x: 0, y: 24, z: 36 }), /empty or invalid measured bounding box/);
 });
 
-test('CAD upload gate accepts only non-empty GLB files up to 100 MB', () => {
+test('CAD upload gate accepts GLB, STL and OBJ files up to 100 MB', () => {
   assert.equal(validateCadUpload({ name: 'ship.glb', size: 1024 }).valid, true);
+  assert.equal(validateCadUpload({ name: 'ship.stl', size: 1024 }).valid, true);
+  assert.equal(validateCadUpload({ name: 'ship.obj', size: 1024 }).valid, true);
+  assert.equal(validateCadUpload({ name: 'ship.gltf', size: 1024 }).valid, false);
   assert.equal(validateCadUpload({ name: 'ship.step', size: 1024 }).valid, false);
   assert.equal(validateCadUpload({ name: 'ship.glb', size: 0 }).valid, false);
-  assert.equal(validateCadUpload({ name: 'ship.glb', size: 101 * 1024 * 1024 }).valid, false);
+  assert.equal(validateCadUpload({ name: 'ship.obj', size: 101 * 1024 * 1024 }).valid, false);
 });
 
 
