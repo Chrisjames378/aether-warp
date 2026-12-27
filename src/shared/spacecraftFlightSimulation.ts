@@ -40,8 +40,8 @@ function nonNegative(value: number, name: string): void {
 }
 
 /**
- * Integrates a straight-line, constant-thrust burn followed by coast.
- * Burn stops at requested duration or when propellant is exhausted.
+ * Integrates only the straight-line, constant-thrust burn interval.
+ * The output distance covers the burn; no coast phase is simulated.
  */
 export function simulateConstantThrustFlight(input: FlightSimulationInput): FlightSimulationResult {
   const { dryMassKg, propellantMassKg, thrustN, specificImpulseS, burnDurationS, timeStepS } = input;
