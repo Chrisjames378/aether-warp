@@ -60,6 +60,9 @@ test('trust store verifies only the matching active key and declared validity wi
   };
   assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [trusted]), true);
   assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
+    ...trusted, publicKey: pair.privateKey,
+  }]), false);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
     ...trusted, validFrom: '2027-01-01T00:00:00.000Z',
   }]), false);
   assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
