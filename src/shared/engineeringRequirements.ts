@@ -193,8 +193,10 @@ export function validateRequirementEvidenceBindings(
       continue;
     }
     const [registered] = matches;
+    const registeredDigest = typeof registered.sha256 === 'string' ? registered.sha256.toLowerCase() : null;
+    const referenceDigest = typeof reference.sha256 === 'string' ? reference.sha256.toLowerCase() : null;
     if (registered.uri !== reference.uri
-      || registered.sha256?.toLowerCase() !== reference.sha256?.toLowerCase()
+      || registeredDigest === null || referenceDigest === null || registeredDigest !== referenceDigest
       || registered.evidenceClass !== reference.evidenceClass
       || registered.revision !== reference.revision) {
       errors.push(`Evidence reference ${reference.id} metadata does not match the registered source revision.`);
