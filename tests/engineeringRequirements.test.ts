@@ -62,9 +62,9 @@ test('review and defect records reject malformed values and broken vessel-requir
   assert.ok(validateIndependentReviewRecord({ ...review, decision: 'maybe' as never }).some((item) => /decision is invalid/i.test(item)));
   assert.ok(validateIndependentReviewRecord({ ...review, evidenceRefs: [null] as never }).some((item) => /valid evidence reference/i.test(item)));
 
-  const requirement = buildFleetRequirementRegister().requirements[0];
+  const defectRequirement = buildFleetRequirementRegister().requirements[0];
   const otherVessel = buildFleetRequirementRegister().requirements[14].vesselId;
-  const defect = { id: 'defect-2', vesselId: requirement.vesselId, requirementId: requirement.id, severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
+  const defect = { id: 'defect-2', vesselId: defectRequirement.vesselId, requirementId: defectRequirement.id, severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
   assert.ok(validateEngineeringDefectRecord({ ...defect, vesselId: otherVessel }).some((item) => /does not match/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...defect, requirementId: 'unknown:REQ:GEOMETRY' }).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...defect, evidenceRefs: [null] as never }).some((item) => /valid stable identifiers/i.test(item)));
