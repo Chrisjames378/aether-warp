@@ -86,6 +86,7 @@ import { ScienceBrowserModal } from './components/ScienceBrowserModal';
 import { ManualAndTermuxModal } from './components/ManualAndTermuxModal';
 import { AgentTrustStrip } from './components/AgentTrustStrip';
 import { SpacecraftDesignStudio } from './components/SpacecraftDesignStudio';
+import { AegisFleetCatalogue } from './components/AegisFleetCatalogue';
 
 import type { CameraPreset } from './components/StarshipViewport';
 
@@ -241,6 +242,7 @@ export default function App() {
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isSystemsLabOpen, setIsSystemsLabOpen] = useState(false);
   const [isDesignStudioOpen, setIsDesignStudioOpen] = useState(false);
+  const [isAegisFleetOpen, setIsAegisFleetOpen] = useState(false);
   const [isScienceBrowserOpen, setIsScienceBrowserOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [manualInitialTab, setManualInitialTab] = useState<
@@ -1714,6 +1716,15 @@ export default function App() {
               <Layers className="w-3.5 h-3.5" />
               <span>Fleet Design Lab</span>
             </a>
+            <button
+              type="button"
+              onClick={() => setIsAegisFleetOpen(true)}
+              className="px-3 py-2 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Aegis-Yard Fleet</span>
+            </button>
+
 
             <button
               type="button"
@@ -3050,6 +3061,7 @@ export default function App() {
           onToast={showToast}
         />
         <SpacecraftDesignStudio isOpen={isDesignStudioOpen} onClose={() => setIsDesignStudioOpen(false)} />
+        <AegisFleetCatalogue isOpen={isAegisFleetOpen} onClose={() => setIsAegisFleetOpen(false)} />
         <SpacecraftSystemsModal
           isOpen={isSystemsLabOpen}
           onClose={() => setIsSystemsLabOpen(false)}
