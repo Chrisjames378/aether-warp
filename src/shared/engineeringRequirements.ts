@@ -262,7 +262,10 @@ export function validateScopedRequirementEvidenceBindings(
   return errors;
 }
 
-export function validateIndependentReviewRecord(review: IndependentReviewRecord): string[] {
+export function validateIndependentReviewRecord(
+  review: IndependentReviewRecord,
+  registeredSources?: readonly ScopedRequirementEvidenceRecord[],
+): string[] {
   const errors: string[] = [];
   if (!review || typeof review !== 'object') return ['Review record must be an object.'];
   const reviewers = Array.isArray(review.reviewerIds) ? review.reviewerIds : [];
@@ -284,10 +287,17 @@ export function validateIndependentReviewRecord(review: IndependentReviewRecord)
   }
   if (review.recordedBy !== 'human') errors.push('Only a human-entered review record is accepted.');
   if (review.authenticatedIdentity !== false) errors.push('This schema does not assert authenticated reviewer identity.');
+  if (registeredSources !== undefined && typeof review.requirementId === 'string') {
+    const requirement = findControlledRequirement(review.requirementId);
+    if (requirement) errors.push(...validateScopedRequirementEvidenceBindings(requirement.vesselId, review.requirementId, review.evidenceRefs, registeredSources));
+  }
   return errors;
 }
 
-export function validateEngineeringDefectRecord(defect: EngineeringDefectRecord): string[] {
+export function validateEngineeringDefectRecord(
+  defect: EngineeringDefectRecord,
+  registeredSources?: readonly ScopedRequirementEvidenceRecord[],
+): string[] {
   const errors: string[] = [];
   if (!defect || typeof defect !== 'object') return ['Defect record must be an object.'];
   const validId = (value: unknown): value is string => typeof value === 'string' && SAFE_ID.test(value);
@@ -303,5 +313,8 @@ export function validateEngineeringDefectRecord(defect: EngineeringDefectRecord)
   if (!['open', 'contained', 'awaiting-review'].includes(defect.status)) errors.push('Defect status is invalid.');
   if (!['human', 'agent'].includes(defect.createdBy)) errors.push('Defect creator must be identified as human or agent.');
   if (!Array.isArray(defect.evidenceRefs) || defect.evidenceRefs.some((ref) => typeof ref !== 'string' || !SAFE_ID.test(ref))) errors.push('Defect evidence references must be valid stable identifiers.');
+  if (registeredSources !== undefined && typeof defect.vesselId === 'string' && typeof defect.requirementId === 'string') {
+    errors.push(...validateScopedRequirementEvidenceBindings(defect.vesselId, defect.requirementId, defect.evidenceRefs, registeredSources));
+  }
   return errors;
 }
