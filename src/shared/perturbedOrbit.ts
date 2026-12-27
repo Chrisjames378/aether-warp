@@ -7,6 +7,8 @@ import type { TwoBodyOrbitInput, TwoBodyOrbitResult, TwoBodyOrbitState } from '.
 
 export interface OrbitalPerturbationInput extends TwoBodyOrbitInput {
   primaryJ2?: number;
+  /** Equatorial reference radius for J2; defaults to the collision radius. */
+  j2ReferenceRadiusM?: number;
   thirdBody?: {
     gravitationalParameterM3ps2: number;
     positionFromPrimaryM: [number, number, number];
@@ -77,17 +79,21 @@ function derivative(p: V, v: V, input: OrbitalPerturbationInput, j2: number, thi
 function rk4(p: V, v: V, dt: number, input: OrbitalPerturbationInput, j2: number, third?: OrbitalPerturbationInput['thirdBody']) {
   const k1 = derivative(p, v, input, j2, third);
   const p2 = plus(p, k1.p, dt / 2), v2 = plus(v, k1.v, dt / 2);
+  if (norm(p2) <= input.primaryBodyRadiusM) return { p, v, impact: true };
   const k2 = derivative(p2, v2, input, j2, third);
   const p3 = plus(p, k2.p, dt / 2), v3 = plus(v, k2.v, dt / 2);
+  if (norm(p3) <= input.primaryBodyRadiusM) return { p, v, impact: true };
   const k3 = derivative(p3, v3, input, j2, third);
   const p4 = plus(p, k3.p, dt), v4 = plus(v, k3.v, dt);
+  if (norm(p4) <= input.primaryBodyRadiusM) return { p, v, impact: true };
   const k4 = derivative(p4, v4, input, j2, third);
   const combine = (x: V, a: V, b: V, c: V, d: V): V => [
     x[0] + dt / 6 * (a[0] + 2*b[0] + 2*c[0] + d[0]),
     x[1] + dt / 6 * (a[1] + 2*b[1] + 2*c[1] + d[1]),
     x[2] + dt / 6 * (a[2] + 2*b[2] + 2*c[2] + d[2]),
   ];
-  return { p: combine(p, k1.p, k2.p, k3.p, k4.p), v: combine(v, k1.v, k2.v, k3.v, k4.v) };
+  const nextP = combine(p, k1.p, k2.p, k3.p, k4.p);
+  return { p: nextP, v: combine(v, k1.v, k2.v, k3.v, k4.v), impact: norm(nextP) <= input.primaryBodyRadiusM };
 }
 
 function makeState(t: number, p: V, v: V, mu: number): TwoBodyOrbitState {
@@ -109,12 +115,15 @@ export function propagatePerturbedOrbit(input: OrbitalPerturbationInput): Orbita
   if (!Number.isFinite(input.durationS) || input.durationS <= 0 || input.durationS > MAX_DURATION_S) throw new Error('Duration is outside the supported range.');
   if (!Number.isFinite(input.timeStepS) || input.timeStepS <= 0 || input.timeStepS > MAX_STEP_S) throw new Error('Time step is outside the supported range.');
   if (!Number.isFinite(j2) || Math.abs(j2) > 1) throw new Error('J2 must be a finite dimensionless coefficient with magnitude no greater than 1.');
+  const j2Radius = input.j2ReferenceRadiusM ?? input.primaryBodyRadiusM;
+  if (!Number.isFinite(j2Radius) || j2Radius <= 0) throw new Error('J2 reference radius must be finite and positive.');
   if (third && (!(third.gravitationalParameterM3ps2 > 0) || !Number.isFinite(third.gravitationalParameterM3ps2)
     || !third.positionFromPrimaryM.every(Number.isFinite) || norm(third.positionFromPrimaryM) <= 0)) {
     throw new Error('Third-body gravitational parameter and position must be finite and physically positive.');
   }
   let p: V = [...input.positionM], v: V = [...input.velocityMps];
   if (norm(p) <= input.primaryBodyRadiusM) throw new Error('Initial position intersects the primary-body collision radius.');
+  const forceInput = { ...input, primaryBodyRadiusM: j2Radius };
   const steps = Math.ceil(input.durationS / input.timeStepS);
   if (steps > MAX_STEPS) throw new Error('Propagation exceeds the 50,000-step workload limit.');
   const dt = input.durationS / steps;
@@ -123,7 +132,12 @@ export function propagatePerturbedOrbit(input: OrbitalPerturbationInput): Orbita
   let status: 'completed' | 'impact' = 'completed';
   let terminationReason: string | null = null;
   for (let i = 1; i <= steps; i += 1) {
-    const next = rk4(p, v, dt, input, j2, third);
+    const next = rk4(p, v, dt, forceInput, j2, third);
+    if (next.impact) {
+      status = 'impact';
+      terminationReason = 'Trajectory intersects the primary-body collision radius within an RK4 stage or integration step.';
+      break;
+    }
     if (![...next.p, ...next.v].every(Number.isFinite)) throw new Error('Integration became non-finite; reduce step size or review inputs.');
     if (norm(next.p) <= input.primaryBodyRadiusM) {
       status = 'impact';
@@ -142,7 +156,7 @@ export function propagatePerturbedOrbit(input: OrbitalPerturbationInput): Orbita
   return {
     status, assumptions: [
       'Newtonian inertial Cartesian dynamics with a central point-mass primary.',
-      'J2 uses a fixed primary equatorial axis aligned with the inertial z-axis.',
+      'J2 uses a fixed primary equatorial axis aligned with the inertial z-axis and the supplied J2 reference radius.',
       'Third-body acceleration is differential (direct minus indirect) and its position is fixed during the run.',
       'Fixed-step RK4; numerical convergence must be demonstrated by step refinement.',
       'No atmosphere, drag, higher gravity harmonics, moving ephemerides, additional bodies, radiation pressure, thrust, attitude or relativistic effects.',
