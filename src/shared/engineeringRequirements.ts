@@ -119,6 +119,9 @@ export function validateRequirementEvidenceReference(reference: RequirementEvide
   if (typeof reference.uri !== 'string' || reference.uri.length > 2048) {
     errors.push('Evidence URI must be HTTPS and no longer than 2048 characters.');
   } else {
+    if (!/^https:\/\/[^/?#]+(?:[/?#]|$)/i.test(reference.uri)) {
+      errors.push('Evidence URI must include an explicit HTTPS authority and hostname.');
+    }
     try {
       parsedUri = new URL(reference.uri);
     } catch {
