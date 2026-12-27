@@ -32,4 +32,6 @@ testCase('simulator validates inputs and bounds computational work', () => {
   assert.throws(() => simulateConstantThrustFlight({ ...base, burnDurationS: 700000 }), /seven days/);
   assert.throws(() => simulateConstantThrustFlight({ ...base, timeStepS: 0.00001 }), /100,000/);
   assert.throws(() => simulateConstantThrustFlight({ ...base, initialVelocityMPerS: -1 }), /non-negative/);
+  assert.throws(() => simulateConstantThrustFlight({ ...base, initialVelocityMPerS: 3_000_000 }), /1% of light speed/);
+  assert.throws(() => simulateConstantThrustFlight({ ...base, thrustN: 1e12, burnDurationS: 1000 }), /1% light-speed model boundary/);
 });
