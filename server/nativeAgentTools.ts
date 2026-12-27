@@ -19,6 +19,7 @@ import { providerResilience } from './resilience';
 import { calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget, calculateRadiatorArea, calculateRadioLinkBudget } from '../src/shared/spacecraftSystemsBudgets';
 import { calculateSpacecraftBudgetSensitivity } from '../src/shared/spacecraftBudgetSensitivity';
 import { calculateOrbitScenarioEnvelope } from '../src/shared/orbitScenarioEnvelope';
+import { buildUnifiedFleetReadinessRegister } from '../src/shared/fleetEngineeringReadiness';
 
 export type NativeToolSchema = {
   type: 'function';
@@ -98,6 +99,7 @@ const SAFE_NATIVE_TOOLS = new Set([
   'systems_budget_reference',
   'orbit_scenario_reference',
   'engineering_provenance_reference',
+  'fleet_engineering_readiness',
 ]);
 
 const DEFINITIONS: Record<string, NativeToolSchema> = {
@@ -221,6 +223,13 @@ const DEFINITIONS: Record<string, NativeToolSchema> = {
     },
     strict: true,
   },
+  fleet_engineering_readiness: {
+    type: 'function',
+    name: 'fleet_engineering_readiness',
+    description: 'Read the unified six-vessel engineering evidence-gap register across 14 domains. Distinguishes declared hypotheses from missing evidence; not a readiness score or design approval.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    strict: true,
+  },
   fleet_registry: {
     type: 'function',
     name: 'fleet_registry',
@@ -269,6 +278,7 @@ export function buildNativeAgentToolBundle(
   roleTools.add('systems_budget_reference');
   roleTools.add('orbit_scenario_reference');
   roleTools.add('engineering_provenance_reference');
+  roleTools.add('fleet_engineering_readiness');
   const allowedNames = [...roleTools].filter((name) => SAFE_NATIVE_TOOLS.has(name));
   const tools = allowedNames.map((name) => DEFINITIONS[name]);
 
@@ -512,6 +522,10 @@ export function buildNativeAgentToolBundle(
       case 'science_curriculum': {
         assertNoArguments(name, argumentsValue);
         return boundedJson({ evidenceClass: 'curated_reference_index', status: 'LEARNING_PATH_NOT_MASTERY_CERTIFICATION', ...getScienceLearningCurriculum() });
+      }
+      case 'fleet_engineering_readiness': {
+        assertNoArguments(name, argumentsValue);
+        return boundedJson(buildUnifiedFleetReadinessRegister());
       }
       case 'fleet_registry': {
         assertNoArguments(name, argumentsValue);
