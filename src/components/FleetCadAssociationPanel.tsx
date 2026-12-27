@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { assessFleetCadAssociation, type FleetCadAssociationAssessment, type FleetCadAssociationInput } from '../shared/fleetCadAssociation';
 import type { CadRevisionManifest } from '../shared/cadRevisionTraceability';
 import { calculateCadModelSha256 } from '../utils/spacecraftCad';
@@ -35,6 +35,8 @@ export function FleetCadAssociationPanel({ modelName, modelData, vesselId }: Pro
   const [assessment, setAssessment] = useState<FleetCadAssociationAssessment | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => { setAssessment(null); setMessage(''); }, [modelName, modelData, vesselId]);
 
   const downloadTemplate = async () => {
     if (!modelData || !modelName || !vesselId) return;
