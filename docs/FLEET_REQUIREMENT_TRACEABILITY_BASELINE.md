@@ -1,0 +1,19 @@
+# Fleet requirement traceability baseline
+
+## Scope
+
+The requirement baseline creates 14 stable engineering requirement shells for each of the six Aegis-Yard vessel records: 84 total. Domains cover identity, geometry, mass, crew, propulsion, electrical power, thermal control, communications, structures/loads, CAD revision, life support, radiation protection, mission profile and verification.
+
+## Status and controls
+
+- All 84 records start at `needs-evidence`, with empty evidence references and `sourceBasis: hypothesis`.
+- No record is marked verified. The baseline does not infer actual requirements or acceptance values from illustrative calculator defaults.
+- Each requirement includes a verification method and a draft acceptance criterion that must be tailored and approved by the project engineering authority.
+- Evidence references require HTTPS, SHA-256, evidence class and revision metadata.
+- Defect records have stable vessel/requirement links, severity and open/contained/awaiting-review states.
+- Review records require two distinct reviewer identifiers, evidence references and rationale. The data shape explicitly does not authenticate those identities.
+- This is an in-memory/static baseline only. No durable review history, access control or authenticated reviewer identity is wired. Agents must not mark requirements verified or close defects.
+
+## Release boundary
+
+A requirement may only progress after project-specific acceptance criteria, revision-bound evidence, independent human review and authenticated audit storage are implemented. A successful schema validation is not a design verification, safety approval, or flight-readiness statement.
