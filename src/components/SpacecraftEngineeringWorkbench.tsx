@@ -50,7 +50,7 @@ export function SpacecraftEngineeringWorkbench() {
   const [frequencyMHz, setFrequencyMHz] = useState(8400);
   const [distanceKm, setDistanceKm] = useState(1000000);
   const [lossDb, setLossDb] = useState(3);
-  const [sensitivityDbm, setSensitivityDbm] = useState(-120);
+  const [sensitivityDbm, setSensitivityDbm] = useState(-120);\n  const [exportError, setExportError] = useState('');
 
   const mass = useMemo(() => calculate(() => calculateMassProperties(massElements)), [massElements]);
   const propulsion = useMemo(() => calculate(() => estimateIdealDeltaV(dryMassKg, initialMassKg, specificImpulseS)), [dryMassKg, initialMassKg, specificImpulseS]);
@@ -60,6 +60,28 @@ export function SpacecraftEngineeringWorkbench() {
 
   const updateMass = (index: number, patch: Partial<MassElement> & { centreOfMassMm?: Partial<MassElement['centreOfMassMm']> }) => setMassElements((items) => items.map((item, i) => i === index ? { ...item, ...patch, centreOfMassMm: { ...item.centreOfMassMm, ...patch.centreOfMassMm } } : item));
   const updateLoad = (index: number, patch: Partial<PowerLoad>) => setLoads((items) => items.map((item, i) => i === index ? { ...item, ...patch } : item));
+
+  const downloadTradeStudyReport = () => {
+    try {
+      const report = createEngineeringTradeStudyReport({
+        massElements,
+        propulsion: { dryMassKg, initialMassKg, specificImpulseS },
+        power: { generationW, reserveFraction, loads },
+        thermal: { heatDissipationW: heatW, radiatorTemperatureK: radiatorK, environmentTemperatureK: environmentK, emissivity },
+        communications: { transmitPowerDbm: txDbm, transmitGainDbi: txGain, receiveGainDbi: rxGain, frequencyMHz, distanceKm, systemLossDb: lossDb, receiverSensitivityDbm: sensitivityDbm },
+      });
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'AETHER-WARP-ENGINEERING-TRADE-STUDY.json';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setExportError('');
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Could not create the engineering report.');
+    }
+  };
 
   return <section className="space-y-3" aria-label="Spacecraft engineering calculations">
     <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/20 p-3">
@@ -103,6 +125,12 @@ export function SpacecraftEngineeringWorkbench() {
       <ErrorLine result={link}/>{link.value && <div className="mt-2 grid grid-cols-2 gap-2"><Output label="Free-space path loss" value={`${link.value.freeSpacePathLossDb.toFixed(2)} dB`}/><Output label="Received power" value={`${link.value.receivedPowerDbm.toFixed(2)} dBm`}/><Output label="Link margin" value={`${link.value.linkMarginDb.toFixed(2)} dB`}/></div>}
       <p className="mt-1 text-[8px] text-slate-500">Free-space only; atmosphere, pointing, bandwidth/noise and coding are not modelled.</p>
     </details>
+    <div className="rounded-lg border border-cyan-900/60 p-3">
+      <p className="text-[10px] font-semibold text-slate-200">Engineering evidence package</p>
+      <p className="mt-1 text-[9px] text-slate-400">Export all five input sets and calculated outputs in one versioned JSON snapshot. The report is explicitly marked HYPOTHESIS until sourced data and independent review are attached.</p>
+      <button type="button" disabled={Boolean(mass.error || propulsion.error || power.error || thermal.error || link.error)} onClick={downloadTradeStudyReport} className="mt-2 w-full rounded border border-cyan-700 bg-cyan-500/10 px-3 py-2 text-[10px] font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">Export engineering trade-study JSON</button>
+      {exportError && <p role="alert" className="mt-2 text-[9px] text-rose-300">{exportError}</p>}
+    </div>
     <p className="text-[9px] leading-relaxed text-amber-200">Results are editable concept trade studies, not certified spacecraft design values. Inputs must be replaced with traceable engineering data and independently reviewed before design decisions.</p>
   </section>;
 }
