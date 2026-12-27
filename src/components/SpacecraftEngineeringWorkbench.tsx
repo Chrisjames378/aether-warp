@@ -50,7 +50,8 @@ export function SpacecraftEngineeringWorkbench() {
   const [frequencyMHz, setFrequencyMHz] = useState(8400);
   const [distanceKm, setDistanceKm] = useState(1000000);
   const [lossDb, setLossDb] = useState(3);
-  const [sensitivityDbm, setSensitivityDbm] = useState(-120);\n  const [exportError, setExportError] = useState('');
+  const [sensitivityDbm, setSensitivityDbm] = useState(-120);
+  const [exportError, setExportError] = useState('');
 
   const mass = useMemo(() => calculate(() => calculateMassProperties(massElements)), [massElements]);
   const propulsion = useMemo(() => calculate(() => estimateIdealDeltaV(dryMassKg, initialMassKg, specificImpulseS)), [dryMassKg, initialMassKg, specificImpulseS]);
