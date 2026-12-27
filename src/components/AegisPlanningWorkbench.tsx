@@ -19,11 +19,18 @@ export function AegisPlanningWorkbench({ isOpen, onClose }: AegisPlanningWorkben
   const [costPerKg, setCostPerKg] = useState('0');
   const [contingencyPct, setContingencyPct] = useState('20');
   const vessel = AEGIS_YARD_FLEET.find((item) => item.id === vesselId) ?? AEGIS_YARD_FLEET[0];
-  const plan = useMemo(() => vessel ? createEngineeringPlan(vessel, {
-    ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS,
-    costPerKgUsd: Number(costPerKg),
-    contingencyPct: Number(contingencyPct),
-  }) : null, [vessel, costPerKg, contingencyPct]);
+  const plan = useMemo(() => {
+    if (!vessel) return null;
+    try {
+      return createEngineeringPlan(vessel, {
+        ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS,
+        costPerKgUsd: Number(costPerKg),
+        contingencyPct: Number(contingencyPct),
+      });
+    } catch {
+      return null;
+    }
+  }, [vessel, costPerKg, contingencyPct]);
 
   if (!isOpen) return null;
 
@@ -83,6 +90,7 @@ export function AegisPlanningWorkbench({ isOpen, onClose }: AegisPlanningWorkben
               </label>
             </div>
 
+            {!plan && <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-200">Check the cost and contingency inputs. Cost per kg must be non-negative and contingency must be between 0 and 100.</p>}
             <div className="rounded-xl border border-slate-800 bg-[#0c1525] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
