@@ -33,3 +33,11 @@ A requirement may only progress after project-specific acceptance criteria, revi
 - The helper accepts only two server-verified Supabase workspace identities, requires distinct user UUIDs, requires operator/admin roles, and checks that the recorded reviewer IDs match those identities in the same order.
 - It also invokes the scoped evidence validator, so every review source must resolve to exactly one registered record for the same vessel and requirement.
 - Security boundary: the helper is not yet wired into an HTTP review-submission endpoint or durable audit store. Callers must obtain each identity by independently verifying a separate Supabase access token with `verifySupabaseAccessToken`; never pass client-supplied identity objects. Until endpoint integration and persistence are complete, existing review records remain self-attested.
+
+
+### Independent token verification helper
+
+- Extended `server/engineeringReviewAuth.ts` with `authenticateAndValidateIndependentReview`.
+- The helper rejects identical or missing access tokens, performs two separate fresh Supabase Auth `/auth/v1/user` lookups, and fails closed if either lookup fails.
+- Only the two returned server-verified identities are passed into the reviewer-role, distinct-user, ordered-ID and scoped-evidence checks.
+- The helper is a validation primitive, not a deployed review endpoint. It does not itself persist records, authenticate the HTTP caller, prevent replay, or create an immutable audit trail. Do not treat a successful validation result as a saved review.
