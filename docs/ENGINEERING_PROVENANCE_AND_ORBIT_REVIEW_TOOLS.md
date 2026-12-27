@@ -31,3 +31,13 @@ Exports do not add ephemerides, forces or missing physical models. A sampled exp
 `tests/engineeringProvenanceAndOrbitTools.test.ts` covers canonicalization, retraction transitions, CAD byte/digest matching, scenario bounds and JSON/CSV export caps. CI on the exact branch head remains the required validation gate.
 
 No live Supabase schema change, credential update, paid service activation, production deployment or merge is included. Cryosleep remains `not-demonstrated`.
+
+
+## Specialist-agent access
+
+All registered specialist roles receive two additional bounded, read-only native tools:
+
+- `orbit_scenario_reference` returns a fixed Earth-like illustrative sensitivity run and its assumptions/limitations. It accepts no model-supplied parameters, preventing an agent from silently changing the reference scenario.
+- `engineering_provenance_reference` returns the evidence and CAD provenance policy. It cannot authenticate sources, change source status, approve safety, or mutate CAD files.
+
+The existing science curriculum remains the first learning reference for science tasks. Agents must still use current primary research/authoritative sources when available and disclose when live research is unavailable. Tool access is not a provider-availability guarantee or a claim of agent mastery.
