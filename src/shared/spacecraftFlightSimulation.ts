@@ -1,8 +1,10 @@
 /**
- * One-dimensional constant-thrust vacuum burn simulator.
+ * One-dimensional constant-thrust vacuum burn interval simulator.
  * Concept trade-study only: excludes gravity, drag, steering, staging and engine transients.
  */
 const G0 = 9.80665;
+const SPEED_OF_LIGHT_M_PER_S = 299_792_458;
+const NEWTONIAN_SPEED_LIMIT_M_PER_S = SPEED_OF_LIGHT_M_PER_S * 0.01;
 
 export interface FlightSimulationInput {
   dryMassKg: number;
@@ -51,6 +53,7 @@ export function simulateConstantThrustFlight(input: FlightSimulationInput): Flig
   positive(burnDurationS, 'burnDurationS');
   positive(timeStepS, 'timeStepS');
   nonNegative(initialVelocity, 'initialVelocityMPerS');
+  if (initialVelocity >= NEWTONIAN_SPEED_LIMIT_M_PER_S) throw new RangeError('Initial speed is outside this Newtonian simulator range (must be below 1% of light speed).');
   if (burnDurationS > 7 * 24 * 60 * 60) throw new RangeError('burnDurationS cannot exceed seven days in this interactive simulator.');
   if (timeStepS > 60) throw new RangeError('timeStepS cannot exceed 60 seconds.');
   const initialMassKg = dryMassKg + propellantMassKg;
@@ -86,6 +89,7 @@ export function simulateConstantThrustFlight(input: FlightSimulationInput): Flig
     maxAcceleration = Math.max(maxAcceleration, acceleration);
     steps += 1;
   }
+  if (velocity >= NEWTONIAN_SPEED_LIMIT_M_PER_S) throw new RangeError('Predicted speed reaches the 1% light-speed model boundary; use a relativistic flight model.');
   const finalMassKg = Math.max(dryMassKg, initialMassKg - propellantUsed);
   const deltaVMPerS = velocity - initialVelocity;
   const values = [finalMassKg, propellantUsed, velocity, distance, deltaVMPerS, maxAcceleration, elapsed];
