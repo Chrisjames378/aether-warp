@@ -3075,7 +3075,7 @@ async function startServer() {
               ? 'Public-host verified HTTPS alert & milestone delivery armed across configured channels.'
               : 'Add TERMUX_WEBHOOK_URL, DISCORD_WEBHOOK_URL, or SLACK_WEBHOOK_URL in Settings -> Secrets.',
         },
-integration billing item      ];
+      ];
 
       const checkedAt = new Date().toISOString();
       const healthItems = items.map((item) => {
