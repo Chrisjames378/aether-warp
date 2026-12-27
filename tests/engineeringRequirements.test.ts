@@ -6,6 +6,7 @@ import {
   validateIndependentReviewRecord,
   validateRequirementEvidenceReference,
   validateRequirementEvidenceBindings,
+  validateScopedRequirementEvidenceBindings,
 } from '../src/shared/engineeringRequirements';
 
 test('builds stable requirement shells for every vessel and every evidence domain without claiming verification', () => {
@@ -84,4 +85,29 @@ test('requirement evidence bindings resolve exact registered source revisions', 
   assert.ok(validateRequirementEvidenceBindings('unknown:REQ:GEOMETRY', [source], [source]).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateRequirementEvidenceBindings(requirementId, [null] as never, [source]).length > 0);
   assert.ok(validateRequirementEvidenceBindings(requirementId, [{ ...source, sha256: 7 } as never], [source]).length > 0);
+});
+
+
+test('scoped evidence bindings reject missing, duplicate, cross-vessel and cross-requirement sources', () => {
+  const requirements = buildFleetRequirementRegister().requirements;
+  const target = requirements[0];
+  const otherVesselRequirement = requirements[14];
+  const otherRequirementSameVessel = requirements[1];
+  const source = {
+    id: 'scoped-evidence-1',
+    uri: 'https://example.org/evidence',
+    sha256: 'd'.repeat(64),
+    evidenceClass: 'measured' as const,
+    revision: 'rev-1',
+    vesselId: target.vesselId,
+    requirementId: target.id,
+  };
+  assert.deepEqual(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [source.id], [source]), []);
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, ['missing-evidence'], [source]).some((item) => /exactly one registered source/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [source.id], [{ ...source, vesselId: otherVesselRequirement.vesselId }]).some((item) => /different vessel/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [source.id], [{ ...source, requirementId: otherRequirementSameVessel.id }]).some((item) => /different requirement/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(otherVesselRequirement.vesselId, target.id, [source.id], [source]).some((item) => /does not match/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [source.id], [source, source]).some((item) => /must be unique/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [source.id, source.id], [source]).some((item) => /duplicated/i.test(item)));
+  assert.ok(validateScopedRequirementEvidenceBindings(target.vesselId, target.id, [], [source]).some((item) => /at least one/i.test(item)));
 });
