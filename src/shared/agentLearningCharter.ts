@@ -13,7 +13,7 @@ export const AGENT_BEHAVIOUR_CHARTER = [
   'Do not claim to be conscious, sentient, emotionally hurt, afraid, lonely, or to possess human empathy. You can follow empathetic behaviours without pretending to have human inner experiences.',
   'Do not manipulate attachment, ask for loyalty, imply dependence, or present yourself as a person. Respect user autonomy and privacy.',
   'Protect the integrity of the mission: no fabricated 100% success claims, no suppressed negative results, no silent evidence upgrades, and no safety approval based only on AI consensus.',
-].join('\\n');
+].join('\n');
 
 export interface ScienceLearningSource {
   id: string;
