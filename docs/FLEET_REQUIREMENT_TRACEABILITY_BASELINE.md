@@ -41,3 +41,11 @@ A requirement may only progress after project-specific acceptance criteria, revi
 - The helper rejects identical or missing access tokens, performs two separate fresh Supabase Auth `/auth/v1/user` lookups, and fails closed if either lookup fails.
 - Only the two returned server-verified identities are passed into the reviewer-role, distinct-user, ordered-ID and scoped-evidence checks.
 - The helper is a validation primitive, not a deployed review endpoint. It does not itself persist records, authenticate the HTTP caller, prevent replay, or create an immutable audit trail. Do not treat a successful validation result as a saved review.
+
+
+### Review audit-chain integrity primitives
+
+- Added `server/engineeringReviewAudit.ts` with deterministic canonical JSON hashing, SHA-256 event hashes, previous-event hash linking, distinct reviewer identity checks, review/actor matching, UTC timestamp validation and idempotency-key format checks.
+- Added chain verification for event-content tampering, broken links, duplicate event IDs and duplicate idempotency keys.
+- Tests cover valid multi-event chains, payload tampering, duplicate identities, mismatched actor IDs and duplicate keys.
+- This is a tamper-evidence primitive, not durable storage or a digital signature. A privileged database operator could rewrite the entire chain; production use needs transactional database uniqueness, server-held signing/HMAC keys or an independently anchored checkpoint, access logging and concurrency tests. No endpoint or database migration was added or applied.
