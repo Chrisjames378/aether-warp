@@ -165,6 +165,7 @@ test('every specialist can access the curated science curriculum and its source 
     assert.ok(bundle.tools.some((tool) => tool.name === 'systems_budget_reference'), role + ' has systems budget reference access');
     assert.ok(bundle.tools.some((tool) => tool.name === 'orbit_scenario_reference'), role + ' has orbital sensitivity access');
     assert.ok(bundle.tools.some((tool) => tool.name === 'engineering_provenance_reference'), role + ' has provenance policy access');
+    assert.ok(bundle.tools.some((tool) => tool.name === 'fleet_engineering_readiness'), role + ' has fleet engineering readiness access');
     const curriculum = await bundle.execute('science_curriculum', {}) as {
       status: string;
       sources: Array<{ id: string; url: string }>;
@@ -255,4 +256,32 @@ test('specialists receive bounded read-only orbital sensitivity and provenance p
   }
   const bundle = buildNativeAgentToolBundle(context('Cryosleep Red-Team'));
   await assert.rejects(bundle.execute('orbit_scenario_reference', { duration: 99 }), /does not accept arguments/);
+});
+
+
+test('all 23 specialist roles can read the same bounded fleet engineering evidence-gap register', async () => {
+  let baseline: string | null = null;
+  for (const role of AGENT_ROLES) {
+    const bundle = buildNativeAgentToolBundle(context(role));
+    const result = await bundle.execute('fleet_engineering_readiness', {}) as {
+      status: string;
+      vesselCount: number;
+      totalEvidenceDomains: number;
+      missingDomainCount: number;
+      vessels: Array<{ overallStatus: string; missingDomains: number }>;
+      interpretation: string;
+    };
+    assert.equal(result.status, 'EVIDENCE_GAP_REGISTER_NOT_DESIGN_APPROVAL');
+    assert.equal(result.vesselCount, 6);
+    assert.equal(result.totalEvidenceDomains, 14);
+    assert.equal(result.missingDomainCount, 60);
+    assert.ok(result.vessels.every((vessel) => vessel.overallStatus === 'conceptual-record-only'));
+    assert.ok(result.vessels.every((vessel) => vessel.missingDomains === 10));
+    assert.match(result.interpretation, /No readiness percentage/);
+    const serialized = JSON.stringify(result);
+    if (baseline === null) baseline = serialized;
+    else assert.equal(serialized, baseline, 'all roles must receive the same canonical fleet register');
+  }
+  const bundle = buildNativeAgentToolBundle(context('Director'));
+  await assert.rejects(bundle.execute('fleet_engineering_readiness', { vesselId: 'av-01' }), /does not accept arguments/);
 });
