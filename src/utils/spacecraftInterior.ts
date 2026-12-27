@@ -422,11 +422,18 @@ export function screenCadInteriorWalkableBounds(
     - Math.max(walkableBounds.min[axis], assemblyBounds.min[axis]),
   ));
   const walkableSize = axes.map((axis) => walkableBounds.max[axis] - walkableBounds.min[axis]);
+  // Use a per-axis linear tolerance to detect separation. Comparing a volume
+  // against tolerance cubed incorrectly classified thin, real intersections
+  // as wholly outside when tolerance was larger than one axis of overlap.
+  const separatedAxes = overlapSize.filter((size) => size <= tolerance).length;
   const overlapVolumeUnits3 = overlapSize[0] * overlapSize[1] * overlapSize[2];
   const walkableVolumeUnits3 = walkableSize[0] * walkableSize[1] * walkableSize[2];
+  if (!Number.isFinite(overlapVolumeUnits3) || !Number.isFinite(walkableVolumeUnits3)) {
+    throw new Error('Walkable bounds volume exceeds the supported numeric range.');
+  }
   const status = outsideAxes.length === 0
     ? 'inside-assembly-envelope'
-    : overlapVolumeUnits3 <= tolerance ** 3
+    : separatedAxes > 0
       ? 'outside-assembly-envelope'
       : 'partially-outside-assembly-envelope';
   return { status, outsideAxes: [...outsideAxes], overlapVolumeUnits3, walkableVolumeUnits3 };
