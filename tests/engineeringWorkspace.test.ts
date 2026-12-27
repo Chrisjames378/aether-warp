@@ -58,4 +58,8 @@ test('shared record guard rejects malformed identity, schema and dimensions', ()
     dimensionsM: { ...valid.dimensionsM, beam: 0 },
   }), false);
   assert.equal(isEngineeringVesselRecord({ ...valid, evidenceClass: 'approved' }), false);
+  assert.equal(isEngineeringVesselRecord({
+    ...valid,
+    massBreakdownKg: { ...valid.massBreakdownKg!, dry: 1 },
+  }), false);
 });
