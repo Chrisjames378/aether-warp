@@ -153,3 +153,31 @@ test('interior manifest model binding validates exact filename, byte length and 
     modelBinding: { fileName: 'ship.glb', byteLength: 0, sha256: 'bad', digestAlgorithm: 'SHA-256' },
   }), /filename, positive byte length and SHA-256/);
 });
+
+
+test('room visibility isolates mapped meshes while preserving unmapped components', async () => {
+  const { resolveCadInteriorRoomVisibility } = await import('../src/utils/spacecraftInterior');
+  const metadata = validateCadInteriorMetadata(sample);
+  assert.deepEqual(resolveCadInteriorRoomVisibility(metadata, 'crew-quarters', [
+    { path: 'Habitation / Crew quarters' },
+    { path: 'Habitation / Galley' },
+    { path: 'Hull / Frame 01' },
+  ]), {
+    roomId: 'crew-quarters',
+    visibleMeshPaths: ['Habitation / Crew quarters'],
+    hiddenMeshPaths: ['Habitation / Galley'],
+    missingMeshPaths: [],
+    unmappedMeshPaths: ['Hull / Frame 01'],
+  });
+  assert.deepEqual(resolveCadInteriorRoomVisibility(metadata, 'galley', [
+    { path: 'Habitation / Crew quarters' },
+    { path: 'Hull / Frame 01' },
+  ]), {
+    roomId: 'galley',
+    visibleMeshPaths: [],
+    hiddenMeshPaths: ['Habitation / Crew quarters'],
+    missingMeshPaths: ['Habitation / Galley'],
+    unmappedMeshPaths: ['Hull / Frame 01'],
+  });
+  assert.equal(resolveCadInteriorRoomVisibility(metadata, 'unknown-room', []), null);
+});
