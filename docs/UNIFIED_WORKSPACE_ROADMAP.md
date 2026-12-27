@@ -28,7 +28,7 @@ The finished product is one coherent application and one landing page, not three
 
 ## Integration sequence
 
-1. **Workspace shell:** common navigation, module registry, route ownership, responsive layout and shared project context.
+1. **Workspace shell:** common navigation, module registry, route ownership, responsive layout and shared project context. Shared schema-v1 vessel contract and Aegis-Yard source adapter are now implemented and covered by tests.
 2. **Fleet Lab parity:** verify the integrated route, registry and six-vessel catalogue; restore production route only through an approved release.
 3. **Aegis capability inventory:** completed source audit in `docs/AEGIS_YARD_MIGRATION_AUDIT.md`; map reusable modules versus host duplicates and Firebase/AI boundaries.
 4. **Shared engineering contracts:** normalize spacecraft, component, CAD asset, analysis, schedule, cost, risk and evidence schemas.
