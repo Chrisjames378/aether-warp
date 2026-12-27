@@ -119,7 +119,17 @@ export type AgentRole =
   | 'Materials Scientist'
   | 'Flight Ops Surgeon'
   | 'Interstellar Diplomat'
-  | 'Fleet Safety Officer';
+  | 'Fleet Safety Officer'
+  | 'Cryobiology Research'
+  | 'Organ Preservation Engineer'
+  | 'Rewarming Systems Engineer'
+  | 'Radiation Biology Specialist'
+  | 'Life Support Reliability Engineer'
+  | 'Cryosleep Red-Team'
+  | 'Orbital Mechanics Specialist'
+  | 'Propulsion & Fuel Analyst'
+  | 'Spacecraft Systems Integrator'
+  | 'CAD Manufacturing Engineer';
 
 export const AGENT_ROLES: AgentRole[] = [
   'Mission Planner',
@@ -135,6 +145,16 @@ export const AGENT_ROLES: AgentRole[] = [
   'Flight Ops Surgeon',
   'Interstellar Diplomat',
   'Fleet Safety Officer',
+  'Cryobiology Research',
+  'Organ Preservation Engineer',
+  'Rewarming Systems Engineer',
+  'Radiation Biology Specialist',
+  'Life Support Reliability Engineer',
+  'Cryosleep Red-Team',
+  'Orbital Mechanics Specialist',
+  'Propulsion & Fuel Analyst',
+  'Spacecraft Systems Integrator',
+  'CAD Manufacturing Engineer',
 ];
 
 export const AGENT_ROLE_METADATA: Record<
