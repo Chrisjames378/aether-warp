@@ -73,6 +73,8 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 **Status: CI and database hardening improved; application-wide security gate remains open.**
 
 - GitHub CI includes TypeScript validation, full test suite and Vite production build.
+- Added conservative HTTP response headers (`nosniff`, frame denial, strict referrer policy, restrictive browser permissions), per-request trace IDs, API `no-store` caching and disabled Express fingerprinting. These are defence-in-depth only; they do not replace identity-backed API/WebSocket authorization.
+- Corrected the realtime readiness probe so it checks whether the HTTP listener is actually listening rather than relying on the always-true `WebSocketServer.clients.size >= 0` expression.
 - Latest verified UI integration head: `3e1ae7275e81ced8487909ba239ef38958e94ef8`.
 - Its pull-request workflow completed successfully: 385 tests passed, 0 failed; TypeScript passed; Vite build passed.
 - Manual review found that `server/apiRoutePolicy.ts` is a route classification inventory, not proof that every Express route and WebSocket is protected by runtime identity/authorization. A complete identity-backed server/API/WebSocket enforcement pass is still required before public release.
