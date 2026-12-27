@@ -13,6 +13,7 @@ import {
   computeSpacecraftEngineering,
 } from '../src/utils/warpPhysics';
 import { AGENT_TOOL_ALLOWLISTS } from './agentMemory';
+import { getScienceLearningCurriculum } from '../src/shared/agentLearningCharter';
 import { ALL_MANAGED_PROVIDERS } from './providerConfig';
 import { providerResilience } from './resilience';
 
@@ -90,6 +91,7 @@ const SAFE_NATIVE_TOOLS = new Set([
   'circuit_health',
   'telemetry_history',
   'fleet_registry',
+  'science_curriculum',
 ]);
 
 const DEFINITIONS: Record<string, NativeToolSchema> = {
@@ -178,6 +180,15 @@ const DEFINITIONS: Record<string, NativeToolSchema> = {
     type: 'function',
     name: 'telemetry_history',
     description: 'Read a bounded summary of recent local simulation telemetry history.',
+    parameters: {
+      type: 'object', properties: {}, required: [], additionalProperties: false,
+    },
+    strict: true,
+  },
+  science_curriculum: {
+    type: 'function',
+    name: 'science_curriculum',
+    description: 'Read the shared, source-linked science curriculum and responsible research standards. Use it to identify learning objectives and authoritative starting references; it is a syllabus, not proof of mastery or a substitute for current primary research.',
     parameters: {
       type: 'object', properties: {}, required: [], additionalProperties: false,
     },
@@ -371,6 +382,10 @@ export function buildNativeAgentToolBundle(
           },
           latest: history[history.length - 1],
         });
+      }
+      case 'science_curriculum': {
+        assertNoArguments(name, argumentsValue);
+        return boundedJson({ evidenceClass: 'curated_reference_index', status: 'LEARNING_PATH_NOT_MASTERY_CERTIFICATION', ...getScienceLearningCurriculum() });
       }
       case 'fleet_registry': {
         assertNoArguments(name, argumentsValue);
