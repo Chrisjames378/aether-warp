@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   signEngineeringReviewAuditCheckpoint,
   verifyEngineeringReviewAuditCheckpoint,
+  verifyEngineeringReviewAuditCheckpointWithTrustStore,
 } from '../server/engineeringReviewCheckpoint';
 
 const payload = {
@@ -42,4 +43,32 @@ test('audit checkpoint refuses malformed metadata and non-Ed25519 keys', () => {
   }, pair.publicKey), false);
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
   assert.throws(() => signEngineeringReviewAuditCheckpoint(payload, rsa.privateKey), /Ed25519/i);
+});
+
+test('trust store verifies only the matching active key and declared validity window', () => {
+  const pair = generateKeyPairSync('ed25519');
+  const checkpoint = signEngineeringReviewAuditCheckpoint(payload, pair.privateKey);
+  const trusted = {
+    keyId: payload.keyId,
+    publicKey: pair.publicKey,
+    validFrom: '2026-01-01T00:00:00.000Z',
+    validUntil: '2027-01-01T00:00:00.000Z',
+  };
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [trusted]), true);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
+    ...trusted, validFrom: '2027-01-01T00:00:00.000Z',
+  }]), false);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
+    ...trusted, revokedAt: '2026-12-01T00:00:00.000Z',
+  }]), false);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [trusted, trusted]), false);
+});
+
+test('trust store rejects unknown keys and malformed key records', () => {
+  const pair = generateKeyPairSync('ed25519');
+  const checkpoint = signEngineeringReviewAuditCheckpoint(payload, pair.privateKey);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, []), false);
+  assert.equal(verifyEngineeringReviewAuditCheckpointWithTrustStore(checkpoint, [{
+    keyId: payload.keyId, publicKey: pair.publicKey, validFrom: 'invalid',
+  }]), false);
 });
