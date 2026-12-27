@@ -16,6 +16,7 @@ import { AGENT_TOOL_ALLOWLISTS } from './agentMemory';
 import { getScienceLearningCurriculum } from '../src/shared/agentLearningCharter';
 import { ALL_MANAGED_PROVIDERS } from './providerConfig';
 import { providerResilience } from './resilience';
+import { calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget, calculateRadiatorArea, calculateRadioLinkBudget } from '../src/shared/spacecraftSystemsBudgets';
 
 export type NativeToolSchema = {
   type: 'function';
@@ -92,6 +93,7 @@ const SAFE_NATIVE_TOOLS = new Set([
   'telemetry_history',
   'fleet_registry',
   'science_curriculum',
+  'systems_budget_reference',
 ]);
 
 const DEFINITIONS: Record<string, NativeToolSchema> = {
@@ -185,6 +187,13 @@ const DEFINITIONS: Record<string, NativeToolSchema> = {
     },
     strict: true,
   },
+  systems_budget_reference: {
+    type: 'function',
+    name: 'systems_budget_reference',
+    description: 'Run a deterministic, illustrative mass, propulsion, electrical power, radiator and RF-link budget scenario. Outputs are assumptions-based trade-study calculations, not verified Aegis vehicle data or qualified hardware performance.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    strict: true,
+  },
   science_curriculum: {
     type: 'function',
     name: 'science_curriculum',
@@ -239,6 +248,7 @@ export function buildNativeAgentToolBundle(
 ): NativeAgentToolBundle {
   const roleTools = new Set(AGENT_TOOL_ALLOWLISTS[context.role] ?? []);
   roleTools.add('fleet_registry');
+  roleTools.add('systems_budget_reference');
   const allowedNames = [...roleTools].filter((name) => SAFE_NATIVE_TOOLS.has(name));
   const tools = allowedNames.map((name) => DEFINITIONS[name]);
 
@@ -381,6 +391,57 @@ export function buildNativeAgentToolBundle(
             maxHawkingBubbleTempK: Math.max(...temperatures),
           },
           latest: history[history.length - 1],
+        });
+      }
+      case 'systems_budget_reference': {
+        assertNoArguments(name, argumentsValue);
+        const mass = calculateMassBudget({
+          structureKg: 42_600, propulsionDryKg: 5_000, propellantKg: 31_400,
+          powerKg: 2_000, thermalKg: 1_500, avionicsKg: 800,
+          lifeSupportKg: 1_200, payloadKg: 8_500, crewKg: 900,
+          reserveFraction: 0.15,
+        });
+        const propulsion = calculatePropulsionBudget({
+          dryMassKg: mass.dryMassKg, payloadMassKg: 0, propellantMassKg: 31_400,
+          specificImpulseS: 450, thrustN: 250_000,
+        });
+        const power = calculatePowerBudget({
+          generationW: 5_000, reserveFraction: 0.2,
+          loads: [
+            { id: 'avionics', name: 'Avionics', peakW: 900, dutyCycle: 1 },
+            { id: 'life-support', name: 'Life support', peakW: 2_000, dutyCycle: 1 },
+            { id: 'thermal', name: 'Thermal control', peakW: 1_800, dutyCycle: 0.7 },
+            { id: 'communications', name: 'Communications', peakW: 1_200, dutyCycle: 0.25 },
+          ],
+        });
+        const radiator = calculateRadiatorArea({
+          rejectedHeatW: 12_000, emissivity: 0.9, radiatorTemperatureK: 350,
+          sinkTemperatureK: 3, viewFactor: 0.8,
+        });
+        const radio = calculateRadioLinkBudget({
+          frequencyHz: 8.4e9, rangeM: 1.5e11, transmitPowerW: 50,
+          transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4,
+          bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10,
+        });
+        return boundedJson({
+          evidenceClass: 'derived',
+          status: 'ILLUSTRATIVE_ASSUMPTION_BASED_TRADE_STUDY',
+          inputs: {
+            massKg: 'structure 42600; propulsion dry 5000; propellant 31400; power 2000; thermal 1500; avionics 800; life support 1200; payload 8500; crew 900',
+            massReserveFraction: 0.15,
+            propulsion: { specificImpulseS: 450, thrustN: 250000 },
+            power: { generationW: 5000, reserveFraction: 0.2, dutyCycleLoads: 'avionics 900W x100%; life support 2000W x100%; thermal 1800W x70%; communications 1200W x25%' },
+            radiator: { rejectedHeatW: 12000, emissivity: 0.9, radiatorTemperatureK: 350, sinkTemperatureK: 3, viewFactor: 0.8 },
+            radio: { frequencyHz: 8.4e9, rangeM: 1.5e11, transmitPowerW: 50, transmitGainDbi: 45, receiveGainDbi: 65, systemLossDb: 4, bandwidthHz: 1e6, noiseFigureDb: 2, requiredSnrDb: 10 },
+          },
+          results: { mass, propulsion, power, radiator, radio },
+          limitations: [
+            'Every input is illustrative and is not verified Aegis vessel data, a supplier specification or a qualified subsystem design.',
+            'Ideal rocket equation excludes gravity, drag, steering, staging, residuals and engine transients.',
+            'Average power does not establish coincident peak, battery, eclipse or fault-tolerance capability.',
+            'Radiator and RF calculations omit important geometry, environment, pointing, degradation and implementation effects.',
+            'No uncertainty distribution or independent validation is implied; replace assumptions with traceable configuration-controlled inputs before design decisions.',
+          ],
         });
       }
       case 'science_curriculum': {
