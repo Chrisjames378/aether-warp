@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { SpacecraftFlightSimulation } from './SpacecraftFlightSimulation';
 import { createEngineeringTradeStudyReport } from '../shared/engineeringTradeStudyReport';
 import {
   calculateMassProperties,
@@ -86,6 +87,7 @@ export function SpacecraftEngineeringWorkbench() {
   };
 
   return <section className="space-y-3" aria-label="Spacecraft engineering calculations">
+    <SpacecraftFlightSimulation />
     <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/20 p-3">
       <p className="text-[11px] font-semibold text-cyan-200">Engineering trade-study workbench</p>
       <p className="mt-1 text-[9px] leading-relaxed text-slate-400">Five live calculators. Initial values are illustrative scenario inputs, not measurements or values taken from the selected Aegis vessel. Edit them to match a sourced design and record evidence separately.</p>
