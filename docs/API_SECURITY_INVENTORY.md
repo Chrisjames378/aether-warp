@@ -85,13 +85,9 @@ These handlers currently have no general session/identity middleware visible at 
 - `POST /api/webhook/outbound`
 - `POST /api/mission/route-plan`
 
-### PayPal webhook verification
+## Billing scope
 
-- `POST /api/billing/paypal-webhook` now calls PayPal's official `/v1/notifications/verify-webhook-signature` endpoint using an OAuth client-credentials token before processing any subscription event.
-- Required server-only configuration: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`; `PAYPAL_ENVIRONMENT` selects `sandbox` or `live` (defaults to `live`). The webhook ID must be the registered webhook ID, not the app/client ID.
-- The handler fails closed: missing configuration returns 503, missing/invalid signature metadata returns 401, and PayPal API failures return 502. Subscription state is not updated unless PayPal responds with `verification_status: SUCCESS`.
-- The verifier uses fixed PayPal API hosts, bounded request timeouts, and validates required header values before making outbound calls. Unit tests use mocked responses; they do not prove live PayPal credentials, webhook registration, or end-to-end delivery.
-- A bounded 2,000-entry PayPal event-ID ledger is now stored alongside subscription state; duplicate event IDs are acknowledged without reapplying a subscription mutation. State write failure rolls back the in-memory change and returns 500 so PayPal can retry. This is local state-file persistence only: it is not a shared atomic ledger across serverless/multiple instances, and entries age out when the bounded history rolls. A shared durable idempotency store and sandbox end-to-end delivery tests remain required before production billing.
+PayPal, subscription billing and payment webhooks are not part of this engineering workspace. No payment provider credentials or billing endpoints should be configured. AI inference spend controls are separate operational safeguards and remain in scope.
 
 ## Required route policy before implementation
 
