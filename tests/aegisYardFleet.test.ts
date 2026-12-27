@@ -15,6 +15,9 @@ test('imports all six Aegis-Yard vessels into the shared engineering catalogue',
 
 test('Aegis-Yard CAD maturity labels are not treated as engineering evidence', () => {
   assert.ok(AEGIS_YARD_FLEET.every((vessel) => vessel.evidenceClass === 'hypothesis'));
+  assert.deepEqual(AEGIS_YARD_FLEET_SOURCE.map((vessel) => vessel.status), [
+    'Flight Spec', 'Active CAD', 'Active CAD', 'Prototype', 'Flight Spec', 'Concept',
+  ]);
   assert.equal(AEGIS_YARD_FLEET.find((vessel) => vessel.sourceId === 'av-01-kestrel')?.massKg, 82_500);
   assert.equal(AEGIS_YARD_FLEET.find((vessel) => vessel.sourceId === 'av-02-meridian')?.massKg, 282_400);
   assert.equal(AEGIS_YARD_FLEET.find((vessel) => vessel.sourceId === 'av-06-vesper')?.massKg, 685_000);
