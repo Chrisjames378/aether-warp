@@ -407,13 +407,6 @@ export interface ScienceGroundingRecord {
   fetchedAt: string;
 }
 
-export interface SubscriptionRecord {
-  status: 'ACTIVE' | 'PAUSED';
-  planId: string;
-  planName: string;
-  updatedAt: string;
-}
-
 export interface RoutingDecision {
   classifierModel: string;
   complexityTier: TaskComplexityTier;
@@ -479,7 +472,7 @@ export type IntegrationVerification = 'not-run' | 'passed' | 'failed';
 export interface IntegrationStatusItem {
   id: string;
   name: string;
-  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet' | 'Platform';
+  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'AI Fleet' | 'Platform';
   configured: boolean;
   mode: string;
   detail: string;
@@ -529,7 +522,6 @@ export interface MissionSnapshot {
   scienceGrounding: ScienceGroundingRecord | null;
   telemetry: WarpTelemetry;
   telemetryHistory: TelemetryHistoryPoint[];
-  activeSubscriptions: Record<string, SubscriptionRecord>;
   outreachDispatches: OutreachDispatchRecord[];
   customStars?: StarSystem[];
   spaceWeather?: SpaceWeatherSnapshot | null;
