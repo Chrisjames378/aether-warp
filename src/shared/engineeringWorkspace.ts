@@ -156,7 +156,7 @@ export function isEngineeringVesselRecord(value: unknown): value is EngineeringV
         - record.massKg
       ) <= Math.max(0.001, record.massKg * 1e-9)
     ))
-    && (record.crewCount === null || (Number.isSafeInteger(record.crewCount) && record.crewCount >= 0))
+    && (record.crewCount === null || (typeof record.crewCount === 'number' && Number.isSafeInteger(record.crewCount) && record.crewCount >= 0))
     && EVIDENCE_CLASSES.has(record.evidenceClass as EngineeringEvidenceClass)
     && typeof record.sourceTraceability === 'string'
     && record.sourceTraceability.trim().length > 0;
