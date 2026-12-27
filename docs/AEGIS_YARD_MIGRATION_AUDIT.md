@@ -56,6 +56,7 @@ The Aegis server exposes bot, fleet and AI routes. Do not mount its Express serv
 - Added `src/shared/engineeringWorkspace.ts` with schema-v1 `EngineeringVesselRecord`, explicit source-module/source-ID provenance, SI dimensions, evidence classification, and an Aegis-Yard adapter.
 - The adapter converts Aegis mass values from tonnes to kilograms deterministically, preserves the dry/propellant/payload breakdown, and requires an explicit evidence class rather than treating the Aegis design status as proof.
 - Added `src/shared/aegisYardFleet.ts` with a compact source-traceable import of all six Aegis vessels (Kestrel, Meridian, Helios, Boreal, Valence and Vesper). Original design-maturity labels are preserved, but all six remain `hypothesis` until independent evidence is attached and reviewed. Detailed decks/components and full 3D models remain in the source repository pending their module migrations.
+- Added `AegisFleetCatalogue` to the Aether-Warp console toolbar. The panel presents the six imported vessels, SI dimensions, mass breakdown, crew and explicit evidence boundary inside the host application.
 - Runtime validation checks stable identifiers, positive dimensions, finite non-negative mass, consistent mass breakdown totals, crew counts, and evidence class. Regression tests live in `tests/engineeringWorkspace.test.ts`.
 
 ## Current integration status
