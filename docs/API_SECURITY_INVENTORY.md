@@ -94,7 +94,7 @@ PayPal, subscription billing and payment webhooks are not part of this engineeri
 1. **Public** — health and deliberately minimized public status only.
 2. **Authenticated read** — private mission state, logs, exports, provider/integration details.
 3. **Operator write** — mission configuration, agent dispatch, model routing, schedules, flight controls, alert actions, imports/resets.
-4. **Admin/billing** — credentials, spend budgets, billing events, webhook configuration and administrative settings.
+4. **Admin/operations** — credentials, spend budgets, integration configuration and administrative settings.
 5. **Webhook** — provider-specific signature verification, replay/idempotency handling, bounded payloads and audit.
 
 Every route must be assigned one policy and tested. Default unknown routes to deny once the session architecture is ready.
@@ -106,7 +106,7 @@ Every route must be assigned one policy and tested. Default unknown routes to de
 3. Protect the WebSocket handshake using the same authenticated session and authorize subscriptions before sending any state.
 4. Protect all state-changing, provider-spend, outbound and private-read routes; keep explicit allowlist for public endpoints only.
 5. Replace per-process-only rate limiting with bounded shared or edge-enforced limits keyed by identity and IP; define behavior under store outage.
-6. Add durable webhook event-ID idempotency/replay protection and validate the full sandbox delivery lifecycle before accepting production billing events.
+6. Add provider-specific webhook signature verification and replay protection only when a non-payment integration requires it.
 7. Add tests for anonymous denial, role denial, cross-user isolation, CSRF, origin mismatch, WebSocket denial, replay, rate-limit exhaustion, and secret leakage.
 
 ## Safety boundary
