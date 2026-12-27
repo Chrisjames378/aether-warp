@@ -103,3 +103,35 @@ test('recovery preflight fails closed on empty backup inputs', () => {
   assert.equal(result.verifiedEventCount, 0);
   assert.equal(result.verifiedCheckpointCount, 0);
 });
+
+test('recovery separates local integrity from a mismatched independent anchor', () => {
+  const pair = generateKeyPairSync('ed25519');
+  const key = { keyId: 'recovery-key', publicKey: pair.publicKey, validFrom: '2026-01-01T00:00:00.000Z' };
+  const event = createEngineeringReviewAuditEvent({
+    eventId: '44444444-4444-4444-8444-444444444444', projectId, review,
+    actorIds: reviewerIds, occurredAt: '2026-12-28T00:00:00.000Z',
+    idempotencyKey: 'recovery-event-key-0001',
+  });
+  const checkpoint = signEngineeringReviewAuditCheckpoint({
+    version: 1, projectId, sequence: 1, chainHeadHash: event.eventHash,
+    issuedAt: '2026-12-28T00:01:00.000Z', keyId: key.keyId,
+  }, pair.privateKey);
+  const result = verifyEngineeringReviewAuditRecovery([event], [checkpoint], [key], {
+    sequence: 1, checkpointDigest: 'f'.repeat(64),
+  });
+  assert.equal(result.localIntegrityValid, true);
+  assert.equal(result.independentlyAnchored, false);
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => /does not match the independently stored/i.test(error)));
+});
+
+test('recovery preflight fails closed rather than throwing on malformed non-array inputs', () => {
+  const result = verifyEngineeringReviewAuditRecovery(
+    null as unknown as never,
+    undefined as unknown as never,
+    [] as never,
+  );
+  assert.equal(result.valid, false);
+  assert.equal(result.localIntegrityValid, false);
+  assert.equal(result.independentlyAnchored, false);
+});
