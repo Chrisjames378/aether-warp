@@ -16,7 +16,7 @@ export function AgentTrustStrip({ agentCount, cycleActive }: AgentTrustStripProp
       aria-label="Aether Warp platform and agent status"
       className="no-print border-b border-cyan-950/70 bg-gradient-to-r from-[#07111f] via-[#0b1425] to-[#101225] px-4 py-3 lg:px-6"
     >
-      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-7">
         <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-cyan-900/50 bg-slate-950/35 px-3 py-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
             <Sparkles className="h-4 w-4" />
