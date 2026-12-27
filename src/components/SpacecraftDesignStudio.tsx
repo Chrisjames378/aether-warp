@@ -720,7 +720,21 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
             <div className="border-t border-slate-800 pt-3"><label htmlFor="aether-scale" className="mb-2 block text-[11px] font-semibold text-slate-200">Drawing scale</label><select id="aether-scale" value={scale} onChange={(e) => setScale(Number(e.target.value))} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200">{SCALES.map((s) => <option key={s} value={s}>1:{s}</option>)}</select></div>
             <button onClick={() => { setBlueprints(true); setDrawing('top'); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-700/60 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-200"><Ruler className="h-4 w-4" />Open engineering blueprints</button>
             <div className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-[10px] leading-relaxed text-amber-200"><strong>Concept model — not certified CAD.</strong><br />Blueprints become true-to-scale engineering drawings after a dimensioned STEP/GLB/CAD model is imported and checked.</div>
-            <FleetCadAssociationPanel modelName={modelName} modelData={modelData} vesselId={selectedAegisVesselId} /><div className="border-t border-slate-800 pt-3"><SpacecraftEngineeringWorkbench /></div>
+            <FleetCadAssociationPanel
+              modelName={modelName}
+              modelData={modelData}
+              vesselId={selectedAegisVesselId}
+              geometry={geometryMetrics ? {
+                topology: geometryMetrics.topology,
+                enclosedVolumeUnits3: geometryMetrics.enclosedVolumeUnits3,
+                surfaceCentroid: geometryMetrics.surfaceCentroid,
+                overlapCandidateCount: geometryMetrics.overlapCandidates.length,
+                review: geometryMetrics.review,
+              } : null}
+              components={componentManifest.map((part) => ({
+                id: part.id, name: part.name, path: part.path, vertices: part.vertices, triangles: part.triangles,
+              }))}
+            /><div className="border-t border-slate-800 pt-3"><SpacecraftEngineeringWorkbench /></div>
           </aside>
         </div>
         <footer className="flex flex-wrap justify-between gap-2 border-t border-slate-800 px-4 py-2.5 text-[10px] text-slate-500"><span>Interactive prototype · responsive browser controls</span><span>3D + interior + cutaway + exploded + SVG blueprint export</span></footer>
