@@ -143,6 +143,19 @@ export function isEngineeringVesselRecord(value: unknown): value is EngineeringV
     && typeof record.name === 'string' && record.name.trim().length > 0
     && Boolean(dimensions && finitePositive(dimensions.length) && finitePositive(dimensions.beam) && finitePositive(dimensions.height))
     && (record.massKg === null || finiteNonNegative(record.massKg))
+    && (record.massBreakdownKg === null || Boolean(
+      record.massBreakdownKg
+      && finiteNonNegative(record.massBreakdownKg.dry)
+      && finiteNonNegative(record.massBreakdownKg.propellant)
+      && finiteNonNegative(record.massBreakdownKg.payload)
+      && record.massKg !== null
+      && Math.abs(
+        record.massBreakdownKg.dry
+        + record.massBreakdownKg.propellant
+        + record.massBreakdownKg.payload
+        - record.massKg
+      ) <= Math.max(0.001, record.massKg * 1e-9)
+    ))
     && (record.crewCount === null || (Number.isSafeInteger(record.crewCount) && record.crewCount >= 0))
     && EVIDENCE_CLASSES.has(record.evidenceClass as EngineeringEvidenceClass)
     && typeof record.sourceTraceability === 'string'
