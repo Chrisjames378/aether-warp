@@ -47,6 +47,14 @@ test('invalid contingency, zero phase duration and excessive phase duration are 
   }), /Contingency/);
   assert.throws(() => createEngineeringPlan(vessel, {
     ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS,
+    costPerKgUsd: -1,
+  }), /Cost per kg/);
+  assert.throws(() => createEngineeringPlan(vessel, {
+    ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS,
+    costPerKgUsd: Number.NaN,
+  }), /Cost per kg/);
+  assert.throws(() => createEngineeringPlan(vessel, {
+    ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS,
     phaseDurationsMonths: { ...DEFAULT_ENGINEERING_PLAN_ASSUMPTIONS.phaseDurationsMonths, design: 0 },
   }), /greater than zero/);
   assert.throws(() => createEngineeringPlan(vessel, {
