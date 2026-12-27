@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENT_ROLES, type AgentRole } from '../src/shared/warpTypes';
+import { AGENT_BEHAVIOUR_CHARTER, SCIENCE_LEARNING_MODULES, SCIENCE_LEARNING_SOURCES } from '../src/shared/agentLearningCharter';
 import {
   buildNativeAgentToolBundle,
   buildNativeToolSystemInstruction,
@@ -153,4 +154,39 @@ test('native tool audit records denied attempts and cannot break tool execution'
   });
   const result = await observerFailure.execute('physics_solver', {});
   assert.equal((result as { evidenceClass: string }).evidenceClass, 'simulated');
+});
+
+test('every specialist can access the curated science curriculum and its source references', async () => {
+  for (const role of AGENT_ROLES) {
+    const bundle = buildNativeAgentToolBundle(context(role));
+    assert.ok(bundle.tools.some((tool) => tool.name === 'science_curriculum'), role + ' has science curriculum access');
+    const curriculum = await bundle.execute('science_curriculum', {}) as {
+      status: string;
+      sources: Array<{ id: string; url: string }>;
+      modules: Array<{ id: string; learningObjectives: string[] }>;
+      completionMetric: string;
+    };
+    assert.equal(curriculum.status, 'LEARNING_PATH_NOT_MASTERY_CERTIFICATION');
+    assert.ok(curriculum.sources.length >= 7);
+    assert.ok(curriculum.modules.length >= 7);
+    assert.ok(curriculum.sources.every((source) => /^https:\/\//.test(source.url)));
+    assert.match(curriculum.completionMetric, /not proof of mastery/i);
+  }
+});
+
+test('science curriculum covers spacecraft engineering, orbital flight, cryobiology and ethical collaboration', () => {
+  const titles = SCIENCE_LEARNING_MODULES.map((module) => module.title).join(' ');
+  assert.match(titles, /Spacecraft systems engineering/i);
+  assert.match(titles, /orbital mechanics/i);
+  assert.match(titles, /Cryobiology/i);
+  assert.match(titles, /Empathy, honesty/i);
+  assert.ok(SCIENCE_LEARNING_SOURCES.some((source) => source.id === 'NASA-SEH'));
+  assert.ok(SCIENCE_LEARNING_SOURCES.some((source) => source.id === 'SOC-CRYO'));
+});
+
+test('shared agent charter requires honesty and empathy without false sentience claims', () => {
+  assert.match(AGENT_BEHAVIOUR_CHARTER, /Be honest with the user and with the team/i);
+  assert.match(AGENT_BEHAVIOUR_CHARTER, /patience, dignity, warmth and respect/i);
+  assert.match(AGENT_BEHAVIOUR_CHARTER, /Do not claim to be conscious, sentient/i);
+  assert.match(AGENT_BEHAVIOUR_CHARTER, /no fabricated 100% success claims/i);
 });
