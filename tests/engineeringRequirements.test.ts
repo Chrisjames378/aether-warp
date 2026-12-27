@@ -37,3 +37,16 @@ test('defect records remain open/contained/awaiting-review and require stable tr
   assert.deepEqual(validateEngineeringDefectRecord(valid), []);
   assert.ok(validateEngineeringDefectRecord({ ...valid, id: 'bad id', description: '' }).length >= 2);
 });
+
+test('evidence URI validation parses absolute HTTPS URLs and rejects malformed or credential-bearing URLs', () => {
+  const valid = { id: 'paper-2', uri: 'https://example.org/research?id=42', sha256: 'b'.repeat(64), evidenceClass: 'derived' as const, revision: 'rev-2' };
+  assert.deepEqual(validateRequirementEvidenceReference(valid), []);
+  for (const uri of ['https://', 'https:///missing-host', 'https://user:secret@example.org/paper', 'https://example.org:invalid/paper', 'javascript:alert(1)', 'http://example.org/paper']) {
+    assert.ok(validateRequirementEvidenceReference({ ...valid, uri }).length > 0, uri);
+  }
+});
+
+test('evidence reference validation fails closed for malformed runtime values', () => {
+  assert.ok(validateRequirementEvidenceReference(null as never).length > 0);
+  assert.ok(validateRequirementEvidenceReference({ id: 7, uri: {}, sha256: null, evidenceClass: 'measured', revision: 3 } as never).length >= 4);
+});
