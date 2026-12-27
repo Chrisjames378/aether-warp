@@ -12,6 +12,16 @@ This is a source-level inventory of Express route handlers. It does not establis
 - The WebSocket upgrade handler accepts `/ws/telemetry` by pathname only. It does not authenticate the upgrade before sending an initial mission snapshot and recent logs.
 - The server has no general session/identity middleware in the inspected setup.
 
+## Rate-limit hardening update
+
+The API's in-process IP limiter now uses `server/boundedRateLimiter.ts`:
+- sliding-window request accounting is bounded to 10,000 client keys;
+- expired inactive keys are periodically swept and the oldest key is evicted at capacity;
+- rejected requests receive HTTP 429 with a `Retry-After` header;
+- deterministic unit tests cover the window, retry delay, memory cap, expiry sweep and invalid inputs.
+
+This removes the unbounded per-process map growth risk. It does **not** provide a shared quota across multiple instances or authenticated identities. A shared/edge limiter remains a release requirement for multi-instance deployment.
+
 ## Route inventory
 
 ### Public/read or diagnostics candidates — still require an explicit data classification review
