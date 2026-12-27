@@ -26,14 +26,16 @@ test('evidence references require HTTPS, SHA-256, explicit class and revision', 
 });
 
 test('independent review records require two distinct human reviewers and evidence, without asserting identity authentication', () => {
-  const valid = { requirementId: 'av-01-kestrel:REQ:GEOMETRY', decision: 'defer' as const, reviewerIds: ['reviewer-a', 'reviewer-b'] as const, evidenceRefs: ['evidence-1'], rationale: 'More CAD evidence required.', recordedBy: 'human' as const, authenticatedIdentity: false as const };
+  const requirement = buildFleetRequirementRegister().requirements[0];
+  const valid = { requirementId: requirement.id, decision: 'defer' as const, reviewerIds: ['reviewer-a', 'reviewer-b'] as const, evidenceRefs: ['evidence-1'], rationale: 'More CAD evidence required.', recordedBy: 'human' as const, authenticatedIdentity: false as const };
   assert.deepEqual(validateIndependentReviewRecord(valid), []);
   assert.ok(validateIndependentReviewRecord({ ...valid, reviewerIds: ['same', 'same'] }).some((item) => /distinct reviewer/i.test(item)));
   assert.ok(validateIndependentReviewRecord({ ...valid, evidenceRefs: [] }).some((item) => /evidence reference/i.test(item)));
 });
 
 test('defect records remain open/contained/awaiting-review and require stable traceability', () => {
-  const valid = { id: 'defect-1', vesselId: 'av-01-kestrel', requirementId: 'av-01-kestrel:REQ:GEOMETRY', severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
+  const requirement = buildFleetRequirementRegister().requirements[0];
+  const valid = { id: 'defect-1', vesselId: requirement.vesselId, requirementId: requirement.id, severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
   assert.deepEqual(validateEngineeringDefectRecord(valid), []);
   assert.ok(validateEngineeringDefectRecord({ ...valid, id: 'bad id', description: '' }).length >= 2);
 });
@@ -54,13 +56,16 @@ test('evidence reference validation fails closed for malformed runtime values', 
 
 test('review and defect records reject malformed values and broken vessel-requirement links', () => {
   assert.ok(validateIndependentReviewRecord(null as never).length > 0);
-  const review = { requirementId: 'av-01-kestrel:REQ:GEOMETRY', decision: 'defer' as const, reviewerIds: ['reviewer-a', 'reviewer-b'] as const, evidenceRefs: ['evidence-1'], rationale: 'Awaiting geometry evidence.', recordedBy: 'human' as const, authenticatedIdentity: false as const };
+  const requirement = buildFleetRequirementRegister().requirements[0];
+  const review = { requirementId: requirement.id, decision: 'defer' as const, reviewerIds: ['reviewer-a', 'reviewer-b'] as const, evidenceRefs: ['evidence-1'], rationale: 'Awaiting geometry evidence.', recordedBy: 'human' as const, authenticatedIdentity: false as const };
   assert.ok(validateIndependentReviewRecord({ ...review, requirementId: 'unknown:REQ:GEOMETRY' }).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateIndependentReviewRecord({ ...review, decision: 'maybe' as never }).some((item) => /decision is invalid/i.test(item)));
   assert.ok(validateIndependentReviewRecord({ ...review, evidenceRefs: [null] as never }).some((item) => /valid evidence reference/i.test(item)));
 
-  const defect = { id: 'defect-2', vesselId: 'av-01-kestrel', requirementId: 'av-01-kestrel:REQ:GEOMETRY', severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
-  assert.ok(validateEngineeringDefectRecord({ ...defect, vesselId: 'av-02-meridian' }).some((item) => /does not match/i.test(item)));
+  const requirement = buildFleetRequirementRegister().requirements[0];
+  const otherVessel = buildFleetRequirementRegister().requirements[14].vesselId;
+  const defect = { id: 'defect-2', vesselId: requirement.vesselId, requirementId: requirement.id, severity: 'high' as const, description: 'Coordinate frame not supplied.', evidenceRefs: [], status: 'open' as const, createdBy: 'agent' as const };
+  assert.ok(validateEngineeringDefectRecord({ ...defect, vesselId: otherVessel }).some((item) => /does not match/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...defect, requirementId: 'unknown:REQ:GEOMETRY' }).some((item) => /controlled fleet baseline/i.test(item)));
   assert.ok(validateEngineeringDefectRecord({ ...defect, evidenceRefs: [null] as never }).some((item) => /valid stable identifiers/i.test(item)));
   assert.ok(validateEngineeringDefectRecord(null as never).length > 0);
