@@ -50,7 +50,6 @@ export const API_ROUTE_POLICY = {
   'POST /api/webhook/test/:milestone': 'admin',
   'GET /api/integrations/status': 'authenticated-read',
   'POST /api/outreach/dispatch': 'admin',
-  'POST /api/billing/paypal-webhook': 'provider-webhook',
   'POST /api/hybrid-models/stream': 'operator',
   'GET /api/space-weather': 'authenticated-read',
   'POST /api/space-weather/refresh': 'operator',
