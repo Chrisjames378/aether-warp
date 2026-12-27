@@ -6,7 +6,7 @@ The main application now exposes an **Engineering Assurance** workspace with fiv
 
 `src/shared/perturbedOrbit.ts` adds:
 
-- Primary-body J2 oblateness acceleration.
+- Primary-body J2 oblateness acceleration with a separately specified equatorial reference radius and inertial-axis convention.
 - Differential third-body gravity (direct plus indirect acceleration).
 - Fixed-step RK4 propagation with bounded duration, step size and 50,000-step workload.
 - Impact screening against the supplied primary-body radius.
