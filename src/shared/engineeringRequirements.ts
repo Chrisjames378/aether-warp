@@ -110,6 +110,17 @@ export function buildFleetRequirementRegister(): {
 const SHA256 = /^[a-f0-9]{64}$/i;
 const SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
+function findControlledRequirement(requirementId: string): { id: string; vesselId: string } | undefined {
+  const separator = ':REQ:';
+  const splitAt = requirementId.lastIndexOf(separator);
+  if (splitAt <= 0) return undefined;
+  const vesselId = requirementId.slice(0, splitAt);
+  const domain = requirementId.slice(splitAt + separator.length).toLowerCase().replace(/_/g, '-');
+  if (!AEGIS_YARD_FLEET.some((vessel) => vessel.id === vesselId)) return undefined;
+  if (!REQUIREMENT_TEMPLATES.some((template) => template.domain === domain)) return undefined;
+  return { id: requirementId, vesselId };
+}
+
 export function validateRequirementEvidenceReference(reference: RequirementEvidenceReference): string[] {
   const errors: string[] = [];
   if (!reference || typeof reference !== 'object') return ['Evidence reference must be an object.'];
@@ -150,7 +161,7 @@ export function validateIndependentReviewRecord(review: IndependentReviewRecord)
   }
   if (typeof review.requirementId !== 'string' || !SAFE_ID.test(review.requirementId)) {
     errors.push('A valid requirement ID is required.');
-  } else if (!buildFleetRequirementRegister().requirements.some((item) => item.id === review.requirementId)) {
+  } else if (!findControlledRequirement(review.requirementId)) {
     errors.push('Review requirement ID is not present in the controlled fleet baseline.');
   }
   if (!['accept-for-next-stage', 'reject', 'defer'].includes(review.decision)) errors.push('Review decision is invalid.');
@@ -171,7 +182,7 @@ export function validateEngineeringDefectRecord(defect: EngineeringDefectRecord)
   if (!validId(defect.id) || !validId(defect.vesselId) || !validId(defect.requirementId)) {
     errors.push('Defect, vessel and requirement IDs must be stable identifiers.');
   } else {
-    const linkedRequirement = buildFleetRequirementRegister().requirements.find((item) => item.id === defect.requirementId);
+    const linkedRequirement = findControlledRequirement(defect.requirementId);
     if (!linkedRequirement) errors.push('Defect requirement ID is not present in the controlled fleet baseline.');
     else if (linkedRequirement.vesselId !== defect.vesselId) errors.push('Defect vessel ID does not match its linked requirement.');
   }
