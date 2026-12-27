@@ -36,6 +36,12 @@ export interface RequirementEvidenceReference {
   revision: string;
 }
 
+/** Evidence record with explicit ownership by one vessel and one requirement. */
+export interface ScopedRequirementEvidenceRecord extends RequirementEvidenceReference {
+  vesselId: string;
+  requirementId: string;
+}
+
 export interface EngineeringDefectRecord {
   id: string;
   vesselId: string;
@@ -201,6 +207,57 @@ export function validateRequirementEvidenceBindings(
       || registered.revision !== reference.revision) {
       errors.push(`Evidence reference ${reference.id} metadata does not match the registered source revision.`);
     }
+  }
+  return errors;
+}
+
+/**
+ * Resolve evidence IDs and enforce exact vessel/requirement ownership.
+ * This checks declared metadata only; it does not authenticate or fetch sources.
+ */
+export function validateScopedRequirementEvidenceBindings(
+  vesselId: string,
+  requirementId: string,
+  evidenceRefs: readonly string[],
+  registeredSources: readonly ScopedRequirementEvidenceRecord[],
+): string[] {
+  const errors: string[] = [];
+  const requirement = typeof requirementId === 'string' ? findControlledRequirement(requirementId) : undefined;
+  if (!requirement) errors.push('Evidence must link to a requirement in the controlled fleet baseline.');
+  else if (requirement.vesselId !== vesselId) errors.push('Evidence vessel ID does not match its linked requirement.');
+  if (typeof vesselId !== 'string' || !SAFE_ID.test(vesselId)) errors.push('Evidence vessel ID is invalid.');
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length === 0) errors.push('At least one evidence reference ID is required.');
+  if (!Array.isArray(registeredSources)) return [...errors, 'Registered evidence source collection must be an array.'];
+
+  const byId = new Map<string, ScopedRequirementEvidenceRecord[]>();
+  for (const source of registeredSources) {
+    if (!source || typeof source !== 'object' || typeof source.id !== 'string' || !SAFE_ID.test(source.id)) continue;
+    byId.set(source.id, [...(byId.get(source.id) ?? []), source]);
+  }
+  for (const [id, records] of byId) {
+    if (records.length !== 1) errors.push(`Registered evidence ID ${id} must be unique.`);
+  }
+  if (!Array.isArray(evidenceRefs)) return errors;
+  const seen = new Set<string>();
+  for (const id of evidenceRefs) {
+    if (typeof id !== 'string' || !SAFE_ID.test(id)) {
+      errors.push('Evidence reference IDs must be valid stable identifiers.');
+      continue;
+    }
+    if (seen.has(id)) {
+      errors.push(`Evidence reference ID ${id} is duplicated.`);
+      continue;
+    }
+    seen.add(id);
+    const records = byId.get(id) ?? [];
+    if (records.length !== 1) {
+      errors.push(`Evidence reference ${id} must resolve to exactly one registered source.`);
+      continue;
+    }
+    const source = records[0];
+    errors.push(...validateRequirementEvidenceReference(source));
+    if (source.vesselId !== vesselId) errors.push(`Evidence source ${id} belongs to a different vessel.`);
+    if (source.requirementId !== requirementId) errors.push(`Evidence source ${id} belongs to a different requirement.`);
   }
   return errors;
 }
