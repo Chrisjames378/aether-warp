@@ -66,8 +66,11 @@ export function assessFleetCadAssociation(
   warnings.push('CAD geometry must be independently inspected before dimensions, clearances or mass properties can be used.');
   const verifiedMetadata = trace.verifiedFields.map((field) => `artifact.${field}`);
   if (!errors.length) verifiedMetadata.push('manifest.modelId matches canonical vessel ID');
+  const importedArtifactMismatch = trace.errors.some((error) =>
+    /Imported filename|Imported byte count|Imported artifact digest|does not match the manifest/i.test(error),
+  );
   const status = errors.length
-    ? (trace.verifiedFields.length ? 'mismatch' : 'blocked')
+    ? (importedArtifactMismatch || input.manifest.modelId !== vesselId || trace.verifiedFields.length > 0 ? 'mismatch' : 'blocked')
     : 'provenance-matched-awaiting-geometry-review';
   return { ...base, status, errors, warnings, verifiedMetadata };
 }
