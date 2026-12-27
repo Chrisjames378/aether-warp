@@ -85,7 +85,10 @@ export function buildCadGeometryEvidenceDraft(input: CadGeometryEvidenceDraftInp
   if (numericMetrics.some((value) => !Number.isSafeInteger(value) || value < 0)) {
     throw new Error('Geometry screening metrics must be finite non-negative integers.');
   }
-  if (geometry.closedMeshCount !== undefined) throw new Error('Unexpected geometry metric shape.');
+  if ((geometry.enclosedVolumeUnits3 !== null && (!Number.isFinite(geometry.enclosedVolumeUnits3) || geometry.enclosedVolumeUnits3 < 0))
+      || (geometry.surfaceCentroid !== null && ![geometry.surfaceCentroid.x, geometry.surfaceCentroid.y, geometry.surfaceCentroid.z].every(Number.isFinite))) {
+    throw new Error('Geometry volume or centroid contains invalid numeric values.');
+  }
   if (components.length > 100000 || components.some((part) =>
     !part.id.trim() || !part.name.trim() || !part.path.trim()
     || !Number.isSafeInteger(part.vertices) || part.vertices < 0
