@@ -19,6 +19,7 @@ create table public.engineering_review_audit_events (
   idempotency_key text not null check (idempotency_key ~ '^[A-Za-z0-9._:-]{16,128}$'),
   reviewer_ids uuid[] not null check (
     cardinality(reviewer_ids) = 2
+    and array_position(reviewer_ids, null) is null
     and reviewer_ids[1] <> reviewer_ids[2]
   ),
   review_payload jsonb not null check (jsonb_typeof(review_payload) = 'object'),
@@ -99,7 +100,7 @@ for each row execute function public.reject_engineering_review_audit_mutation();
 -- IMPORTANT:
 -- 1. This does not authenticate reviewers. The application must call Supabase
 --    Auth for each bearer token and enforce operator/admin roles before INSERT.
--- 2. The server must calculate event_hash from the canonical event payload and
+-- 2. The server must calculate event_hash from the exact canonical event payload and
 --    use the returned sequence/head for the next append.
 -- 3. The trigger serializes writes and checks the previous hash, but it does not
 --    recompute SHA-256 in PostgreSQL. The independent verifier must check hashes.
