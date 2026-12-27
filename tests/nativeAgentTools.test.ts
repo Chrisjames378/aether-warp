@@ -162,6 +162,7 @@ test('every specialist can access the curated science curriculum and its source 
   for (const role of AGENT_ROLES) {
     const bundle = buildNativeAgentToolBundle(context(role));
     assert.ok(bundle.tools.some((tool) => tool.name === 'science_curriculum'), role + ' has science curriculum access');
+    assert.ok(bundle.tools.some((tool) => tool.name === 'systems_budget_reference'), role + ' has systems budget reference access');
     const curriculum = await bundle.execute('science_curriculum', {}) as {
       status: string;
       sources: Array<{ id: string; url: string }>;
@@ -194,4 +195,26 @@ test('shared agent charter requires honesty and empathy without false sentience 
   assert.match(AGENT_BEHAVIOUR_CHARTER, /patience, dignity, warmth and respect/i);
   assert.match(AGENT_BEHAVIOUR_CHARTER, /Do not claim to be conscious, sentient/i);
   assert.match(AGENT_BEHAVIOUR_CHARTER, /no fabricated 100% success claims/i);
+});
+
+
+test('systems budget reference exposes reproducible read-only calculations and explicit assumptions', async () => {
+  const bundle = buildNativeAgentToolBundle(context('Cryosleep Red-Team'));
+  const result = await bundle.execute('systems_budget_reference', {}) as {
+    evidenceClass: string;
+    status: string;
+    results: { mass: { dryMassKg: number; wetMassKg: number }; propulsion: { idealDeltaVKmps: number }; power: { averageStatus: string }; radiator: { requiredAreaM2: number }; radio: { linkMarginDb: number } };
+    limitations: string[];
+    inputs: Record<string, unknown>;
+  };
+  assert.equal(result.evidenceClass, 'derived');
+  assert.equal(result.status, 'ILLUSTRATIVE_ASSUMPTION_BASED_TRADE_STUDY');
+  assert.ok(result.results.mass.wetMassKg > result.results.mass.dryMassKg);
+  assert.ok(result.results.propulsion.idealDeltaVKmps > 0);
+  assert.ok(result.results.radiator.requiredAreaM2 > 0);
+  assert.ok(Number.isFinite(result.results.radio.linkMarginDb));
+  assert.equal(result.results.power.averageStatus, 'deficit');
+  assert.ok(result.limitations.some((item) => /not verified Aegis vessel data/i.test(item)));
+  assert.ok(JSON.stringify(result.inputs).includes('illustrative'));
+  await assert.rejects(bundle.execute('systems_budget_reference', { override: true }), /does not accept arguments/);
 });
