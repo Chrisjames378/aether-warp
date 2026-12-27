@@ -99,8 +99,10 @@ export function createEngineeringPlan(
     return phase;
   });
 
-  const hasCostAssumption = Number.isFinite(assumptions.costPerKgUsd)
-    && assumptions.costPerKgUsd > 0;
+  if (!Number.isFinite(assumptions.costPerKgUsd) || assumptions.costPerKgUsd < 0) {
+    throw new TypeError('Cost per kg must be a finite number greater than or equal to zero.');
+  }
+  const hasCostAssumption = assumptions.costPerKgUsd > 0;
   const baseCostUsd = vessel.massKg !== null && hasCostAssumption
     ? vessel.massKg * assumptions.costPerKgUsd
     : null;
