@@ -9,4 +9,6 @@ testCase('cryosleep roadmap explicitly distinguishes research maturity from huma
   assert.equal(brief.workstreams.length, 8);
   assert.ok(CRYOSLEEP_RESEARCH_WORKSTREAMS.some((item) => item.maturity === 'unsolved-human-application'));
   assert.match(brief.decisionRule, /must not present an unvalidated intervention as safe/);
+  assert.match(brief.successMetric, /100% traceability and review coverage/);
+  assert.match(brief.successMetric, /not a 100% probability/);
 });
