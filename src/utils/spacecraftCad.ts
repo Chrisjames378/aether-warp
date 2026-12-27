@@ -125,9 +125,11 @@ export async function verifyCadMetadataForModel(value: unknown, glb: ArrayBuffer
 export function validateCadUpload(file: { name?: string; size?: number; type?: string }) {
   const name = file.name?.toLowerCase() ?? '';
   const extension = name.split('.').pop();
-  if (extension !== 'glb') return { valid: false, reason: 'Upload a binary glTF (.glb) exported from FreeCAD/Blender.' };
+  if (!['glb', 'stl', 'obj'].includes(extension ?? '')) {
+    return { valid: false, reason: 'Supported formats are binary glTF (.glb), STL (.stl), and OBJ (.obj). Export STEP assemblies from FreeCAD to one of these formats first.' };
+  }
   if (!Number.isFinite(file.size) || (file.size ?? 0) <= 0) return { valid: false, reason: 'The selected file is empty or unreadable.' };
-  if ((file.size ?? 0) > 100 * 1024 * 1024) return { valid: false, reason: 'GLB files must be 100 MB or smaller.' };
+  if ((file.size ?? 0) > 100 * 1024 * 1024) return { valid: false, reason: 'CAD files must be 100 MB or smaller.' };
   return { valid: true as const, reason: '' };
 }
 
