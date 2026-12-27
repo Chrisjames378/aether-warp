@@ -101,7 +101,7 @@ export function FleetCadAssociationPanel({ modelName, modelData, vesselId, geome
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = modelName.replace(/\\.glb$/i, '') + '.geometry-evidence-draft.json';
+      anchor.download = modelName.replace(/\.glb$/i, '') + '.geometry-evidence-draft.json';
       anchor.click();
       URL.revokeObjectURL(url);
       setMessage('Local geometry evidence draft exported. It remains unverified and is not saved to the project.');
