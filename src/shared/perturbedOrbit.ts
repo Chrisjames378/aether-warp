@@ -72,21 +72,21 @@ function acceleration(position: V, mu: number, radius: number, j2: number, third
   return result;
 }
 
-function derivative(p: V, v: V, input: OrbitalPerturbationInput, j2: number, third?: OrbitalPerturbationInput['thirdBody']): D {
-  return { p: [...v], v: acceleration(p, input.gravitationalParameterM3ps2, input.primaryBodyRadiusM, j2, third) };
+function derivative(p: V, v: V, input: OrbitalPerturbationInput, j2: number, j2Radius: number, third?: OrbitalPerturbationInput['thirdBody']): D {
+  return { p: [...v], v: acceleration(p, input.gravitationalParameterM3ps2, j2Radius, j2, third) };
 }
 
-function rk4(p: V, v: V, dt: number, input: OrbitalPerturbationInput, j2: number, third?: OrbitalPerturbationInput['thirdBody']) {
-  const k1 = derivative(p, v, input, j2, third);
+function rk4(p: V, v: V, dt: number, input: OrbitalPerturbationInput, j2: number, j2Radius: number, third?: OrbitalPerturbationInput['thirdBody']) {
+  const k1 = derivative(p, v, input, j2, j2Radius, third);
   const p2 = plus(p, k1.p, dt / 2), v2 = plus(v, k1.v, dt / 2);
   if (norm(p2) <= input.primaryBodyRadiusM) return { p, v, impact: true };
-  const k2 = derivative(p2, v2, input, j2, third);
+  const k2 = derivative(p2, v2, input, j2, j2Radius, third);
   const p3 = plus(p, k2.p, dt / 2), v3 = plus(v, k2.v, dt / 2);
   if (norm(p3) <= input.primaryBodyRadiusM) return { p, v, impact: true };
-  const k3 = derivative(p3, v3, input, j2, third);
+  const k3 = derivative(p3, v3, input, j2, j2Radius, third);
   const p4 = plus(p, k3.p, dt), v4 = plus(v, k3.v, dt);
   if (norm(p4) <= input.primaryBodyRadiusM) return { p, v, impact: true };
-  const k4 = derivative(p4, v4, input, j2, third);
+  const k4 = derivative(p4, v4, input, j2, j2Radius, third);
   const combine = (x: V, a: V, b: V, c: V, d: V): V => [
     x[0] + dt / 6 * (a[0] + 2*b[0] + 2*c[0] + d[0]),
     x[1] + dt / 6 * (a[1] + 2*b[1] + 2*c[1] + d[1]),
@@ -123,7 +123,6 @@ export function propagatePerturbedOrbit(input: OrbitalPerturbationInput): Orbita
   }
   let p: V = [...input.positionM], v: V = [...input.velocityMps];
   if (norm(p) <= input.primaryBodyRadiusM) throw new Error('Initial position intersects the primary-body collision radius.');
-  const forceInput = { ...input, primaryBodyRadiusM: j2Radius };
   const steps = Math.ceil(input.durationS / input.timeStepS);
   if (steps > MAX_STEPS) throw new Error('Propagation exceeds the 50,000-step workload limit.');
   const dt = input.durationS / steps;
@@ -132,7 +131,7 @@ export function propagatePerturbedOrbit(input: OrbitalPerturbationInput): Orbita
   let status: 'completed' | 'impact' = 'completed';
   let terminationReason: string | null = null;
   for (let i = 1; i <= steps; i += 1) {
-    const next = rk4(p, v, dt, forceInput, j2, third);
+    const next = rk4(p, v, dt, input, j2, j2Radius, third);
     if (next.impact) {
       status = 'impact';
       terminationReason = 'Trajectory intersects the primary-body collision radius within an RK4 stage or integration step.';
