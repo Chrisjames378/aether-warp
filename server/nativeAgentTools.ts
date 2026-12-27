@@ -18,6 +18,7 @@ import { ALL_MANAGED_PROVIDERS } from './providerConfig';
 import { providerResilience } from './resilience';
 import { calculateMassBudget, calculatePowerBudget, calculatePropulsionBudget, calculateRadiatorArea, calculateRadioLinkBudget } from '../src/shared/spacecraftSystemsBudgets';
 import { calculateSpacecraftBudgetSensitivity } from '../src/shared/spacecraftBudgetSensitivity';
+import { calculateOrbitScenarioEnvelope } from '../src/shared/orbitScenarioEnvelope';
 
 export type NativeToolSchema = {
   type: 'function';
@@ -188,6 +189,20 @@ const DEFINITIONS: Record<string, NativeToolSchema> = {
     },
     strict: true,
   },
+  orbit_scenario_reference: {
+    type: 'function',
+    name: 'orbit_scenario_reference',
+    description: 'Run a bounded, illustrative lower/nominal/upper orbital input sensitivity scenario. Coupled parameter scaling is deterministic and is not covariance, Monte Carlo or mission-grade uncertainty.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    strict: true,
+  },
+  engineering_provenance_reference: {
+    type: 'function',
+    name: 'engineering_provenance_reference',
+    description: 'Read the engineering evidence and CAD provenance rules, including source status transitions, SHA-256-bound artifact matching and validation limits. Read-only policy reference; it does not authenticate sources or approve designs.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    strict: true,
+  },
   systems_budget_reference: {
     type: 'function',
     name: 'systems_budget_reference',
@@ -250,6 +265,8 @@ export function buildNativeAgentToolBundle(
   const roleTools = new Set(AGENT_TOOL_ALLOWLISTS[context.role] ?? []);
   roleTools.add('fleet_registry');
   roleTools.add('systems_budget_reference');
+  roleTools.add('orbit_scenario_reference');
+  roleTools.add('engineering_provenance_reference');
   const allowedNames = [...roleTools].filter((name) => SAFE_NATIVE_TOOLS.has(name));
   const tools = allowedNames.map((name) => DEFINITIONS[name]);
 
@@ -469,6 +486,26 @@ export function buildNativeAgentToolBundle(
             'No uncertainty distribution or independent validation is implied; replace assumptions with traceable configuration-controlled inputs before design decisions.',
           ],
         });
+      }
+      case 'orbit_scenario_reference': {
+        assertNoArguments(name, argumentsValue);
+        const result = calculateOrbitScenarioEnvelope({
+          nominal: {
+            positionM: [7_000_000, 0, 0], velocityMps: [0, 7_546.05329, 0],
+            gravitationalParameterM3ps2: 3.986004418e14, primaryBodyRadiusM: 6_371_000,
+            j2ReferenceRadiusM: 6_378_137, primaryJ2: 1.08262668e-3,
+            durationS: 10_800, timeStepS: 30,
+          }, variationFraction: 0.001,
+        });
+        return boundedJson({ evidenceClass: 'derived', status: 'ILLUSTRATIVE_ORBIT_SENSITIVITY', result,
+          limitations: ['Earth-like illustrative constants only; not a mission trajectory.', 'Coupled scalar variation is not independent uncertainty, covariance or Monte Carlo.', 'No moving ephemerides, drag, thrust, higher harmonics, attitude or navigation covariance.', 'Requires date-specific inputs, mission tolerances and independent propagator comparison before mission use.'] });
+      }
+      case 'engineering_provenance_reference': {
+        assertNoArguments(name, argumentsValue);
+        return boundedJson({ readOnly: true, status: 'PROVENANCE_POLICY_REFERENCE',
+          evidence: ['Canonicalize only absolute HTTPS URLs; do not treat URL normalization as publisher authentication.', 'Record DOI, publication date, retrieval date, methods, studied system, limitations and content digest provenance.', 'Retracted sources cannot support a claim; superseded and needs-review sources require explicit review.', 'Evidence status changes require source ID, prior/new status, date, reviewer ID and rationale.', 'Agent assertions are not independent evidence; claims require independent review and uncertainty/assumptions.'],
+          cad: ['Bind manifest to exact filename, byte count and SHA-256 calculated from imported bytes.', 'Record explicit source units or unknown, CAD application/version, export timestamp and parent revision digest.', 'Byte-level match does not validate geometry, dimensions, materials, manufacturability, structural safety or flight suitability.'],
+          authority: 'Read-only guidance. The agent cannot approve engineering safety, certify claims, mutate evidence status or alter CAD artifacts.' });
       }
       case 'science_curriculum': {
         assertNoArguments(name, argumentsValue);
