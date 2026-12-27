@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { centerCadInteriorBounds, resolveCadInteriorRooms, validateCadInteriorMetadata } from '../src/utils/spacecraftInterior';
+import { centerCadInteriorBounds, resolveCadInteriorRooms, validateCadInteriorMetadata, verifyCadInteriorModelBinding } from '../src/utils/spacecraftInterior';
 
 const sample = {
   schemaVersion: 1,
@@ -133,4 +133,23 @@ test('interior bounds transform rejects malformed matrices and invalid homogeneo
   const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } };
   assert.throws(() => transformCadInteriorBounds(bounds, [1, 0, 0]), /16 finite matrix elements/);
   assert.throws(() => transformCadInteriorBounds(bounds, Array(16).fill(0)), /invalid homogeneous coordinate/);
+});
+
+
+test('interior manifest model binding validates exact filename, byte length and SHA-256', () => {
+  const bound = validateCadInteriorMetadata({
+    ...sample,
+    modelBinding: { fileName: 'ship.glb', byteLength: 4096, sha256: 'a'.repeat(64), digestAlgorithm: 'SHA-256' },
+  });
+  assert.deepEqual(bound.modelBinding, {
+    fileName: 'ship.glb', byteLength: 4096, sha256: 'a'.repeat(64), digestAlgorithm: 'SHA-256',
+  });
+  verifyCadInteriorModelBinding(bound, { fileName: 'ship.glb', byteLength: 4096, sha256: 'a'.repeat(64) });
+  assert.throws(() => verifyCadInteriorModelBinding(bound, { fileName: 'other.glb', byteLength: 4096, sha256: 'a'.repeat(64) }), /different GLB/);
+  assert.throws(() => verifyCadInteriorModelBinding(bound, { fileName: 'ship.glb', byteLength: 4096, sha256: 'b'.repeat(64) }), /different GLB/);
+  assert.throws(() => verifyCadInteriorModelBinding(validateCadInteriorMetadata(sample), { fileName: 'ship.glb', byteLength: 4096, sha256: 'a'.repeat(64) }), /not bound/);
+  assert.throws(() => validateCadInteriorMetadata({
+    ...sample,
+    modelBinding: { fileName: 'ship.glb', byteLength: 0, sha256: 'bad', digestAlgorithm: 'SHA-256' },
+  }), /filename, positive byte length and SHA-256/);
 });
