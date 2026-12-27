@@ -1461,10 +1461,12 @@ async function startServer() {
     checks.push({
       id: 'realtime_scheduler',
       label: 'Real-Time Stream & 24/7 Scheduler',
-      working: wss.clients.size >= 0,
-      detail: missionState.autopilot24x7
-        ? `Autopilot active (every ${missionState.cycleIntervalSeconds}s)`
-        : 'Real-time WebSocket live (manual dispatch)',
+      working: server.listening,
+      detail: server.listening
+        ? missionState.autopilot24x7
+          ? `HTTP + WebSocket listener active; autopilot scheduled every ${missionState.cycleIntervalSeconds}s`
+          : 'HTTP + WebSocket listener active (manual dispatch)'
+        : 'HTTP listener is not accepting connections',
     });
 
     // 3. State Persistence & Printable PDF / Markdown Report
