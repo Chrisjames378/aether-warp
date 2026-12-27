@@ -9,7 +9,7 @@
 2. Generate a formal migration with the installed Supabase CLI; do not treat the proposal file as a migration.
 3. Inspect existing role grants, default privileges, RLS state, project ownership constraints and migration history.
 4. Confirm the server-only credential is stored only in the backend environment and never exposed through Vite/client variables.
-5. Add an adapter that authenticates both reviewer tokens independently before it uses the service-role connection. The service role itself does not prove the two reviewers' identities.
+5. Add an adapter that authenticates both reviewer access tokens independently before it uses the service-role connection. The service role itself does not prove the two reviewers' identities.
 
 ## Database tests
 
@@ -25,6 +25,7 @@
 | Concurrent appends for different projects | Independent chains |
 | Repeated project/event ID | Unique constraint rejects duplicate |
 | Repeated project/idempotency key | Unique constraint rejects replay |
+| Reviewer array contains NULL or duplicate UUIDs | Rejected by table constraint |
 | UPDATE/DELETE | Rejected by append-only trigger |
 | TRUNCATE by service role | Denied by grant |
 | Project does not exist | Foreign key rejects event |
