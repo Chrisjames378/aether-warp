@@ -36,13 +36,13 @@ export function resolveApiRouteAccess(method: string, requestPath: string): ApiR
 
 export async function authorizeWorkspaceApiRequest(input: {
   method: string; path: string; authorizationHeader?: string;
-  authConfig?: SupabaseAuthConfig; fetcher?: AuthFetch;
+  authConfig?: SupabaseAuthConfig; cookieHeader?: string; fetcher?: AuthFetch;
 }): Promise<WorkspaceAuthorizationDecision> {
   const access = resolveApiRouteAccess(input.method, input.path);
   if (!access) return { status: 'deny', access: null, httpStatus: 404, reason: 'Route is not in the reviewed API access inventory.' };
   if (access === 'public') return { status: 'allow', access };
   if (access === 'service-token' || access === 'provider-webhook') return { status: 'delegated', access };
-  const token = readBearerToken(input.authorizationHeader);
+  const token = readBearerToken(input.authorizationHeader) ?? readWorkspaceSessionCookie(input.cookieHeader);
   if (!token) return { status: 'deny', access, httpStatus: 401, reason: 'A valid bearer access token is required.' };
   if (!input.authConfig) return { status: 'deny', access, httpStatus: 503, reason: 'Workspace authentication is not configured; protected access is unavailable.' };
   const identity = await verifySupabaseAccessToken(token, input.authConfig, input.fetcher);
@@ -116,6 +116,7 @@ export function createWorkspaceAuthorizationMiddleware(input: {
       method: req.method,
       path: req.path,
       authorizationHeader: req.get('authorization') ?? undefined,
+      cookieHeader: req.get('cookie') ?? undefined,
       authConfig: input.authConfig,
       fetcher: input.fetcher,
     }).then((decision) => {
