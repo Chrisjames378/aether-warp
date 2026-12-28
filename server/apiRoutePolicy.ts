@@ -13,6 +13,10 @@ export type ApiRouteAccess =
  */
 export const API_ROUTE_POLICY = {
   'GET /health': 'public',
+  'POST /api/auth/login': 'public',
+  'POST /api/auth/refresh': 'public',
+  'POST /api/auth/logout': 'public',
+  'GET /api/auth/session': 'public',
   'GET /api/agent-cycles': 'authenticated-read',
   'GET /api/system/readiness': 'authenticated-read',
   'POST /api/system/probe': 'operator',
