@@ -1,5 +1,18 @@
 import type { SupabaseAuthConfig } from './supabaseAuth';
 
+export function isAllowedWorkspaceOrigin(originHeader: string | undefined, configuredOrigin: string | undefined): boolean {
+  if (!originHeader || !configuredOrigin || originHeader.length > 2048 || configuredOrigin.length > 2048) return false;
+  try {
+    const expected = new URL(configuredOrigin);
+    const actual = new URL(originHeader);
+    const localHttp = expected.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(expected.hostname);
+    return (expected.protocol === 'https:' || localHttp)
+      && !expected.username && !expected.password && expected.pathname === '/' && !expected.search && !expected.hash
+      && !actual.username && !actual.password && actual.pathname === '/' && !actual.search && !actual.hash
+      && actual.origin === expected.origin;
+  } catch { return false; }
+}
+
 export interface SupabaseSessionTokens {
   accessToken: string;
   refreshToken: string;
