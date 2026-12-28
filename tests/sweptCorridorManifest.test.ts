@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateSweptCorridors, validateSweptCorridorManifest, verifySweptCorridorModelBinding } from '../src/utils/sweptCorridorManifest';
+import { evaluateSweptCorridors, sweptCorridorPointToWorldM, validateSweptCorridorManifest, verifySweptCorridorModelBinding } from '../src/utils/sweptCorridorManifest';
 
 const frame={id:'cad-world-v1',originM:[0,0,0],xAxis:[1,0,0],yAxis:[0,1,0],zAxis:[0,0,1],handedness:'right',units:'m'} as const;
 const binding={fileName:'test.glb',byteLength:100,sha256:'a'.repeat(64),digestAlgorithm:'SHA-256' as const};
@@ -29,9 +29,21 @@ test('route evaluation distinguishes collision, complete clearance and missing g
 test('requires explicit, metre-based, orthonormal coordinate-frame provenance',()=>{
  const value=manifest();
  assert.equal(value.coordinateFrame.id,'cad-world-v1');
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/explicit metre coordinate frame/);
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,units:'mm'},modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/explicit metre coordinate frame/);
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,xAxis:[2,0,0]},modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/unit length/);
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,zAxis:[0,1,0]},modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/orthogonal/);
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,handedness:'left'},modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/handedness/);
+ const route={id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']};
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[route]}),/explicit metre coordinate frame/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,units:'mm'},modelBinding:binding,routes:[route]}),/explicit metre coordinate frame/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,xAxis:[2,0,0]},modelBinding:binding,routes:[route]}),/unit length/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,zAxis:[0,1,0]},modelBinding:binding,routes:[route]}),/orthogonal/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,handedness:'left'},modelBinding:binding,routes:[route]}),/handedness/);
+});
+
+test('transforms route endpoints through translated and rotated coordinate frames before collision evaluation',()=>{
+ const translatedRotated=validateSweptCorridorManifest({
+  schemaVersion:1,
+  coordinateFrame:{id:'rotated-frame',originM:[10,0,0],xAxis:[0,0,-1],yAxis:[0,1,0],zAxis:[1,0,0],handedness:'right',units:'m'},
+  modelBinding:binding,
+  routes:[{id:'transformed-route',startM:[-0.5,0.5,-1],endM:[-0.5,0.5,1],radiusM:0.1,obstacleMeshPaths:['wall']}],
+ });
+ assert.deepEqual(sweptCorridorPointToWorldM(translatedRotated.coordinateFrame,[-0.5,0.5,-1]),[9,0.5,-0.5]);
+ assert.equal(evaluateSweptCorridors(translatedRotated,new Map([['wall',wall]]))[0].status,'blocked');
 });
