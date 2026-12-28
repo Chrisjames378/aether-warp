@@ -1016,7 +1016,19 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     if (!isTrustedWorkspaceOrigin(req)) { res.status(403).json({ error: 'A trusted same-origin request is required.' }); return; }
     if (workspaceAuthConfig) {
-      const accessToken = readWorkspaceSessionCookie(req.get('cookie'));
+      let accessToken = readWorkspaceSessionCookie(req.get('cookie'));
+      const verified = accessToken
+        ? await verifySupabaseAccessToken(accessToken, workspaceAuthConfig)
+        : null;
+      if (!verified) {
+        const refreshToken = readWorkspaceRefreshCookie(req.get('cookie'));
+        if (refreshToken) {
+          try {
+            const refreshed = await requestSupabaseRefreshGrant(workspaceAuthConfig, refreshToken);
+            accessToken = refreshed.accessToken;
+          } catch { accessToken = null; }
+        }
+      }
       if (accessToken) {
         try { await revokeSupabaseSession(workspaceAuthConfig, accessToken); } catch { /* Local cookies are still cleared. */ }
       }
