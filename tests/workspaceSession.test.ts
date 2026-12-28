@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import testCase from 'node:test';
 import {
   clearWorkspaceSessionCookies,
+  isAllowedWorkspaceOrigin,
   readWorkspaceRefreshCookie,
   requestSupabasePasswordGrant,
   requestSupabaseRefreshGrant,
@@ -20,6 +21,16 @@ const fetcher: SupabaseGrantFetch = async (url, init) => {
   assert.equal(init.cache, 'no-store');
   return grant();
 };
+
+testCase('session endpoints require exact HTTPS same-origin requests outside localhost', () => {
+  assert.equal(isAllowedWorkspaceOrigin('https://aether.example', 'https://aether.example'), true);
+  assert.equal(isAllowedWorkspaceOrigin('https://evil.example', 'https://aether.example'), false);
+  assert.equal(isAllowedWorkspaceOrigin('https://aether.example.attacker.test', 'https://aether.example'), false);
+  assert.equal(isAllowedWorkspaceOrigin('https://aether.example/path', 'https://aether.example'), false);
+  assert.equal(isAllowedWorkspaceOrigin('http://aether.example', 'http://aether.example'), false);
+  assert.equal(isAllowedWorkspaceOrigin('http://localhost:3000', 'http://localhost:3000'), true);
+  assert.equal(isAllowedWorkspaceOrigin(undefined, 'https://aether.example'), false);
+});
 
 testCase('password grant validates input and requests a no-store Supabase token response', async () => {
   const tokens = await requestSupabasePasswordGrant(config, 'pilot@example.com', 'example-password', fetcher);
