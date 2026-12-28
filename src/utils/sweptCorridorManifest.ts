@@ -10,7 +10,9 @@ export interface SweptCorridorRoute {
 }
 export interface SweptCorridorCoordinateFrame {
   id: string;
+  /** Frame origin expressed in the geometry's world-space metre basis. */
   originM: Vec3M;
+  /** Unit basis vectors expressed in world coordinates. */
   xAxis: Vec3M;
   yAxis: Vec3M;
   zAxis: Vec3M;
@@ -35,6 +37,16 @@ const validId=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v
 const finiteVec=(v:unknown):v is Vec3M=>Array.isArray(v)&&v.length===3&&v.every((n)=>typeof n==='number'&&Number.isFinite(n));
 const dot=(a:Vec3M,b:Vec3M)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a:Vec3M,b:Vec3M):Vec3M=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+/** Convert a point expressed in frame coordinates into the world-metre basis used by obstacle geometry. */
+export function sweptCorridorPointToWorldM(frame:SweptCorridorCoordinateFrame,pointM:Vec3M):Vec3M {
+  const result:Vec3M=[
+    frame.originM[0]+frame.xAxis[0]*pointM[0]+frame.yAxis[0]*pointM[1]+frame.zAxis[0]*pointM[2],
+    frame.originM[1]+frame.xAxis[1]*pointM[0]+frame.yAxis[1]*pointM[1]+frame.zAxis[1]*pointM[2],
+    frame.originM[2]+frame.xAxis[2]*pointM[0]+frame.yAxis[2]*pointM[1]+frame.zAxis[2]*pointM[2],
+  ];
+  if(!result.every(Number.isFinite)) throw new Error('Swept corridor frame transform produced non-finite world coordinates.');
+  return result;
+}
 /** Validate an explicit orthonormal metre frame; this does not transform imported geometry. */
 function validateCoordinateFrame(value:unknown):SweptCorridorCoordinateFrame {
   if(!isRecord(value)||!validId(value.id)||!finiteVec(value.originM)||!finiteVec(value.xAxis)||!finiteVec(value.yAxis)||!finiteVec(value.zAxis)||!['right','left'].includes(String(value.handedness))||value.units!=='m') {
@@ -42,20 +54,16 @@ function validateCoordinateFrame(value:unknown):SweptCorridorCoordinateFrame {
   }
   const x=value.xAxis as Vec3M, y=value.yAxis as Vec3M, z=value.zAxis as Vec3M;
   const tolerance=1e-6;
-  if([x,y,z].some(axis=>Math.abs(Math.sqrt(dot(axis,axis))-1)>tolerance)
-    ||Math.abs(dot(x,y))>tolerance||Math.abs(dot(x,z))>tolerance||Math.abs(dot(y,z))>tolerance) {
-    throw new Error('Swept corridor coordinate-frame axes must be unit length and mutually orthogonal.');
-  }
-  const orientation=dot(cross(x,y),z);
-  const expected=value.handedness==='right'?1:-1;
+  if([x,y,z].some(axis=>Math.abs(Math.sqrt(dot(axis,axis))-1)>tolerance)) throw new Error('Swept corridor coordinate-frame axes must have unit length.');
+  if(Math.abs(dot(x,y))>tolerance||Math.abs(dot(x,z))>tolerance||Math.abs(dot(y,z))>tolerance) throw new Error('Swept corridor coordinate-frame axes must be mutually orthogonal.');
+  const orientation=dot(cross(x,y),z), expected=value.handedness==='right'?1:-1;
   if(Math.abs(orientation-expected)>tolerance) throw new Error('Swept corridor coordinate-frame axes do not match the declared handedness.');
   return {id:value.id,originM:[...value.originM] as Vec3M,xAxis:[...x] as Vec3M,yAxis:[...y] as Vec3M,zAxis:[...z] as Vec3M,handedness:value.handedness as 'right'|'left',units:'m'};
 }
-/** Validate a route plan whose coordinates are explicitly expressed in its declared metre frame. */
+/** Validate a route plan whose coordinates are expressed in its declared metre frame. */
 export function validateSweptCorridorManifest(value:unknown):SweptCorridorManifest {
   if(!isRecord(value)||value.schemaVersion!==1||!isRecord(value.modelBinding)) throw new Error('Swept corridor manifest requires schemaVersion 1 and an exact model binding.');
-  const coordinateFrame=validateCoordinateFrame(value.coordinateFrame);
-  const b=value.modelBinding;
+  const coordinateFrame=validateCoordinateFrame(value.coordinateFrame), b=value.modelBinding;
   if(!validId(b.fileName)||!Number.isSafeInteger(b.byteLength)||(b.byteLength as number)<=0||b.digestAlgorithm!=='SHA-256'||typeof b.sha256!=='string'||! /^[a-f0-9]{64}$/.test(b.sha256)) throw new Error('Swept corridor model binding is invalid.');
   if(!Array.isArray(value.routes)||value.routes.length<1||value.routes.length>500) throw new Error('Swept corridor manifest must contain 1–500 routes.');
   const ids=new Set<string>();
@@ -76,14 +84,16 @@ export function verifySweptCorridorModelBinding(manifest:SweptCorridorManifest,m
 /** Evaluate each straight spherical route against every explicitly inventoried static obstacle mesh. */
 export function evaluateSweptCorridors(manifest:SweptCorridorManifest,geometryByPath:ReadonlyMap<string,SweptCorridorMeshEvidence>):SweptCorridorRouteResult[] {
   return manifest.routes.map(route=>{
+    const startM=sweptCorridorPointToWorldM(manifest.coordinateFrame,route.startM);
+    const endM=sweptCorridorPointToWorldM(manifest.coordinateFrame,route.endM);
     const obstacleResults:SweptCorridorRouteResult['obstacleResults']=[];
     for(const meshPath of route.obstacleMeshPaths) {
       const geometry=geometryByPath.get(meshPath);
       if(!geometry) { obstacleResults.push({meshPath,status:'missing'}); continue; }
-      const result=checkSweptSphereAgainstMesh({startM:route.startM,endM:route.endM,radiusM:route.radiusM,sampleSpacingM:route.sampleSpacingM,positions:geometry.positions,indices:geometry.indices});
+      const result=checkSweptSphereAgainstMesh({startM,endM,radiusM:route.radiusM,sampleSpacingM:route.sampleSpacingM,positions:geometry.positions,indices:geometry.indices});
       obstacleResults.push({meshPath,status:result.intersects?'intersects':'no-intersection',sampledCentres:result.sampledCentres,conservativeRadiusM:result.conservativeRadiusM,minimumEvaluatedDistanceM:result.minimumEvaluatedDistanceM});
     }
     const status=obstacleResults.some(item=>item.status==='intersects')?'blocked':obstacleResults.some(item=>item.status==='missing')?'incomplete':'clear-for-human-review';
-    return {routeId:route.id,status,obstacleResults,limitations:['Straight-line translation and spherical body only; no turns, articulated geometry, posture or swept orientation.','Static mesh geometry only; no moving obstacles, uncertainty, deformation or tolerance stack.','A no-intersection result depends on complete, correctly transformed, exact-revision obstacle inventory and verified metre units.','The declared frame is validated mathematically but imported mesh transforms are not applied or independently verified by this evaluator.','Not a navigation authorization, accessibility assessment, safety case or certification.']};
+    return {routeId:route.id,status,obstacleResults,limitations:['Straight-line translation and spherical body only; no turns, articulated geometry, posture or swept orientation.','Static mesh geometry only; no moving obstacles, uncertainty, deformation or tolerance stack.','A no-intersection result depends on complete, correctly transformed, exact-revision obstacle inventory and verified metre units.','Route endpoints are transformed from the declared frame into world metres; obstacle meshes must already be in that same world basis.','Not a navigation authorization, accessibility assessment, safety case or certification.']};
   });
 }
