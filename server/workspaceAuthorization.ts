@@ -51,6 +51,55 @@ export async function authorizeWorkspaceApiRequest(input: {
   return { status: 'allow', access, identity };
 }
 
+/** Read a single HttpOnly session cookie without accepting duplicate names or malformed encodings. */
+export function readWorkspaceSessionCookie(cookieHeader: string | undefined): string | null {
+  if (!cookieHeader || cookieHeader.length > 16_384) return null;
+  const matches = cookieHeader.split(';').map((part) => part.trim()).filter((part) => part.startsWith('aether_access_token='));
+  if (matches.length !== 1) return null;
+  const raw = matches[0].slice('aether_access_token='.length);
+  let token: string;
+  try { token = decodeURIComponent(raw); } catch { return null; }
+  return token && token.length <= 8192 && /^[A-Za-z0-9._~+/-]+=*$/.test(token) ? token : null;
+}
+
+export async function authorizeWorkspaceWebSocketRequest(input: {
+  path: string;
+  origin?: string;
+  expectedOrigin?: string;
+  authorizationHeader?: string;
+  cookieHeader?: string;
+  authConfig?: SupabaseAuthConfig;
+  fetcher?: AuthFetch;
+}): Promise<WorkspaceAuthorizationDecision> {
+  if (input.path !== '/ws/telemetry') {
+    return { status: 'deny', access: null, httpStatus: 404, reason: 'WebSocket route is not in the reviewed access inventory.' };
+  }
+  if (!input.expectedOrigin || !input.origin) {
+    return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'A configured public origin and matching browser Origin are required.' };
+  }
+  let actualOrigin: URL, expectedOrigin: URL;
+  try {
+    actualOrigin = new URL(input.origin);
+    expectedOrigin = new URL(input.expectedOrigin);
+  } catch {
+    return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'WebSocket Origin is invalid.' };
+  }
+  const localHttp = expectedOrigin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(expectedOrigin.hostname);
+  if ((!localHttp && expectedOrigin.protocol !== 'https:') || actualOrigin.origin !== expectedOrigin.origin
+    || actualOrigin.username || actualOrigin.password || actualOrigin.pathname !== '/' || actualOrigin.search || actualOrigin.hash) {
+    return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'WebSocket Origin does not match the configured public origin.' };
+  }
+  const cookieToken = readWorkspaceSessionCookie(input.cookieHeader);
+  const authorizationHeader = input.authorizationHeader ?? (cookieToken ? `Bearer ${cookieToken}` : undefined);
+  return authorizeWorkspaceApiRequest({
+    method: 'WS',
+    path: input.path,
+    authorizationHeader,
+    authConfig: input.authConfig,
+    fetcher: input.fetcher,
+  });
+}
+
 /**
  * Express middleware for /api. It remains disabled unless explicitly enabled
  * after the frontend session flow is available. Unknown API routes fail closed
