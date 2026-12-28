@@ -57,8 +57,12 @@ test('spatial preflight blocks walkable geometry outside authored bounds or lack
   assert.equal(outsideResult.walkableGeometry[0].status, 'outside-authored-bounds');
   assert.equal(outsideResult.status, 'blocked');
 
+  const verticalManifest = validateSpatialPreflightManifest({
+    ...sample,
+    walkableSurfaces: [{ ...sample.walkableSurfaces[0], authoredBounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 0.1, y: 4, z: 6 } } }],
+  });
   const vertical = new Map([['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 0, 4, 0, 0, 0, 6] }) }]]);
-  const verticalResult = runSpatialPreflight(manifest, [{ path: 'Deck 01 / Crew floor' }], vertical);
+  const verticalResult = runSpatialPreflight(verticalManifest, [{ path: 'Deck 01 / Crew floor' }], vertical);
   assert.equal(verticalResult.walkableGeometry[0].status, 'insufficient-horizontal-area');
   assert.equal(verticalResult.status, 'blocked');
 });
