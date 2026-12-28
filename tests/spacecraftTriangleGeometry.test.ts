@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeTriangleGeometry, transformCadPositionsToMetres } from '../src/utils/spacecraftTriangleGeometry';
+import { analyzeCadTriangleGeometry, analyzeTriangleGeometry, transformCadPositionsToMetres } from '../src/utils/spacecraftTriangleGeometry';
 
 test('measures indexed horizontal surface area, bounds and orientation fraction', () => {
   const result = analyzeTriangleGeometry({
@@ -95,4 +95,36 @@ test('rejects undeclared units, projective/singular matrices and non-finite coor
   assert.throws(() => transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: [...identity.slice(0, 15), 2], declaredUnit: 'm' }), /affine/);
   assert.throws(() => transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: [0, 0, 0, 0, ...identity.slice(4)], declaredUnit: 'm' }), /non-singular/);
   assert.throws(() => transformCadPositionsToMetres({ positions: [Number.NaN, 0, 0], matrixWorldElements: identity, declaredUnit: 'm' }), /finite coordinates/);
+});
+
+
+test('composes declared CAD units and world transform before measuring triangle geometry', () => {
+  const result = analyzeCadTriangleGeometry({
+    positions: [0, 0, 0, 2000, 0, 0, 0, 0, 3000],
+    matrixWorldElements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1000, 2000, 3000, 1],
+    declaredUnit: 'mm',
+  });
+  assert.deepEqual(Array.from(result.worldPositionsM), [1, 2, 3, 3, 2, 3, 1, 2, 6]);
+  assert.equal(result.diagnostics.surfaceAreaM2, 6);
+  assert.deepEqual(result.diagnostics.boundsM, { min: [1, 2, 3], max: [3, 2, 6] });
+  assert.equal(result.diagnostics.nearHorizontalAreaFraction, 1);
+});
+
+test('CAD triangle analysis preserves indexed topology and fails closed on invalid transform input', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const result = analyzeCadTriangleGeometry({
+    positions: [0, 0, 0, 2, 0, 0, 0, 0, 2, 100, 100, 100],
+    indices: [0, 1, 2],
+    matrixWorldElements: identity,
+    declaredUnit: 'm',
+  });
+  assert.equal(result.diagnostics.vertexCount, 4);
+  assert.equal(result.diagnostics.triangleCount, 1);
+  assert.equal(result.diagnostics.surfaceAreaM2, 2);
+  assert.throws(() => analyzeCadTriangleGeometry({
+    positions: [0, 0, 0, 1, 0, 0, 0, 0, 1],
+    matrixWorldElements: identity,
+    declaredUnit: 'mm',
+    indices: [0, 1, 9],
+  }), /outside the supplied vertex array/);
 });
