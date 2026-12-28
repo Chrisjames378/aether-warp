@@ -6,6 +6,7 @@ import {
   calculateCadModelSha256,
   createBlueprintSheetLayout,
   extractCadComponentManifest,
+  getCadHierarchyPath,
   formatScaledEnvelope,
   projectCadMeshOrthographic,
   measureCadSurfaceArea,
@@ -134,6 +135,35 @@ test('imported GLB component manifest reports named mesh hierarchy and measured 
   assert.deepEqual(manifest[0].sizeM, { x: 2, y: 3, z: 4 }); assert.deepEqual(manifest[0].centerM, { x: 5, y: 0, z: 0 });
   assert.deepEqual(manifest[0].materials, ['Titanium']);
   mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose();
+});
+
+test('CAD hierarchy paths distinguish duplicate names and unnamed nodes deterministically', () => {
+  const root = new THREE.Group();
+  const duplicateA = new THREE.Group(); duplicateA.name = 'Engine';
+  const duplicateB = new THREE.Group(); duplicateB.name = 'Engine';
+  const unnamed = new THREE.Group();
+  const first = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  const second = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  first.name = 'Nozzle'; second.name = 'Nozzle';
+  duplicateA.add(first); duplicateB.add(second); unnamed.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+  root.add(duplicateA, duplicateB, unnamed);
+  assert.equal(getCadHierarchyPath(first, root), '"Engine"#0 / "Nozzle"#0');
+  assert.equal(getCadHierarchyPath(second, root), '"Engine"#1 / "Nozzle"#0');
+  const unnamedMesh = unnamed.children[0];
+  assert.equal(getCadHierarchyPath(unnamedMesh, root), '"unnamed"#2 / "unnamed"#0');
+  const manifest = extractCadComponentManifest(root);
+  assert.equal(new Set(manifest.map((item) => item.path)).size, 3);
+  const cloned = root.clone(true);
+  const clonedFirst = cloned.getObjectByName('Nozzle');
+  assert.ok(clonedFirst);
+  assert.equal(getCadHierarchyPath(clonedFirst, cloned), getCadHierarchyPath(first, root));
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
 });
 
 test('component manifest excludes meshes hidden directly or through a parent group', () => {
