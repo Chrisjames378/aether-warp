@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runSpatialPreflight, validateSpatialPreflightManifest, verifySpatialModelBinding } from '../src/utils/spacecraftSpatialPreflight';
+import { analyzeTriangleGeometry } from '../src/utils/spacecraftTriangleGeometry';
 
 const sample = {
   schemaVersion: 1,
@@ -22,18 +23,44 @@ test('spatial preflight validates exact model binding and authored spatial refer
   assert.throws(() => verifySpatialModelBinding(manifest, { fileName: 'other.glb', byteLength: 2048, sha256: 'a'.repeat(64) }), /different model/);
 });
 
-test('spatial preflight reports matched references and portal clearance margins for human review', () => {
+const floorEvidence = new Map([['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }) }]]);
+
+test('spatial preflight reports measured walkable geometry and portal clearance margins for human review', () => {
   const result = runSpatialPreflight(validateSpatialPreflightManifest(sample), [
     { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
-  ]);
+  ], floorEvidence);
   assert.equal(result.status, 'ready-for-human-review');
   assert.deepEqual(result.matchedWalkableSurfacePaths, ['Deck 01 / Crew floor']);
   assert.deepEqual(result.matchedObstaclePaths, ['Deck 01 / Equipment rack']);
+  assert.deepEqual(result.walkableGeometry, [{ id: 'floor-crew', status: 'measured', surfaceAreaM2: 12, nearHorizontalAreaFraction: 1 }]);
   assert.deepEqual(result.portals[0], {
     id: 'hatch-01', geometryStatus: 'matched', clearanceStatus: 'meets-authored-envelope',
     widthMarginM: 0.09999999999999998, heightMarginM: 0.04999999999999982,
   });
   assert.ok(result.limitations.some((item) => item.includes('not measurements from the imported triangles')));
+});
+
+
+test('spatial preflight blocks walkable surfaces without measured geometry evidence', () => {
+  const manifest = validateSpatialPreflightManifest(sample);
+  const result = runSpatialPreflight(manifest, [
+    { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
+  ]);
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.walkableGeometry[0].status, 'missing');
+});
+
+test('spatial preflight blocks walkable geometry outside authored bounds or lacking horizontal area', () => {
+  const manifest = validateSpatialPreflightManifest(sample);
+  const outside = new Map([['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [10, 0, 0, 14, 0, 0, 10, 0, 6] }) }]]);
+  const outsideResult = runSpatialPreflight(manifest, [{ path: 'Deck 01 / Crew floor' }], outside);
+  assert.equal(outsideResult.walkableGeometry[0].status, 'outside-authored-bounds');
+  assert.equal(outsideResult.status, 'blocked');
+
+  const vertical = new Map([['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 0, 4, 0, 0, 0, 6] }) }]]);
+  const verticalResult = runSpatialPreflight(manifest, [{ path: 'Deck 01 / Crew floor' }], vertical);
+  assert.equal(verticalResult.walkableGeometry[0].status, 'insufficient-horizontal-area');
+  assert.equal(verticalResult.status, 'blocked');
 });
 
 test('spatial preflight blocks missing references and undersized authored portal clearances', () => {
