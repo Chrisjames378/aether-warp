@@ -149,3 +149,35 @@ export function transformCadPositionsToMetres(input: { positions: ArrayLike<numb
   }
   return output;
 }
+
+export interface CadTriangleGeometryInput extends TriangleGeometryInput {
+  /** Explicit source unit for both local vertices and matrix translation. */
+  declaredUnit: DeclaredCadLengthUnit;
+  /** Column-major affine mesh world transform supplied by the CAD scene. */
+  matrixWorldElements: ArrayLike<number>;
+}
+
+export interface CadTriangleGeometryAnalysis {
+  /** Coordinates after the declared-unit conversion and supplied world transform. */
+  worldPositionsM: Float64Array;
+  diagnostics: TriangleGeometryDiagnostics;
+}
+
+/**
+ * Composes the explicit CAD transform with triangle diagnostics so callers cannot
+ * accidentally measure local coordinates as if they were world-space metres.
+ * The caller remains responsible for proving the declared unit, frame and complete
+ * parent-transform chain from trusted CAD provenance.
+ */
+export function analyzeCadTriangleGeometry(
+  input: CadTriangleGeometryInput,
+  options: { horizontalNormalYThreshold?: number } = {},
+): CadTriangleGeometryAnalysis {
+  const worldPositionsM = transformCadPositionsToMetres({
+    positions: input.positions,
+    matrixWorldElements: input.matrixWorldElements,
+    declaredUnit: input.declaredUnit,
+  });
+  const diagnostics = analyzeTriangleGeometry({ positions: worldPositionsM, indices: input.indices }, options);
+  return { worldPositionsM, diagnostics };
+}
