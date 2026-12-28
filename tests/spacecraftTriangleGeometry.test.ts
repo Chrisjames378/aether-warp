@@ -105,7 +105,7 @@ test('composes declared CAD units and world transform before measuring triangle 
     declaredUnit: 'mm',
   });
   assert.deepEqual(Array.from(result.worldPositionsM), [1, 2, 3, 3, 2, 3, 1, 2, 6]);
-  assert.equal(result.diagnostics.surfaceAreaM2, 6);
+  assert.equal(result.diagnostics.surfaceAreaM2, 3);
   assert.deepEqual(result.diagnostics.boundsM, { min: [1, 2, 3], max: [3, 2, 6] });
   assert.equal(result.diagnostics.nearHorizontalAreaFraction, 1);
 });
