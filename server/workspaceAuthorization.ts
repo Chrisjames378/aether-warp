@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from 'express';
 import { API_ROUTE_POLICY, type ApiRouteAccess } from './apiRoutePolicy';
 import {
   isWorkspaceRoleAllowed,
@@ -17,9 +18,6 @@ export type WorkspaceAuthorizationDecision =
 export function resolveApiRouteAccess(method: string, requestPath: string): ApiRouteAccess | null {
   const verb = method.toUpperCase();
   const rawPath = requestPath.split(/[?#]/, 1)[0] ?? '';
-  // All reviewed routes are ASCII literals or named path parameters. Reject
-  // encoded separators, backslashes and duplicate slashes before URL parsing
-  // can normalize an ambiguous path into an authorized route.
   if (!rawPath.startsWith('/') || rawPath.includes('\\') || rawPath.includes('%') || rawPath.includes('//')) return null;
   const normalized = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
   const exact = API_ROUTE_POLICY[`${verb} ${normalized}` as keyof typeof API_ROUTE_POLICY];
@@ -31,39 +29,57 @@ export function resolveApiRouteAccess(method: string, requestPath: string): ApiR
     if (key.slice(0, split) !== verb) continue;
     const policySegments = key.slice(split + 1).split('/');
     if (policySegments.length !== segments.length) continue;
-    const matches = policySegments.every((segment, index) =>
-      segment.startsWith(':') ? segments[index].length > 0 : segment === segments[index],
-    );
-    if (matches) return access;
+    if (policySegments.every((segment, index) => segment.startsWith(':') ? segments[index].length > 0 : segment === segments[index])) return access;
   }
   return null;
 }
 
-/**
- * Authorization decision for an API request. Service-token and webhook
- * endpoints retain their dedicated handler-level verification; this helper
- * never treats those delegated routes as authenticated user requests.
- */
 export async function authorizeWorkspaceApiRequest(input: {
-  method: string;
-  path: string;
-  authorizationHeader?: string;
-  authConfig?: SupabaseAuthConfig;
-  fetcher?: AuthFetch;
+  method: string; path: string; authorizationHeader?: string;
+  authConfig?: SupabaseAuthConfig; fetcher?: AuthFetch;
 }): Promise<WorkspaceAuthorizationDecision> {
   const access = resolveApiRouteAccess(input.method, input.path);
   if (!access) return { status: 'deny', access: null, httpStatus: 404, reason: 'Route is not in the reviewed API access inventory.' };
   if (access === 'public') return { status: 'allow', access };
   if (access === 'service-token' || access === 'provider-webhook') return { status: 'delegated', access };
-
   const token = readBearerToken(input.authorizationHeader);
   if (!token) return { status: 'deny', access, httpStatus: 401, reason: 'A valid bearer access token is required.' };
   if (!input.authConfig) return { status: 'deny', access, httpStatus: 503, reason: 'Workspace authentication is not configured; protected access is unavailable.' };
-
   const identity = await verifySupabaseAccessToken(token, input.authConfig, input.fetcher);
   if (!identity) return { status: 'deny', access, httpStatus: 401, reason: 'The access token could not be verified by Supabase Auth.' };
-  if (!isWorkspaceRoleAllowed(identity.role, access)) {
-    return { status: 'deny', access, httpStatus: 403, reason: `The verified workspace role "${identity.role}" is not permitted for this route.` };
-  }
+  if (!isWorkspaceRoleAllowed(identity.role, access)) return { status: 'deny', access, httpStatus: 403, reason: `The verified workspace role "${identity.role}" is not permitted for this route.` };
   return { status: 'allow', access, identity };
+}
+
+/**
+ * Express middleware for /api. It remains disabled unless explicitly enabled
+ * after the frontend session flow is available. Unknown API routes fail closed
+ * while enabled; service-token routes continue to their own verifier.
+ */
+export function createWorkspaceAuthorizationMiddleware(input: {
+  enabled: boolean;
+  authConfig?: SupabaseAuthConfig;
+  fetcher?: AuthFetch;
+}) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!input.enabled) { next(); return; }
+    void authorizeWorkspaceApiRequest({
+      method: req.method,
+      path: req.path,
+      authorizationHeader: req.get('authorization') ?? undefined,
+      authConfig: input.authConfig,
+      fetcher: input.fetcher,
+    }).then((decision) => {
+      if (decision.status === 'allow') {
+        if (decision.identity) res.locals.workspaceIdentity = decision.identity;
+        next();
+        return;
+      }
+      if (decision.status === 'delegated') { next(); return; }
+      if (decision.httpStatus === 401) res.setHeader('WWW-Authenticate', 'Bearer');
+      res.status(decision.httpStatus).json({ error: decision.reason });
+    }).catch(() => {
+      res.status(503).json({ error: 'Workspace authorization could not be completed.' });
+    });
+  };
 }
