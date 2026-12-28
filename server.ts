@@ -108,7 +108,16 @@ import {
   isAllowedPublicWebhookUrl,
 } from './server/webhookSecurity';
 import { applyHttpSecurityHeaders } from './server/httpSecurityHeaders';
-import { authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddleware } from './server/workspaceAuthorization';
+import { authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddleware, readWorkspaceSessionCookie } from './server/workspaceAuthorization';
+import { verifySupabaseAccessToken } from './server/supabaseAuth';
+import {
+  clearWorkspaceSessionCookies,
+  readWorkspaceRefreshCookie,
+  requestSupabasePasswordGrant,
+  requestSupabaseRefreshGrant,
+  revokeSupabaseSession,
+  serializeWorkspaceSessionCookies,
+} from './server/workspaceSession';
 
 dotenv.config();
 
@@ -949,12 +958,92 @@ async function startServer() {
   const workspaceAuthEnabled = process.env.WORKSPACE_AUTH_ENFORCEMENT === 'true';
   const workspaceAuthUrl = process.env.AETHER_SUPABASE_URL;
   const workspaceAuthPublishableKey = process.env.AETHER_SUPABASE_PUBLISHABLE_KEY;
+  const workspaceAuthConfig = workspaceAuthUrl && workspaceAuthPublishableKey
+    ? { projectUrl: workspaceAuthUrl, publishableKey: workspaceAuthPublishableKey }
+    : undefined;
+  const workspacePublicOrigin = process.env.AETHER_PUBLIC_ORIGIN;
+  const workspaceAuthRateLimiter = new BoundedRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxKeys: 5_000 });
+  const isTrustedWorkspaceOrigin = (req: Request): boolean => {
+    if (!workspacePublicOrigin) return false;
+    try {
+      const expected = new URL(workspacePublicOrigin);
+      const actual = new URL(req.get('origin') ?? '');
+      const localHttp = expected.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(expected.hostname);
+      return (expected.protocol === 'https:' || localHttp)
+        && expected.origin === workspacePublicOrigin.replace(/\\/$/, '')
+        && actual.origin === expected.origin
+        && !actual.username && !actual.password && actual.pathname === '/' && !actual.search && !actual.hash;
+    } catch { return false; }
+  };
+  const secureWorkspaceCookies = Boolean(workspacePublicOrigin?.startsWith('https://'));
   app.use('/api', createWorkspaceAuthorizationMiddleware({
     enabled: workspaceAuthEnabled,
-    authConfig: workspaceAuthUrl && workspaceAuthPublishableKey
-      ? { projectUrl: workspaceAuthUrl, publishableKey: workspaceAuthPublishableKey }
-      : undefined,
+    authConfig: workspaceAuthConfig,
   }));
+
+  // Same-origin session bootstrap routes. Tokens are never returned to browser JS:
+  // the server validates identity and writes Secure/HttpOnly/SameSite cookies.
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rate = workspaceAuthRateLimiter.consume(req.ip || req.socket.remoteAddress || 'unknown');
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))));
+      res.status(429).json({ error: 'Too many sign-in attempts. Try again later.' });
+      return;
+    }
+    if (!isTrustedWorkspaceOrigin(req)) { res.status(403).json({ error: 'A trusted same-origin request is required.' }); return; }
+    if (!workspaceAuthConfig) { res.status(503).json({ error: 'Workspace authentication is not configured.' }); return; }
+    try {
+      const tokens = await requestSupabasePasswordGrant(workspaceAuthConfig, req.body?.email, req.body?.password);
+      const identity = await verifySupabaseAccessToken(tokens.accessToken, workspaceAuthConfig);
+      if (!identity) throw new Error('Supabase Auth identity verification failed.');
+      res.setHeader('Set-Cookie', serializeWorkspaceSessionCookies(tokens, secureWorkspaceCookies));
+      res.json({ authenticated: true, userId: identity.userId, role: identity.role });
+    } catch {
+      res.status(401).json({ error: 'Sign-in failed. Check the credentials and account confirmation, then try again.' });
+    }
+  });
+
+  app.post('/api/auth/refresh', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isTrustedWorkspaceOrigin(req)) { res.status(403).json({ error: 'A trusted same-origin request is required.' }); return; }
+    if (!workspaceAuthConfig) { res.status(503).json({ error: 'Workspace authentication is not configured.' }); return; }
+    const refreshToken = readWorkspaceRefreshCookie(req.get('cookie'));
+    if (!refreshToken) { res.setHeader('Set-Cookie', clearWorkspaceSessionCookies(secureWorkspaceCookies)); res.status(401).json({ error: 'No valid refresh session was found.' }); return; }
+    try {
+      const tokens = await requestSupabaseRefreshGrant(workspaceAuthConfig, refreshToken);
+      const identity = await verifySupabaseAccessToken(tokens.accessToken, workspaceAuthConfig);
+      if (!identity) throw new Error('Refreshed identity verification failed.');
+      res.setHeader('Set-Cookie', serializeWorkspaceSessionCookies(tokens, secureWorkspaceCookies));
+      res.json({ authenticated: true, userId: identity.userId, role: identity.role });
+    } catch {
+      res.setHeader('Set-Cookie', clearWorkspaceSessionCookies(secureWorkspaceCookies));
+      res.status(401).json({ error: 'Session refresh failed. Sign in again.' });
+    }
+  });
+
+  app.post('/api/auth/logout', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isTrustedWorkspaceOrigin(req)) { res.status(403).json({ error: 'A trusted same-origin request is required.' }); return; }
+    if (workspaceAuthConfig) {
+      const accessToken = readWorkspaceSessionCookie(req.get('cookie'));
+      if (accessToken) {
+        try { await revokeSupabaseSession(workspaceAuthConfig, accessToken); } catch { /* Local cookies are still cleared. */ }
+      }
+    }
+    res.setHeader('Set-Cookie', clearWorkspaceSessionCookies(secureWorkspaceCookies));
+    res.json({ authenticated: false });
+  });
+
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!workspaceAuthConfig) { res.status(503).json({ authenticated: false, error: 'Workspace authentication is not configured.' }); return; }
+    const accessToken = readWorkspaceSessionCookie(req.get('cookie'));
+    if (!accessToken) { res.json({ authenticated: false }); return; }
+    const identity = await verifySupabaseAccessToken(accessToken, workspaceAuthConfig);
+    if (!identity) { res.setHeader('Set-Cookie', clearWorkspaceSessionCookies(secureWorkspaceCookies)); res.json({ authenticated: false }); return; }
+    res.json({ authenticated: true, userId: identity.userId, role: identity.role });
+  });
 
   async function appendAgentLog(
     agent: AgentRole | string,
