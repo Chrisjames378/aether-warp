@@ -448,8 +448,24 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
         new GLTFLoader().parse(modelData.slice(0), '', (gltf) => {
           try {
             gltf.scene.updateMatrixWorld(true);
-            const meshByUuid = new Map<string, THREE.Mesh>();
-            gltf.scene.traverse((object) => { if (object instanceof THREE.Mesh) meshByUuid.set(object.uuid, object); });
+            // Object3D UUIDs are generated per GLTF parse and cannot identify meshes
+            // across the earlier render parse and this evidence parse. Resolve by the
+            // exported hierarchy path instead, and fail closed if a path is ambiguous.
+            const meshesByPath = new Map<string, THREE.Mesh[]>();
+            gltf.scene.traverse((object) => {
+              if (!(object instanceof THREE.Mesh)) return;
+              const path: string[] = [];
+              let current: THREE.Object3D | null = object;
+              while (current && current !== gltf.scene) {
+                if (current.name.trim()) path.unshift(current.name.trim());
+                current = current.parent;
+              }
+              const hierarchyPath = path.length ? path.join(' / ') : '';
+              if (!hierarchyPath) return;
+              const matches = meshesByPath.get(hierarchyPath) ?? [];
+              matches.push(object);
+              meshesByPath.set(hierarchyPath, matches);
+            });
             const evidence = new Map<string, SpatialMeshGeometryEvidence>();
             const requiredGeometryPaths = new Set([
               ...manifest.walkableSurfaces.map((item) => item.meshPath),
@@ -457,8 +473,11 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
               ...manifest.portalClearances.map((item) => item.meshPath),
             ]);
             for (const meshPath of requiredGeometryPaths) {
-              const component = componentManifest.find((part) => part.path === meshPath);
-              const mesh = component ? meshByUuid.get(component.meshUuid) : undefined;
+              const matches = meshesByPath.get(meshPath) ?? [];
+              if (matches.length > 1) {
+                throw new Error(`Spatial mesh path "${meshPath}" is ambiguous in the imported CAD hierarchy; use a uniquely named component path.`);
+              }
+              const mesh = matches[0];
               if (!mesh) continue;
               const position = mesh.geometry.getAttribute('position');
               if (!position || position.itemSize !== 3 || !('array' in position)) {
