@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NextFunction, Request, Response } from 'express';
-import { authorizeWorkspaceApiRequest, createWorkspaceAuthorizationMiddleware, resolveApiRouteAccess } from '../server/workspaceAuthorization';
+import { authorizeWorkspaceApiRequest, authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddleware, readWorkspaceSessionCookie, resolveApiRouteAccess } from '../server/workspaceAuthorization';
 
 const authConfig = { projectUrl: 'https://example.supabase.co', publishableKey: 'sb_publishable_test' };
 const response = (payload: unknown, ok = true) => ({ ok, status: ok ? 200 : 401, json: async () => payload });
@@ -74,6 +74,26 @@ function mockResponse() {
   } as unknown as Response;
   return { res, state };
 }
+
+test('session cookie parser rejects duplicates, malformed and oversized values', () => {
+  assert.equal(readWorkspaceSessionCookie('aether_access_token=valid.token'), 'valid.token');
+  assert.equal(readWorkspaceSessionCookie('theme=dark; aether_access_token=abc%2Edef'), 'abc.def');
+  assert.equal(readWorkspaceSessionCookie('aether_access_token=one; aether_access_token=two'), null);
+  assert.equal(readWorkspaceSessionCookie('aether_access_token=%ZZ'), null);
+  assert.equal(readWorkspaceSessionCookie('x'.repeat(16_385)), null);
+});
+
+test('WebSocket authorization requires exact configured origin and valid identity', async () => {
+  const base = { path: '/ws/telemetry', origin: 'https://aether.example', expectedOrigin: 'https://aether.example', authConfig, fetcher };
+  const valid = await authorizeWorkspaceWebSocketRequest({ ...base, cookieHeader: 'aether_access_token=operator-token' });
+  assert.equal(valid.status, 'allow');
+  const badOrigin = await authorizeWorkspaceWebSocketRequest({ ...base, origin: 'https://evil.example', cookieHeader: 'aether_access_token=operator-token' });
+  assert.equal(badOrigin.status, 'deny');
+  const missing = await authorizeWorkspaceWebSocketRequest({ ...base });
+  assert.equal(missing.status, 'deny');
+  const queryPath = await authorizeWorkspaceWebSocketRequest({ ...base, path: '/ws/telemetry?token=operator-token', cookieHeader: 'aether_access_token=operator-token' });
+  assert.equal(queryPath.status, 'deny');
+});
 
 test('Express middleware is inert until explicitly enabled', () => {
   let nextCalls = 0;
