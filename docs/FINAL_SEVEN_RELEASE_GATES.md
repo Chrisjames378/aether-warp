@@ -65,7 +65,7 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 **Status: not release-ready.**
 
 - Integration branch and draft PR #3 contain the current work.
-- The latest previously verified integration CI passed on an earlier head; the current CAD/swept-corridor changes require exact-head CI. Production has not been changed.
+- Exact-head PR CI passed on `eaafc4f16227c9794cb9a5063445928bd8ba9f05`: TypeScript, full test suite and Vite production build. This verifies the committed code, not production runtime or device acceptance. Production has not been changed.
 - A fresh preview and mobile/device acceptance run have not been confirmed for this head.
 
 **Acceptance:** successful Vercel preview for the exact branch head, route smoke tests, browser workflows, Android/Oppo A6x testing, desktop and responsive checks, runtime error review, then explicit approval before merge/deploy.
