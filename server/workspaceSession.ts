@@ -98,6 +98,27 @@ export function serializeWorkspaceSessionCookies(tokens: SupabaseSessionTokens, 
   ];
 }
 
+export async function revokeSupabaseSession(
+  config: SupabaseAuthConfig, accessToken: string,
+  fetcher: SupabaseGrantFetch = fetch as unknown as SupabaseGrantFetch,
+): Promise<boolean> {
+  if (!accessToken || accessToken.length > 8192) return false;
+  const base = authBase(config);
+  const endpoint = new URL('/auth/v1/logout', base);
+  const response = await fetcher(endpoint.toString(), {
+    method: 'POST',
+    headers: {
+      apikey: config.publishableKey,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(8000),
+    cache: 'no-store',
+  });
+  return response.ok;
+}
+
 export function clearWorkspaceSessionCookies(secure: boolean): string[] {
   const secureAttribute = secure ? '; Secure' : '';
   return [
