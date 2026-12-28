@@ -140,6 +140,27 @@ export type CadComponentRecord = {
   sizeM: { x: number; y: number; z: number }; centerM: { x: number; y: number; z: number }; surfaceAreaUnits2: number; materials: string[];
 };
 
+/**
+ * Resolve a mesh to a deterministic hierarchy path within one imported scene.
+ * Every segment includes its index in the parent's complete child list. This
+ * distinguishes duplicate names and unnamed nodes while remaining stable
+ * across repeated parses of the same GLB hierarchy.
+ */
+export function getCadHierarchyPath(object: THREE.Object3D, root: THREE.Object3D): string {
+  const segments: string[] = [];
+  let current: THREE.Object3D | null = object;
+  while (current && current !== root) {
+    const parent = current.parent;
+    if (!parent) return '';
+    const childIndex = parent.children.indexOf(current);
+    if (childIndex < 0) return '';
+    const name = current.name.trim() || 'unnamed';
+    segments.unshift(JSON.stringify(name) + '#' + childIndex);
+    current = parent;
+  }
+  return current === root ? segments.join(' / ') : '';
+}
+
 /** Build a read-only inspection manifest from the imported glTF scene graph. Values use the GLB authored units. */
 export function extractCadComponentManifest(root: THREE.Object3D): CadComponentRecord[] {
   root.updateMatrixWorld(true);
@@ -156,10 +177,7 @@ export function extractCadComponentManifest(root: THREE.Object3D): CadComponentR
     const vertices = position?.count ?? 0;
     const indexCount = object.geometry.index?.count ?? vertices;
     const materials = (Array.isArray(object.material) ? object.material : [object.material]).map((material) => material.name?.trim()).filter((name): name is string => Boolean(name));
-    const path: string[] = [];
-    let current: THREE.Object3D | null = object;
-    while (current && current !== root) { if (current.name.trim()) path.unshift(current.name.trim()); current = current.parent; }
-    const componentPath = path.length ? path.join(' / ') : 'Mesh ' + (records.length + 1);
+    const componentPath = getCadHierarchyPath(object, root) || 'unresolved-hierarchy-' + (records.length + 1);
     records.push({ id: records.length + ':' + componentPath, meshUuid: object.uuid, name: object.name.trim() || ('Mesh ' + (records.length + 1)), path: componentPath, vertices, triangles: Math.floor(indexCount / 3), sizeM: { x: size.x, y: size.y, z: size.z }, centerM: { x: center.x, y: center.y, z: center.z }, surfaceAreaUnits2: measureCadSurfaceArea(object), materials: [...new Set(materials)] });
   });
   return records;
@@ -182,7 +200,7 @@ export function applyCadComponentIsolation(
 }
 
 /** True only when a scene object and every ancestor through the supplied model root are visible. */
-function isCadObjectEffectivelyVisible(object: THREE.Object3D, root: THREE.Object3D): boolean {
+export function isCadObjectEffectivelyVisible(object: THREE.Object3D, root: THREE.Object3D): boolean {
   let current: THREE.Object3D | null = object;
   while (current) {
     if (!current.visible) return false;
