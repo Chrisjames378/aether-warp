@@ -1,4 +1,5 @@
 import type { CadBounds3 } from './spacecraftInterior';
+import type { TriangleGeometryDiagnostics } from './spacecraftTriangleGeometry';
 
 export interface SpatialModelBinding {
   fileName: string;
@@ -31,6 +32,8 @@ export interface SpatialPreflightManifest {
   portalClearances: PortalClearanceRecord[];
 }
 
+export interface SpatialMeshGeometryEvidence { diagnostics: TriangleGeometryDiagnostics; }
+
 export interface SpatialPreflightResult {
   status: 'ready-for-human-review' | 'blocked';
   matchedWalkableSurfacePaths: string[];
@@ -44,6 +47,7 @@ export interface SpatialPreflightResult {
     widthMarginM: number;
     heightMarginM: number;
   }>;
+  walkableGeometry: Array<{ id: string; status: 'measured' | 'missing' | 'outside-authored-bounds' | 'insufficient-horizontal-area'; surfaceAreaM2: number | null; nearHorizontalAreaFraction: number | null }>;
   coverageIssues: string[];
   limitations: string[];
 }
@@ -152,12 +156,27 @@ export function verifySpatialModelBinding(
 export function runSpatialPreflight(
   manifest: SpatialPreflightManifest,
   components: readonly { path: string }[],
+  geometryByPath: ReadonlyMap<string, SpatialMeshGeometryEvidence> = new Map(),
 ): SpatialPreflightResult {
   const available = new Set(components.map((component) => component.path));
   const matchedWalkableSurfacePaths = manifest.walkableSurfaces
     .filter((surface) => available.has(surface.meshPath)).map((surface) => surface.meshPath);
   const missingWalkableSurfacePaths = manifest.walkableSurfaces
     .filter((surface) => !available.has(surface.meshPath)).map((surface) => surface.meshPath);
+  const walkableGeometry = manifest.walkableSurfaces.map((surface) => {
+    const evidence = geometryByPath.get(surface.meshPath)?.diagnostics;
+    if (!evidence?.boundsM) return { id: surface.id, status: 'missing' as const, surfaceAreaM2: null, nearHorizontalAreaFraction: null };
+    const bounds = evidence.boundsM;
+    const toleranceM = 0.02;
+    const contained = (['x', 'y', 'z'] as const).every((axis, index) =>
+      bounds.min[index] >= surface.authoredBounds.min[axis] - toleranceM
+      && bounds.max[index] <= surface.authoredBounds.max[axis] + toleranceM);
+    if (!contained) return { id: surface.id, status: 'outside-authored-bounds' as const, surfaceAreaM2: evidence.surfaceAreaM2, nearHorizontalAreaFraction: evidence.nearHorizontalAreaFraction };
+    if (evidence.surfaceAreaM2 <= 0 || evidence.nearHorizontalAreaFraction < 0.95) {
+      return { id: surface.id, status: 'insufficient-horizontal-area' as const, surfaceAreaM2: evidence.surfaceAreaM2, nearHorizontalAreaFraction: evidence.nearHorizontalAreaFraction };
+    }
+    return { id: surface.id, status: 'measured' as const, surfaceAreaM2: evidence.surfaceAreaM2, nearHorizontalAreaFraction: evidence.nearHorizontalAreaFraction };
+  });
   const matchedObstaclePaths = manifest.obstacleMeshPaths.filter((path) => available.has(path));
   const missingObstaclePaths = manifest.obstacleMeshPaths.filter((path) => !available.has(path));
   const portals = manifest.portalClearances.map((portal) => {
@@ -177,7 +196,7 @@ export function runSpatialPreflight(
   if (manifest.walkableSurfaces.length === 0) coverageIssues.push('No walkable-surface references were supplied; floor coverage is unknown.');
   if (manifest.obstacleMeshPaths.length === 0) coverageIssues.push('No obstacle inventory was supplied; obstacle coverage is unknown.');
   if (manifest.portalClearances.length === 0) coverageIssues.push('No portal-clearance records were supplied; egress geometry coverage is unknown.');
-  const blocked = coverageIssues.length > 0 || missingWalkableSurfacePaths.length > 0 || missingObstaclePaths.length > 0
+  const blocked = coverageIssues.length > 0 || missingWalkableSurfacePaths.length > 0 || walkableGeometry.some((surface) => surface.status !== 'measured') || missingObstaclePaths.length > 0
     || portals.some((portal) => portal.geometryStatus === 'missing' || portal.clearanceStatus === 'below-authored-envelope');
   return {
     status: blocked ? 'blocked' : 'ready-for-human-review',
@@ -186,9 +205,10 @@ export function runSpatialPreflight(
     matchedObstaclePaths,
     missingObstaclePaths,
     portals,
+    walkableGeometry,
     coverageIssues,
     limitations: [
-      'A matched walkable-surface path does not prove that the mesh contains a continuous, level or load-bearing floor.',
+      'A measured walkable mesh is screened for horizontal triangle area and containment in authored bounds only; it does not prove continuous, level or load-bearing floor construction.',
       'Authored bounds are not extracted floor polygons or navigable volumes.',
       'Portal dimensions are user-authored values, not measurements from the imported triangles.',
       'Obstacle paths are inventory references only; no geometric collision or swept-volume test is performed.',
