@@ -108,6 +108,7 @@ import {
   isAllowedPublicWebhookUrl,
 } from './server/webhookSecurity';
 import { applyHttpSecurityHeaders } from './server/httpSecurityHeaders';
+import { createWorkspaceAuthorizationMiddleware } from './server/workspaceAuthorization';
 
 dotenv.config();
 
@@ -920,6 +921,19 @@ async function startServer() {
     }
     next();
   });
+
+  // Runtime identity enforcement is opt-in until the browser login/session flow
+  // is deployed and tested. Enabling this flag without those client changes will
+  // correctly reject unauthenticated protected API calls rather than bypass auth.
+  const workspaceAuthEnabled = process.env.WORKSPACE_AUTH_ENFORCEMENT === 'true';
+  const workspaceAuthUrl = process.env.AETHER_SUPABASE_URL;
+  const workspaceAuthPublishableKey = process.env.AETHER_SUPABASE_PUBLISHABLE_KEY;
+  app.use('/api', createWorkspaceAuthorizationMiddleware({
+    enabled: workspaceAuthEnabled,
+    authConfig: workspaceAuthUrl && workspaceAuthPublishableKey
+      ? { projectUrl: workspaceAuthUrl, publishableKey: workspaceAuthPublishableKey }
+      : undefined,
+  }));
 
   async function appendAgentLog(
     agent: AgentRole | string,
