@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import testCase from 'node:test';
 import {
+  clearWorkspaceAccessCookie,
   clearWorkspaceSessionCookies,
   isAllowedWorkspaceOrigin,
   readWorkspaceRefreshCookie,
@@ -50,6 +51,15 @@ testCase('session grants fail closed on rejected or malformed provider responses
   const malformed: SupabaseGrantFetch = async () => ({ ok: true, status: 200, json: async () => ({ access_token: 'x', refresh_token: 'y', expires_in: 3600 }) });
   await assert.rejects(() => requestSupabasePasswordGrant(config, 'pilot@example.com', 'password', rejected));
   await assert.rejects(() => requestSupabasePasswordGrant(config, 'pilot@example.com', 'password', malformed));
+});
+
+testCase('clearing an expired access cookie preserves the separate refresh cookie', () => {
+  const cleared = clearWorkspaceAccessCookie(true);
+  assert.match(cleared, /^aether_access_token=/);
+  assert.match(cleared, /Max-Age=0/);
+  assert.match(cleared, /HttpOnly/);
+  assert.match(cleared, /Secure/);
+  assert.doesNotMatch(cleared, /refresh_token/);
 });
 
 testCase('session cookies are HttpOnly, SameSite Strict, scoped to root and Secure on HTTPS', () => {
