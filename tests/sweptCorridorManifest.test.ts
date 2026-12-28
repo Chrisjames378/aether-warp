@@ -26,6 +26,21 @@ test('route evaluation distinguishes collision, complete clearance and missing g
  assert.equal(evaluateSweptCorridors(value,new Map())[0].status,'incomplete');
 });
 
+test('preflights aggregate route/triangle workload before evaluating any corridor',()=>{
+ const value=validateSweptCorridorManifest({
+  schemaVersion:1,coordinateFrame:frame,modelBinding:binding,
+  routes:[
+   {id:'long-route-a',startM:[0,0,0],endM:[1000,0,0],radiusM:0.01,sampleSpacingM:0.1,obstacleMeshPaths:['dense-wall']},
+   {id:'long-route-b',startM:[0,0,0],endM:[1000,0,0],radiusM:0.01,sampleSpacingM:0.1,obstacleMeshPaths:['dense-wall']},
+  ],
+ });
+ const positions = new Float64Array(499 * 9);
+ assert.throws(
+  ()=>evaluateSweptCorridors(value,new Map([['dense-wall',{positions}]])),
+  /aggregate 5,000,000/,
+ );
+});
+
 test('requires explicit, metre-based, orthonormal coordinate-frame provenance',()=>{
  const value=manifest();
  assert.equal(value.coordinateFrame.id,'cad-world-v1');
