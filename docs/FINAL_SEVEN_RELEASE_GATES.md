@@ -40,6 +40,7 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 **Status: database foundation exists; application authentication and data sync remain open.**
 
 - Dedicated Supabase project is active and contains six engineering tables: projects, spacecraft models, blueprint sheets, annotations, engineering reviews and project activity.
+- A server-side route/role authorization decision layer has been added, but app authentication, middleware enforcement, WebSocket authorization and authenticated data sync remain open.
 - All six tables have RLS enabled with authenticated-owner policies.
 - Manual audit found redundant project-link predicates in annotation/review policies; corrected them to require the child row, sheet/model and parent project to share the same project ID.
 - Manual privilege audit found anonymous `TRUNCATE`, `REFERENCES` and `TRIGGER` grants. Revoked all anonymous table privileges; restricted authenticated/service roles to SELECT/INSERT/UPDATE/DELETE; adjusted future public-schema table defaults.
@@ -79,7 +80,8 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 - Corrected the realtime readiness probe so it checks whether the HTTP listener is actually listening rather than relying on the always-true `WebSocketServer.clients.size >= 0` expression.
 - Latest verified UI integration head: `3e1ae7275e81ced8487909ba239ef38958e94ef8`.
 - Its pull-request workflow completed successfully: 385 tests passed, 0 failed; TypeScript passed; Vite build passed.
-- Manual review found that `server/apiRoutePolicy.ts` is a route classification inventory, not proof that every Express route and WebSocket is protected by runtime identity/authorization. A complete identity-backed server/API/WebSocket enforcement pass is still required before public release.
+- `server/workspaceAuthorization.ts` now resolves exact and parameterized API routes against the reviewed inventory and makes fail-closed Supabase Auth/role decisions. Tests cover unknown routes, missing configuration, invalid tokens, authenticated reads, operator/admin separation and service-token delegation.
+- This authorization decision layer is not yet wired into Express route middleware or WebSocket upgrade handling; the frontend also lacks a verified Supabase login/session flow. It is groundwork, not live enforcement. A complete identity-backed server/API/WebSocket rollout remains required before public release.
 - Supabase currently reports 13 informational unused-index notices; the six workspace tables are empty, so these are expected at this stage and are not a reason to drop indexes.
 
 **Acceptance:** implement and test server/API/WebSocket authentication and role enforcement, CORS/origin and rate-limit policy, upload validation, secret handling, dependency/security scans, cross-user and cross-project tests, accessibility/performance checks, and end-to-end regression.
