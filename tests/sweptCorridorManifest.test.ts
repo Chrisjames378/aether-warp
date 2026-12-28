@@ -45,5 +45,6 @@ test('transforms route endpoints through translated and rotated coordinate frame
   routes:[{id:'transformed-route',startM:[-0.5,0.5,-1],endM:[-0.5,0.5,1],radiusM:0.1,obstacleMeshPaths:['wall']}],
  });
  assert.deepEqual(sweptCorridorPointToWorldM(translatedRotated.coordinateFrame,[-0.5,0.5,-1]),[9,0.5,-0.5]);
- assert.equal(evaluateSweptCorridors(translatedRotated,new Map([['wall',wall]]))[0].status,'blocked');
+ const wallAtFrameOrigin={positions:[10,0,0,10,2,0,10,0,2]};
+ assert.equal(evaluateSweptCorridors(translatedRotated,new Map([['wall',wallAtFrameOrigin]]))[0].status,'blocked');
 });
