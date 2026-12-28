@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, findCadComponentClearanceIssues, intersectCadSectionPlane, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
+import { applyCadComponentIsolation, createBlueprintSheetLayout, createCadEvidenceReview, extractCadComponentManifest, getCadHierarchyPath, isCadObjectEffectivelyVisible, projectCadMeshOrthographic, measureCadSurfaceArea, analyzeCadMeshTopology, measureCadEnclosedVolume, measureCadSurfaceCentroid, calculateCadModelSha256, findCadComponentOverlaps, findCadComponentClearanceIssues, intersectCadSectionPlane, createCadGeometryReview, validateCadUpload, validateGlbBinary, validateMeasuredGlbEnvelope, verifyCadMetadataForModel } from '../utils/spacecraftCad';
 import { Download, Layers, Move3D, RotateCcw, Ruler, X } from 'lucide-react';
 import { AEGIS_YARD_FLEET } from '../shared/aegisYardFleet';
 import { centerCadInteriorBounds, transformCadInteriorBounds, findCadInteriorRoute, resolveCadInteriorRooms, resolveCadInteriorRoomVisibility, resolveCadInteriorDeckVisibility, resolveCadInteriorPortals, validateCadInteriorMetadata, verifyCadInteriorModelBinding, type CadInteriorMetadata } from '../utils/spacecraftInterior';
@@ -453,14 +453,11 @@ export function SpacecraftDesignStudio({ isOpen, onClose }: { isOpen: boolean; o
             // exported hierarchy path instead, and fail closed if a path is ambiguous.
             const meshesByPath = new Map<string, THREE.Mesh[]>();
             gltf.scene.traverse((object) => {
-              if (!(object instanceof THREE.Mesh)) return;
-              const path: string[] = [];
-              let current: THREE.Object3D | null = object;
-              while (current && current !== gltf.scene) {
-                if (current.name.trim()) path.unshift(current.name.trim());
-                current = current.parent;
-              }
-              const hierarchyPath = path.length ? path.join(' / ') : '';
+              if (!(object instanceof THREE.Mesh) || !isCadObjectEffectivelyVisible(object, gltf.scene)) return;
+              // Mirror the manifest's visibility and non-empty-bounds filters so a
+              // hidden or empty duplicate cannot poison a valid evidence lookup.
+              if (new THREE.Box3().setFromObject(object).isEmpty()) return;
+              const hierarchyPath = getCadHierarchyPath(object, gltf.scene);
               if (!hierarchyPath) return;
               const matches = meshesByPath.get(hierarchyPath) ?? [];
               matches.push(object);
