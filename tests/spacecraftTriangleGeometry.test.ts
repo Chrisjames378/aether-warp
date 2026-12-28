@@ -70,3 +70,23 @@ test('rejects malformed, non-finite and out-of-range geometry', () => {
     indices: [0, 1],
   }), /complete triangles/);
 });
+
+
+import { transformCadPositionsToMetres } from '../src/utils/spacecraftTriangleGeometry';
+test('transforms explicitly declared millimetre coordinates through a column-major world matrix', () => {
+  const positions = transformCadPositionsToMetres({ positions: [1000, 0, 0, 0, 1000, 0], matrixWorldElements: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 2, 3, 4, 1], declaredUnit: 'mm' });
+  assert.deepEqual(Array.from(positions), [2, 4, 4, 1, 3, 4]);
+});
+test('converts supported CAD length units to metres', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  for (const [unit, expected] of [['m', 1], ['cm', 0.01], ['mm', 0.001], ['in', 0.0254], ['ft', 0.3048]] as const) {
+    const result = transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: identity, declaredUnit: unit }); assert.equal(result[0], expected);
+  }
+});
+test('rejects undeclared units, projective/singular matrices and non-finite coordinates', () => {
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.throws(() => transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: identity, declaredUnit: 'unknown' as never }), /unit/);
+  assert.throws(() => transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: [...identity.slice(0, 15), 2], declaredUnit: 'm' }), /affine/);
+  assert.throws(() => transformCadPositionsToMetres({ positions: [1, 0, 0], matrixWorldElements: [0, 0, 0, 0, ...identity.slice(4)], declaredUnit: 'm' }), /non-singular/);
+  assert.throws(() => transformCadPositionsToMetres({ positions: [Number.NaN, 0, 0], matrixWorldElements: identity, declaredUnit: 'm' }), /finite coordinates/);
+});
