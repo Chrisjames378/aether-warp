@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateSweptCorridors, validateSweptCorridorManifest, verifySweptCorridorModelBinding } from '../src/utils/sweptCorridorManifest';
 
+const frame={id:'cad-world-v1',originDescription:'Imported assembly origin after verified world transform',xAxisDirection:'positive X',yAxisDirection:'positive Y',zAxisDirection:'positive Z',handedness:'right',units:'m'} as const;
 const binding={fileName:'test.glb',byteLength:100,sha256:'a'.repeat(64),digestAlgorithm:'SHA-256' as const};
 const wall={positions:[0,0,0,0,2,0,0,0,2]};
-const manifest=()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'route-a',startM:[-1,0.5,0.5],endM:[1,0.5,0.5],radiusM:0.1,obstacleMeshPaths:['wall']} ]});
+const manifest=()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:frame,modelBinding:binding,routes:[{id:'route-a',startM:[-1,0.5,0.5],endM:[1,0.5,0.5],radiusM:0.1,obstacleMeshPaths:['wall']} ]});
 
 test('validates route manifest and exact model revision binding',()=>{
  const value=manifest();
@@ -13,7 +14,7 @@ test('validates route manifest and exact model revision binding',()=>{
 });
 
 test('rejects duplicate route IDs, empty obstacle coverage and invalid dimensions',()=>{
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:[]}] }),/obstacle mesh paths/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:frame,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:[]}] }),/obstacle mesh paths/);
  assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']},{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']}] }),/Duplicate corridor route/);
 });
 
@@ -23,4 +24,11 @@ test('route evaluation distinguishes collision, complete clearance and missing g
  const clear=validateSweptCorridorManifest({...value,routes:[{...value.routes[0],startM:[-1,3,3],endM:[1,3,3]}]});
  assert.equal(evaluateSweptCorridors(clear,new Map([['wall',wall]]))[0].status,'clear-for-human-review');
  assert.equal(evaluateSweptCorridors(value,new Map())[0].status,'incomplete');
+});
+
+test('requires explicit, metre-based coordinate-frame provenance',()=>{
+ const value=manifest();
+ assert.equal(value.coordinateFrame.id,'cad-world-v1');
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/explicit metre coordinate frame/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:{...frame,units:'mm'},modelBinding:binding,routes:[{id:'r',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['wall']}]}),/explicit metre coordinate frame/);
 });
