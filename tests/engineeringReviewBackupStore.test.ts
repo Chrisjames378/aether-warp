@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { assertEngineeringReviewBackupStoreContract } from './helpers/engineeringReviewBackupStoreContract';
 import {
   ENGINEERING_REVIEW_BACKUP_MAX_BYTES,
   prepareEngineeringReviewBackupArtifact,
@@ -15,7 +16,8 @@ const bytes = new TextEncoder().encode('{"schemaVersion":1,"events":[]}');
 
 class MemoryBackupStore implements EngineeringReviewBackupStore {
   readonly objects = new Map<string, Uint8Array>();
-  anchor: EngineeringReviewBackupAnchor | null = null;
+  readonly anchors = new Map<string, EngineeringReviewBackupAnchor>();
+  get anchor() { return this.anchors.get(projectId) ?? null; }
   failReadback = false;
   forceCasFailure = false;
 
@@ -38,18 +40,21 @@ class MemoryBackupStore implements EngineeringReviewBackupStore {
     return value ? new Uint8Array(value) : null;
   }
 
-  async readAnchor() {
-    return this.anchor ? { ...this.anchor } : null;
+  async readAnchor(requestedProjectId: string) {
+    const anchor = this.anchors.get(requestedProjectId);
+    return anchor ? { ...anchor } : null;
   }
 
   async compareAndSetAnchor(
-    _projectId: string,
+    requestedProjectId: string,
     expected: EngineeringReviewBackupAnchor | null,
     next: EngineeringReviewBackupAnchor,
   ) {
-    if (this.forceCasFailure) return false;
-    if (JSON.stringify(this.anchor) !== JSON.stringify(expected)) return false;
-    this.anchor = { ...next };
+    if (this.forceCasFailure || next.projectId !== requestedProjectId
+      || (expected !== null && expected.projectId !== requestedProjectId)) return false;
+    const current = this.anchors.get(requestedProjectId) ?? null;
+    if (JSON.stringify(current) !== JSON.stringify(expected)) return false;
+    this.anchors.set(requestedProjectId, { ...next });
     return true;
   }
 }
@@ -134,4 +139,24 @@ test('publication rejects a tampered artifact payload before calling storage', a
   write.bytes[0] ^= 0xff;
   await assert.rejects(() => publishEngineeringReviewBackup(store, write), /does not match/i);
   assert.equal(store.objects.size, 0);
+});
+
+
+test('reference adapter satisfies reusable isolation, immutability and atomic-CAS contract', async () => {
+  await assertEngineeringReviewBackupStoreContract(() => new MemoryBackupStore());
+});
+
+test('backup publication does not treat a different anchor timestamp as an idempotent retry', async () => {
+  const store = new MemoryBackupStore();
+  await publishEngineeringReviewBackup(store, createWrite());
+  const retryWithDifferentTime = prepareEngineeringReviewBackupArtifact({
+    projectId,
+    sequence: 1,
+    checkpointDigest,
+    bytes,
+    createdAt: '2026-12-28T12:01:00.000Z',
+  });
+  const result = await publishEngineeringReviewBackup(store, retryWithDifferentTime);
+  assert.equal(result.status, 'anchor-conflict');
+  assert.equal(store.anchor?.updatedAt, '2026-12-28T12:00:00.000Z');
 });
