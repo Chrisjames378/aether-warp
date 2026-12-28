@@ -1,6 +1,7 @@
 import type { CadBounds3 } from './spacecraftInterior';
 import type { TriangleGeometryDiagnostics } from './spacecraftTriangleGeometry';
 import type { PortalApertureMeasurement } from './portalApertureGeometry';
+import { meshIntersectsAabb } from './triangleAabbIntersection';
 
 export interface SpatialModelBinding {
   fileName: string;
@@ -33,7 +34,7 @@ export interface SpatialPreflightManifest {
   portalClearances: PortalClearanceRecord[];
 }
 
-export interface SpatialMeshGeometryEvidence { diagnostics: TriangleGeometryDiagnostics; portalAperture?: PortalApertureMeasurement; }
+export interface SpatialMeshGeometryEvidence { diagnostics: TriangleGeometryDiagnostics; worldPositionsM?: Float64Array; indices?: ArrayLike<number>; portalAperture?: PortalApertureMeasurement; }
 
 export interface SpatialPreflightResult {
   status: 'ready-for-human-review' | 'blocked';
@@ -51,7 +52,7 @@ export interface SpatialPreflightResult {
     heightMarginM: number | null;
   }>;
   walkableGeometry: Array<{ id: string; status: 'measured' | 'missing' | 'outside-authored-bounds' | 'insufficient-horizontal-area'; surfaceAreaM2: number | null; nearHorizontalAreaFraction: number | null }>;
-  obstacleGeometry: Array<{ meshPath: string; status: 'measured' | 'missing' | 'intersects-walkable-envelope'; minimumGapM: number | null }>;
+  obstacleGeometry: Array<{ meshPath: string; status: 'measured' | 'missing' | 'triangle-intersects-walkable-envelope'; minimumGapM: number | null }>;
   coverageIssues: string[];
   limitations: string[];
 }
@@ -184,15 +185,23 @@ export function runSpatialPreflight(
   const matchedObstaclePaths = manifest.obstacleMeshPaths.filter((path) => available.has(path));
   const missingObstaclePaths = manifest.obstacleMeshPaths.filter((path) => !available.has(path));
   const obstacleGeometry = manifest.obstacleMeshPaths.map((meshPath) => {
-    const bounds = geometryByPath.get(meshPath)?.diagnostics.boundsM;
-    if (!bounds) return { meshPath, status: 'missing' as const, minimumGapM: null };
+    const meshEvidence = geometryByPath.get(meshPath);
+    const bounds = meshEvidence?.diagnostics.boundsM;
+    if (!bounds || !meshEvidence?.worldPositionsM) return { meshPath, status: 'missing' as const, minimumGapM: null };
     const overlappingSurfaces = manifest.walkableSurfaces.filter((surface) => {
       const floor = surface.authoredBounds;
       return (['x', 'y', 'z'] as const).every((axis, index) =>
         bounds.max[index] > floor.min[axis] && bounds.min[index] < floor.max[axis]);
     });
-    if (overlappingSurfaces.length > 0) {
-      return { meshPath, status: 'intersects-walkable-envelope' as const, minimumGapM: 0 };
+    const triangleIntersection = overlappingSurfaces.some((surface) => {
+      const floor = surface.authoredBounds;
+      return meshIntersectsAabb(
+        { positions: meshEvidence.worldPositionsM!, indices: meshEvidence.indices },
+        { min: [floor.min.x, floor.min.y, floor.min.z], max: [floor.max.x, floor.max.y, floor.max.z] },
+      );
+    });
+    if (triangleIntersection) {
+      return { meshPath, status: 'triangle-intersects-walkable-envelope' as const, minimumGapM: 0 };
     }
     const verticalGaps = manifest.walkableSurfaces.map((surface) => {
       const floor = surface.authoredBounds;
@@ -239,7 +248,7 @@ export function runSpatialPreflight(
       'A measured walkable mesh is screened for horizontal triangle area and containment in authored bounds only; it does not prove continuous, level or load-bearing floor construction.',
       'Authored bounds are not extracted floor polygons or navigable volumes.',
       'Portal opening dimensions must be measured from a dedicated rectangular aperture mesh; authored opening dimensions are not accepted as geometry evidence.',
-      'Obstacle AABBs are compared with authored walkable envelopes only; this conservative overlap screen is not triangle-level collision detection or swept-volume clearance.',
+      'Obstacle triangles are tested against authored axis-aligned walkable envelopes after a bounds broad phase; this is not mesh-mesh collision, swept-volume clearance or a navigable-space proof.',
       'This result is not a safety assessment, certification or authorization for first-person navigation.',
     ],
   };
