@@ -23,7 +23,7 @@ export function resolveApiRouteAccess(method: string, requestPath: string): ApiR
     return null;
   }
   if (!pathname.startsWith('/') || pathname.includes('\\')) return null;
-  const normalized = pathname.length > 1 ? pathname.replace(/\\/+$/, '') : pathname;
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   const exact = API_ROUTE_POLICY[`${verb} ${normalized}` as keyof typeof API_ROUTE_POLICY];
   if (exact) return exact;
 
