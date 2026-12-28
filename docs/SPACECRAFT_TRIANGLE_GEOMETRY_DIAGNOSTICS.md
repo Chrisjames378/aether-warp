@@ -19,3 +19,8 @@ The existing spatial preflight remains a hierarchy-reference and authored-envelo
 ## Tests
 
 `tests/spacecraftTriangleGeometry.test.ts` covers indexed/non-indexed geometry, horizontal/vertical orientation, area and bounds, degenerate triangles, configurable threshold, malformed data, non-finite coordinates and invalid indices.
+
+
+## Spatial preflight completeness gate
+
+The metadata preflight now fails closed when the manifest omits all walkable-surface references, all obstacle mesh paths, or all portal-clearance records. An empty inventory is unknown coverage, not evidence that the spacecraft has no floors, obstacles or portals. Each omission is surfaced as a coverage issue and blocks the human-review-ready status. Populated references still require geometric validation; this completeness gate does not measure actual floor, obstacle or aperture geometry.
