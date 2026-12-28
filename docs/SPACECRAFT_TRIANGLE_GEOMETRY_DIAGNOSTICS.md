@@ -29,3 +29,10 @@ The metadata preflight now fails closed when the manifest omits all walkable-sur
 `transformCadPositionsToMetres` provides a bounded conversion step for local CAD vertices. It requires an explicit declared unit (`m`, `cm`, `mm`, `in` or `ft`) and a finite, non-singular affine 4×4 world transform in column-major layout. Both local vertex coordinates and the matrix translation must use the same declared source unit; the helper applies the full affine transform and then converts the resulting coordinates to metres. Rotation and scale are applied by the matrix before unit conversion.
 
 This helper does not discover or verify the correct source unit, identify a trustworthy coordinate frame, or prove that the supplied matrix includes every parent transform. It is not automatically wired into imported-mesh preflight; callers must obtain the unit declaration and world matrix from controlled CAD provenance.
+
+
+## Composed CAD-to-metric analysis
+
+`analyzeCadTriangleGeometry` now composes the explicit source-unit conversion and supplied column-major world transform with the triangle diagnostics in one call. It preserves indexed triangle topology, returns the transformed world-space metre coordinates alongside the measurements, and fails closed if either transform conversion or mesh analysis rejects the input.
+
+This closes the utility-level gap between the two primitives; it does not yet wire the result into the imported-mesh UI or spatial preflight. The CAD caller must still bind the unit and transform to trusted source provenance and prove that the matrix includes the complete parent-transform chain. The returned metrics remain geometric diagnostics, not floor, collision, walkability or safety findings.
