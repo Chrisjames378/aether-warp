@@ -23,7 +23,10 @@ test('spatial preflight validates exact model binding and authored spatial refer
   assert.throws(() => verifySpatialModelBinding(manifest, { fileName: 'other.glb', byteLength: 2048, sha256: 'a'.repeat(64) }), /different model/);
 });
 
-const floorEvidence = new Map([['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }) }]]);
+const floorEvidence = new Map([
+  ['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }) }],
+  ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.2, 0.5, 1.5, 0.2, 0.5, 0.5, 0.2, 1.5] }) }],
+]);
 
 test('spatial preflight reports measured walkable geometry and portal clearance margins for human review', () => {
   const result = runSpatialPreflight(validateSpatialPreflightManifest(sample), [
@@ -32,6 +35,7 @@ test('spatial preflight reports measured walkable geometry and portal clearance 
   assert.equal(result.status, 'ready-for-human-review');
   assert.deepEqual(result.matchedWalkableSurfacePaths, ['Deck 01 / Crew floor']);
   assert.deepEqual(result.matchedObstaclePaths, ['Deck 01 / Equipment rack']);
+  assert.deepEqual(result.obstacleGeometry, [{ meshPath: 'Deck 01 / Equipment rack', status: 'measured', minimumGapM: 0.1 }]);
   assert.deepEqual(result.walkableGeometry, [{ id: 'floor-crew', status: 'measured', surfaceAreaM2: 12, nearHorizontalAreaFraction: 1 }]);
   assert.deepEqual(result.portals[0], {
     id: 'hatch-01', geometryStatus: 'matched', clearanceStatus: 'meets-authored-envelope',
@@ -48,6 +52,7 @@ test('spatial preflight blocks walkable surfaces without measured geometry evide
   ]);
   assert.equal(result.status, 'blocked');
   assert.equal(result.walkableGeometry[0].status, 'missing');
+  assert.equal(result.obstacleGeometry[0].status, 'missing');
 });
 
 test('spatial preflight blocks walkable geometry outside authored bounds or lacking horizontal area', () => {
@@ -102,4 +107,18 @@ test('spatial preflight fails closed when a required spatial inventory is empty'
     assert.equal(result.coverageIssues.length, 1, key);
     assert.match(result.coverageIssues[0], /coverage is unknown/, key);
   }
+});
+
+
+test('spatial preflight blocks obstacle bounds intersecting an authored walkable envelope', () => {
+  const manifest = validateSpatialPreflightManifest(sample);
+  const intersectingObstacle = new Map([
+    ...floorEvidence,
+    ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.05, 0.5, 1.5, 0.05, 0.5, 0.5, 0.05, 1.5] }) }],
+  ]);
+  const result = runSpatialPreflight(manifest, [
+    { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
+  ], intersectingObstacle);
+  assert.equal(result.obstacleGeometry[0].status, 'intersects-walkable-envelope');
+  assert.equal(result.status, 'blocked');
 });
