@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkSweptSphereAgainstMesh, pointTriangleDistanceM } from '../src/utils/sweptSphereMesh';
+import { checkSweptSphereAgainstMesh, pointTriangleDistanceM, MAX_SWEPT_SPHERE_TRIANGLE_TESTS } from '../src/utils/sweptSphereMesh';
 
 const wall = { positions: [0,0,0, 0,2,0, 0,0,2] };
 
@@ -32,4 +32,15 @@ test('swept sphere rejects a path safely separated from a triangle',()=>{
 test('sweep validates bounds and malformed indexed geometry',()=>{
   assert.throws(()=>checkSweptSphereAgainstMesh({startM:[0,0,0],endM:[1,0,0],radiusM:0,...wall}),/positive/);
   assert.throws(()=>checkSweptSphereAgainstMesh({startM:[0,0,0],endM:[1,0,0],radiusM:0.1,positions:wall.positions,indices:[0,1,9]}),/invalid triangle index/);
+});
+
+test('combined sample and triangle work is capped before geometry evaluation',()=>{
+  const positions=new Array(30*3).fill(0);
+  for(let i=0;i<30;i++) positions.splice(i*9,9,0,0,0,0,1,0,0,0,1);
+  assert.equal(MAX_SWEPT_SPHERE_TRIANGLE_TESTS,5_000_000);
+  assert.throws(()=>checkSweptSphereAgainstMesh({startM:[0,10,0],endM:[1000,10,0],radiusM:0.001,sampleSpacingM:0.01,positions}),/pair count exceeds/);
+});
+
+test('all indexed triangles are validated even when the first triangle collides',()=>{
+  assert.throws(()=>checkSweptSphereAgainstMesh({startM:[0,0,0],endM:[0,0,0],radiusM:1,positions:wall.positions,indices:[0,1,2,0,1,99]}),/invalid triangle index/);
 });
