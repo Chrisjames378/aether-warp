@@ -14,25 +14,42 @@ export interface SweptSphereMeshResult {
   intersects: boolean;
   sampledCentres: number;
   conservativeRadiusM: number;
-  minimumSampledDistanceM: number;
+  /** Minimum distance among triangle/sample pairs actually evaluated before return. */
+  minimumEvaluatedDistanceM: number;
 }
 
-/** Squared distance from a point to a triangle using Voronoi-region tests. */
+const subtract=(u:Vec3M,v:Vec3M):Vec3M=>[u[0]-v[0],u[1]-v[1],u[2]-v[2]];
+const dot=(u:Vec3M,v:Vec3M)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+const cross=(u:Vec3M,v:Vec3M):Vec3M=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+
+function pointSegmentDistanceM(point:Vec3M,a:Vec3M,b:Vec3M):number {
+  const ab=subtract(b,a), lengthSquared=dot(ab,ab);
+  if(lengthSquared===0) return Math.hypot(point[0]-a[0],point[1]-a[1],point[2]-a[2]);
+  const t=Math.max(0,Math.min(1,dot(subtract(point,a),ab)/lengthSquared));
+  const closest:Vec3M=[a[0]+t*ab[0],a[1]+t*ab[1],a[2]+t*ab[2]];
+  return Math.hypot(point[0]-closest[0],point[1]-closest[1],point[2]-closest[2]);
+}
+
+/** Exact Euclidean distance from a point to a triangle, including degenerate triangles. */
 export function pointTriangleDistanceM(point: Vec3M, a: Vec3M, b: Vec3M, c: Vec3M): number {
-  const sub = (u: Vec3M, v: Vec3M): Vec3M => [u[0]-v[0],u[1]-v[1],u[2]-v[2]];
-  const dot = (u: Vec3M, v: Vec3M) => u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
-  const ab=sub(b,a), ac=sub(c,a), ap=sub(point,a);
-  const d1=dot(ab,ap), d2=dot(ac,ap);
+  if (![...point,...a,...b,...c].every(Number.isFinite)) throw new Error('Point and triangle coordinates must be finite.');
+  const ab=subtract(b,a), ac=subtract(c,a), bc=subtract(c,b);
+  const areaVector=cross(ab,ac), areaSquared=dot(areaVector,areaVector);
+  const maxEdgeSquared=Math.max(dot(ab,ab),dot(ac,ac),dot(bc,bc));
+  if(maxEdgeSquared===0 || areaSquared <= Number.EPSILON*Number.EPSILON*maxEdgeSquared*maxEdgeSquared) {
+    return Math.min(pointSegmentDistanceM(point,a,b),pointSegmentDistanceM(point,b,c),pointSegmentDistanceM(point,c,a));
+  }
+  const ap=subtract(point,a), d1=dot(ab,ap), d2=dot(ac,ap);
   let closest: Vec3M;
   if(d1<=0 && d2<=0) closest=a;
   else {
-    const bp=sub(point,b), d3=dot(ab,bp), d4=dot(ac,bp);
+    const bp=subtract(point,b), d3=dot(ab,bp), d4=dot(ac,bp);
     if(d3>=0 && d4<=d3) closest=b;
     else {
       const vc=d1*d4-d3*d2;
       if(vc<=0 && d1>=0 && d3<=0) { const v=d1/(d1-d3); closest=[a[0]+v*ab[0],a[1]+v*ab[1],a[2]+v*ab[2]]; }
       else {
-        const cp=sub(point,c), d5=dot(ab,cp), d6=dot(ac,cp);
+        const cp=subtract(point,c), d5=dot(ab,cp), d6=dot(ac,cp);
         if(d6>=0 && d5<=d6) closest=c;
         else {
           const vb=d5*d2-d1*d6;
@@ -56,9 +73,9 @@ export function pointTriangleDistanceM(point: Vec3M, a: Vec3M, b: Vec3M, c: Vec3
 
 /**
  * Conservative sampled swept-sphere check against static triangle geometry.
- * Every path point lies within sampleSpacing/2 of a sample centre; inflating
- * the tested radius by that amount prevents a between-sample miss, at the cost
- * of possible false positives. Coordinates and radius are in world-space metres.
+ * Every path point lies within half a sample interval of a sample centre;
+ * inflating the tested radius by that amount prevents between-sample misses,
+ * at the cost of possible false positives. Coordinates and radius are metres.
  */
 export function checkSweptSphereAgainstMesh(input: SweptSphereMeshInput): SweptSphereMeshResult {
   const {startM,endM,radiusM,positions,indices}=input;
@@ -89,8 +106,8 @@ export function checkSweptSphereAgainstMesh(input: SweptSphereMeshInput): SweptS
       };
       const distance=pointTriangleDistanceM(point,get(0),get(1),get(2));
       minimum=Math.min(minimum,distance);
-      if(distance<=conservativeRadiusM) return {intersects:true,sampledCentres:sampleCount,conservativeRadiusM,minimumSampledDistanceM:minimum};
+      if(distance<=conservativeRadiusM) return {intersects:true,sampledCentres:sampleCount,conservativeRadiusM,minimumEvaluatedDistanceM:minimum};
     }
   }
-  return {intersects:false,sampledCentres:sampleCount,conservativeRadiusM,minimumSampledDistanceM:minimum};
+  return {intersects:false,sampledCentres:sampleCount,conservativeRadiusM,minimumEvaluatedDistanceM:minimum};
 }
