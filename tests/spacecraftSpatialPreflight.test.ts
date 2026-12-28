@@ -121,7 +121,7 @@ test('spatial preflight blocks obstacle bounds intersecting an authored walkable
   const result = runSpatialPreflight(manifest, [
     { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
   ], intersectingObstacle);
-  assert.equal(result.obstacleGeometry[0].status, 'intersects-walkable-envelope');
+  assert.equal(result.obstacleGeometry[0].status, 'triangle-intersects-walkable-envelope');
   assert.equal(result.status, 'blocked');
 });
 
