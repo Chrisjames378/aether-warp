@@ -4,15 +4,17 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 
 ## 1. Geometry-based interior and spatial validation
 
-**Status: foundation committed; physical geometry validation remains open.**
+**Status: integrated foundation; real-assembly validation and complete obstacle coverage remain open.**
 
 - Added a SHA-256 model-bound spatial preflight manifest and resolver in `src/utils/spacecraftSpatialPreflight.ts`.
 - Wired template export, manifest import, exact model-binding verification and results into `SpacecraftDesignStudio`.
 - Exact component hierarchy paths are matched against the imported inventory; authored portal width/height is compared with a user-supplied required envelope.
-- The result is blocked or ready for human review. It does not claim floor continuity, triangle-derived aperture measurements, collision volumes, swept-path clearance or safety approval.
+- The result is blocked or ready for human review. Portal aperture measurements are derived from supported imported triangle boundaries; authored walkable envelopes are screened against obstacle triangles.
+- Added a model-bound swept-corridor manifest workflow to `SpacecraftDesignStudio`: exact SHA-256 binding, deterministic hierarchy-path lookup, world-metre triangle extraction, straight-line spherical-body checks and explicit missing-obstacle reporting.
+- Corridor outcomes are blocked, incomplete or clear-for-human-review. A clear result is not a navigation authorization and depends on a complete, correctly authored obstacle inventory.
 - First-person navigation on imported assemblies remains disabled.
 
-**Acceptance:** implement triangle-derived floor surfaces, portal opening geometry and obstacle/swept-volume collision tests; test on real source CAD assemblies; independent engineering review.
+**Acceptance still open:** prove inventory completeness against source CAD/drawings; test on real spacecraft assemblies; add route orientation/turning and articulated-body swept-volume checks; independently review coordinate frames, geometry transformations and false-positive/false-negative behaviour.
 
 ## 2. Real spacecraft models and interior geometry
 
@@ -63,7 +65,7 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 **Status: not release-ready.**
 
 - Integration branch and draft PR #3 contain the current work.
-- The latest integration CI passes; production has not been changed.
+- The latest previously verified integration CI passed on an earlier head; the current CAD/swept-corridor changes require exact-head CI. Production has not been changed.
 - A fresh preview and mobile/device acceptance run have not been confirmed for this head.
 
 **Acceptance:** successful Vercel preview for the exact branch head, route smoke tests, browser workflows, Android/Oppo A6x testing, desktop and responsive checks, runtime error review, then explicit approval before merge/deploy.
