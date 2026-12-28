@@ -35,8 +35,8 @@ test('sweep validates bounds and malformed indexed geometry',()=>{
 });
 
 test('combined sample and triangle work is capped before geometry evaluation',()=>{
-  const positions=new Array(30*3).fill(0);
-  for(let i=0;i<30;i++) positions.splice(i*9,9,0,0,0,0,1,0,0,0,1);
+  const positions=new Array(60*9).fill(0);
+  for(let i=0;i<60;i++) positions.splice(i*9,9,0,0,0,0,1,0,0,0,1);
   assert.equal(MAX_SWEPT_SPHERE_TRIANGLE_TESTS,5_000_000);
   assert.throws(()=>checkSweptSphereAgainstMesh({startM:[0,10,0],endM:[1000,10,0],radiusM:0.001,sampleSpacingM:0.01,positions}),/pair count exceeds/);
 });
