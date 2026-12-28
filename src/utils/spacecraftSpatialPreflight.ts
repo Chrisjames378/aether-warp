@@ -48,6 +48,7 @@ export interface SpatialPreflightResult {
     heightMarginM: number;
   }>;
   walkableGeometry: Array<{ id: string; status: 'measured' | 'missing' | 'outside-authored-bounds' | 'insufficient-horizontal-area'; surfaceAreaM2: number | null; nearHorizontalAreaFraction: number | null }>;
+  obstacleGeometry: Array<{ meshPath: string; status: 'measured' | 'missing' | 'intersects-walkable-envelope'; minimumGapM: number | null }>;
   coverageIssues: string[];
   limitations: string[];
 }
@@ -179,6 +180,27 @@ export function runSpatialPreflight(
   });
   const matchedObstaclePaths = manifest.obstacleMeshPaths.filter((path) => available.has(path));
   const missingObstaclePaths = manifest.obstacleMeshPaths.filter((path) => !available.has(path));
+  const obstacleGeometry = manifest.obstacleMeshPaths.map((meshPath) => {
+    const bounds = geometryByPath.get(meshPath)?.diagnostics.boundsM;
+    if (!bounds) return { meshPath, status: 'missing' as const, minimumGapM: null };
+    const overlappingSurfaces = manifest.walkableSurfaces.filter((surface) => {
+      const floor = surface.authoredBounds;
+      return (['x', 'y', 'z'] as const).every((axis, index) =>
+        bounds.max[index] > floor.min[axis] && bounds.min[index] < floor.max[axis]);
+    });
+    if (overlappingSurfaces.length > 0) {
+      return { meshPath, status: 'intersects-walkable-envelope' as const, minimumGapM: 0 };
+    }
+    const verticalGaps = manifest.walkableSurfaces.map((surface) => {
+      const floor = surface.authoredBounds;
+      if (bounds.max[0] <= floor.min.x || bounds.min[0] >= floor.max.x
+        || bounds.max[2] <= floor.min.z || bounds.min[2] >= floor.max.z) return Number.POSITIVE_INFINITY;
+      return bounds.min[1] >= floor.max.y ? bounds.min[1] - floor.max.y
+        : floor.min.y >= bounds.max[1] ? floor.min.y - bounds.max[1] : 0;
+    });
+    const finiteGaps = verticalGaps.filter(Number.isFinite);
+    return { meshPath, status: 'measured' as const, minimumGapM: finiteGaps.length ? Math.min(...finiteGaps) : null };
+  });
   const portals = manifest.portalClearances.map((portal) => {
     const geometryStatus = available.has(portal.meshPath) ? 'matched' as const : 'missing' as const;
     const widthMarginM = portal.openingWidthM - portal.requiredWidthM;
@@ -196,7 +218,7 @@ export function runSpatialPreflight(
   if (manifest.walkableSurfaces.length === 0) coverageIssues.push('No walkable-surface references were supplied; floor coverage is unknown.');
   if (manifest.obstacleMeshPaths.length === 0) coverageIssues.push('No obstacle inventory was supplied; obstacle coverage is unknown.');
   if (manifest.portalClearances.length === 0) coverageIssues.push('No portal-clearance records were supplied; egress geometry coverage is unknown.');
-  const blocked = coverageIssues.length > 0 || missingWalkableSurfacePaths.length > 0 || walkableGeometry.some((surface) => surface.status !== 'measured') || missingObstaclePaths.length > 0
+  const blocked = coverageIssues.length > 0 || missingWalkableSurfacePaths.length > 0 || walkableGeometry.some((surface) => surface.status !== 'measured') || missingObstaclePaths.length > 0 || obstacleGeometry.some((obstacle) => obstacle.status !== 'measured')
     || portals.some((portal) => portal.geometryStatus === 'missing' || portal.clearanceStatus === 'below-authored-envelope');
   return {
     status: blocked ? 'blocked' : 'ready-for-human-review',
@@ -206,12 +228,13 @@ export function runSpatialPreflight(
     missingObstaclePaths,
     portals,
     walkableGeometry,
+    obstacleGeometry,
     coverageIssues,
     limitations: [
       'A measured walkable mesh is screened for horizontal triangle area and containment in authored bounds only; it does not prove continuous, level or load-bearing floor construction.',
       'Authored bounds are not extracted floor polygons or navigable volumes.',
       'Portal dimensions are user-authored values, not measurements from the imported triangles.',
-      'Obstacle paths are inventory references only; no geometric collision or swept-volume test is performed.',
+      'Obstacle AABBs are compared with authored walkable envelopes only; this conservative overlap screen is not triangle-level collision detection or swept-volume clearance.',
       'This result is not a safety assessment, certification or authorization for first-person navigation.',
     ],
   };
