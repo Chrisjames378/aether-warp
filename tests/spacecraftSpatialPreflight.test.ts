@@ -59,3 +59,16 @@ test('spatial preflight rejects malformed bindings, duplicate IDs and invalid di
   assert.throws(() => validateSpatialPreflightManifest({ ...sample, portalClearances: [{ ...sample.portalClearances[0], openingWidthM: 0 }] }), /positive finite metre dimensions/);
   assert.throws(() => validateSpatialPreflightManifest({ ...sample, walkableSurfaces: [{ ...sample.walkableSurfaces[0], authoredBounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0, z: 1 } } }] }), /positive volume/);
 });
+
+
+test('spatial preflight fails closed when a required spatial inventory is empty', () => {
+  for (const key of ['walkableSurfaces', 'obstacleMeshPaths', 'portalClearances']) {
+    const manifest = validateSpatialPreflightManifest({ ...sample, [key]: [] });
+    const result = runSpatialPreflight(manifest, [
+      { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
+    ]);
+    assert.equal(result.status, 'blocked', key);
+    assert.equal(result.coverageIssues.length, 1, key);
+    assert.match(result.coverageIssues[0], /coverage is unknown/, key);
+  }
+});
