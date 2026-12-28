@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runSpatialPreflight, validateSpatialPreflightManifest, verifySpatialModelBinding } from '../src/utils/spacecraftSpatialPreflight';
 import { analyzeTriangleGeometry } from '../src/utils/spacecraftTriangleGeometry';
+import { measureRectangularPortalAperture } from '../src/utils/portalApertureGeometry';
 
 const sample = {
   schemaVersion: 1,
@@ -26,6 +27,7 @@ test('spatial preflight validates exact model binding and authored spatial refer
 const floorEvidence = new Map([
   ['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }) }],
   ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.2, 0.5, 1.5, 0.2, 0.5, 0.5, 0.2, 1.5] }) }],
+  ['Deck 01 / Hatch 01', { diagnostics: analyzeTriangleGeometry({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }), portalAperture: measureRectangularPortalAperture({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }) }],
 ]);
 
 test('spatial preflight reports measured walkable geometry and portal clearance margins for human review', () => {
@@ -38,10 +40,10 @@ test('spatial preflight reports measured walkable geometry and portal clearance 
   assert.deepEqual(result.obstacleGeometry, [{ meshPath: 'Deck 01 / Equipment rack', status: 'measured', minimumGapM: 0.1 }]);
   assert.deepEqual(result.walkableGeometry, [{ id: 'floor-crew', status: 'measured', surfaceAreaM2: 12, nearHorizontalAreaFraction: 1 }]);
   assert.deepEqual(result.portals[0], {
-    id: 'hatch-01', geometryStatus: 'matched', clearanceStatus: 'meets-authored-envelope',
-    widthMarginM: 0.09999999999999998, heightMarginM: 0.04999999999999982,
+    id: 'hatch-01', geometryStatus: 'measured', clearanceStatus: 'meets-required-clearance',
+    measuredWidthM: 0.9, measuredHeightM: 2, widthMarginM: 0.09999999999999998, heightMarginM: 0,
   });
-  assert.ok(result.limitations.some((item) => item.includes('not measurements from the imported triangles')));
+  assert.ok(result.limitations.some((item) => item.includes('dedicated rectangular aperture mesh')));
 });
 
 
@@ -85,7 +87,7 @@ test('spatial preflight blocks missing references and undersized authored portal
   const matched = runSpatialPreflight(manifest, [
     { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
   ]);
-  assert.equal(matched.portals[0].clearanceStatus, 'below-authored-envelope');
+  assert.equal(matched.portals[0].clearanceStatus, 'unverified-geometry');
   assert.equal(matched.status, 'blocked');
 });
 
