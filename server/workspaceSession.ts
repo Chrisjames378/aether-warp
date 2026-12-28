@@ -105,6 +105,7 @@ export async function revokeSupabaseSession(
   if (!accessToken || accessToken.length > 8192) return false;
   const base = authBase(config);
   const endpoint = new URL('/auth/v1/logout', base);
+  endpoint.searchParams.set('scope', 'local');
   const response = await fetcher(endpoint.toString(), {
     method: 'POST',
     headers: {
