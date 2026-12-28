@@ -18,6 +18,8 @@ export interface SweptSphereMeshResult {
   minimumEvaluatedDistanceM: number;
 }
 
+export const MAX_SWEPT_SPHERE_TRIANGLE_TESTS = 5_000_000;
+
 const subtract=(u:Vec3M,v:Vec3M):Vec3M=>[u[0]-v[0],u[1]-v[1],u[2]-v[2]];
 const dot=(u:Vec3M,v:Vec3M)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
 const cross=(u:Vec3M,v:Vec3M):Vec3M=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
@@ -76,6 +78,8 @@ export function pointTriangleDistanceM(point: Vec3M, a: Vec3M, b: Vec3M, c: Vec3
  * Every path point lies within half a sample interval of a sample centre;
  * inflating the tested radius by that amount prevents between-sample misses,
  * at the cost of possible false positives. Coordinates and radius are metres.
+ * The complete geometry is validated before evaluation and the sample/triangle
+ * pair count is capped to bound actual computational work.
  */
 export function checkSweptSphereAgainstMesh(input: SweptSphereMeshInput): SweptSphereMeshResult {
   const {startM,endM,radiusM,positions,indices}=input;
@@ -91,20 +95,27 @@ export function checkSweptSphereAgainstMesh(input: SweptSphereMeshInput): SweptS
   const length=Math.hypot(endM[0]-startM[0],endM[1]-startM[1],endM[2]-startM[2]);
   const segments=Math.max(1,Math.ceil(length/spacing));
   if(segments>100_000) throw new Error('Sweep exceeds the 100,000 segment workload limit.');
-  const sampleCount=segments+1, conservativeRadiusM=radiusM+length/(2*segments);
+  const sampleCount=segments+1;
+  if(sampleCount*triangleCount>MAX_SWEPT_SPHERE_TRIANGLE_TESTS) throw new Error('Sweep/mesh pair count exceeds the bounded 5,000,000 triangle-test workload.');
+  // Validate every referenced triangle before allowing an early collision exit.
+  const triangles: Array<readonly [Vec3M,Vec3M,Vec3M]>=[];
+  for(let tri=0;tri<triangleCount;tri++){
+    const get=(corner:number):Vec3M=>{
+      const index=indices?indices[tri*3+corner]:tri*3+corner;
+      if(!Number.isSafeInteger(index)||index<0||index>=positions.length/3) throw new Error('Mesh contains an invalid triangle index.');
+      const v:Vec3M=[positions[index*3],positions[index*3+1],positions[index*3+2]];
+      if(!v.every(Number.isFinite)) throw new Error('Mesh coordinates must be finite.');
+      return v;
+    };
+    triangles.push([get(0),get(1),get(2)]);
+  }
+  const conservativeRadiusM=radiusM+length/(2*segments);
   let minimum=Number.POSITIVE_INFINITY;
   for(let sample=0;sample<=segments;sample++){
     const t=sample/segments;
     const point:Vec3M=[startM[0]+(endM[0]-startM[0])*t,startM[1]+(endM[1]-startM[1])*t,startM[2]+(endM[2]-startM[2])*t];
-    for(let tri=0;tri<triangleCount;tri++){
-      const get=(corner:number):Vec3M=>{
-        const index=indices?indices[tri*3+corner]:tri*3+corner;
-        if(!Number.isSafeInteger(index)||index<0||index>=positions.length/3) throw new Error('Mesh contains an invalid triangle index.');
-        const v:Vec3M=[positions[index*3],positions[index*3+1],positions[index*3+2]];
-        if(!v.every(Number.isFinite)) throw new Error('Mesh coordinates must be finite.');
-        return v;
-      };
-      const distance=pointTriangleDistanceM(point,get(0),get(1),get(2));
+    for(const [a,b,c] of triangles){
+      const distance=pointTriangleDistanceM(point,a,b,c);
       minimum=Math.min(minimum,distance);
       if(distance<=conservativeRadiusM) return {intersects:true,sampledCentres:sampleCount,conservativeRadiusM,minimumEvaluatedDistanceM:minimum};
     }
