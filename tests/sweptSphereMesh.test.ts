@@ -9,6 +9,15 @@ test('point-to-triangle distance returns zero on triangle and exact distance off
   assert.ok(Math.abs(pointTriangleDistanceM([0.2,0.2,1],[0,0,0],[1,0,0],[0,1,0])-1) < 1e-12);
 });
 
+test('degenerate triangles fall back to their longest available segment',()=>{
+  assert.equal(pointTriangleDistanceM([0.5,1,0],[0,0,0],[1,0,0],[2,0,0]),1);
+  assert.equal(pointTriangleDistanceM([1,0,0],[0,0,0],[0,0,0],[0,0,0]),1);
+});
+
+test('point-to-triangle distance rejects non-finite coordinates',()=>{
+  assert.throws(()=>pointTriangleDistanceM([NaN,0,0],[0,0,0],[1,0,0],[0,1,0]),/finite/);
+});
+
 test('swept sphere detects a corridor path crossing a wall triangle',()=>{
   const result=checkSweptSphereAgainstMesh({startM:[-1,0.5,0.5],endM:[1,0.5,0.5],radiusM:0.1,...wall});
   assert.equal(result.intersects,true);
