@@ -25,9 +25,9 @@ test('spatial preflight validates exact model binding and authored spatial refer
 });
 
 const floorEvidence = new Map([
-  ['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }) }],
-  ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.2, 0.5, 1.5, 0.2, 0.5, 0.5, 0.2, 1.5] }) }],
-  ['Deck 01 / Hatch 01', { diagnostics: analyzeTriangleGeometry({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }), portalAperture: measureRectangularPortalAperture({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }) }],
+  ['Deck 01 / Crew floor', { diagnostics: analyzeTriangleGeometry({ positions: [0, 0, 0, 4, 0, 0, 0, 0, 6] }), worldPositionsM: new Float64Array([0,0,0,4,0,0,0,0,6]) }],
+  ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.2, 0.5, 1.5, 0.2, 0.5, 0.5, 0.2, 1.5] }), worldPositionsM: new Float64Array([0.5,0.2,0.5,1.5,0.2,0.5,0.5,0.2,1.5]) }],
+  ['Deck 01 / Hatch 01', { diagnostics: analyzeTriangleGeometry({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }), worldPositionsM: new Float64Array([0,0,0,0,2,0,0,2,0.9,0,0,0.9]), indices: [0,1,2,0,2,3], portalAperture: measureRectangularPortalAperture({ positions: [0,0,0, 0,2,0, 0,2,0.9, 0,0,0.9], indices: [0,1,2,0,2,3] }) }],
 ]);
 
 test('spatial preflight reports measured walkable geometry and portal clearance margins for human review', () => {
@@ -116,7 +116,7 @@ test('spatial preflight blocks obstacle bounds intersecting an authored walkable
   const manifest = validateSpatialPreflightManifest(sample);
   const intersectingObstacle = new Map([
     ...floorEvidence,
-    ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.05, 0.5, 1.5, 0.05, 0.5, 0.5, 0.05, 1.5] }) }],
+    ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions: [0.5, 0.05, 0.5, 1.5, 0.05, 0.5, 0.5, 0.05, 1.5] }), worldPositionsM: new Float64Array([0.5,0.05,0.5,1.5,0.05,0.5,0.5,0.05,1.5]) }],
   ]);
   const result = runSpatialPreflight(manifest, [
     { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
