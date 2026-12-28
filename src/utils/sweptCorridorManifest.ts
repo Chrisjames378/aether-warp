@@ -81,8 +81,46 @@ export function verifySweptCorridorModelBinding(manifest:SweptCorridorManifest,m
   const b=manifest.modelBinding;
   if(b.fileName!==model.fileName||b.byteLength!==model.byteLength||b.sha256!==model.sha256) throw new Error('Swept corridor manifest belongs to a different model file or revision.');
 }
+/** Aggregate ceiling across every route/mesh pair in one manifest evaluation. */
+export const MAX_SWEPT_CORRIDOR_TOTAL_TRIANGLE_TESTS = 5_000_000;
+
 /** Evaluate each straight spherical route against every explicitly inventoried static obstacle mesh. */
 export function evaluateSweptCorridors(manifest:SweptCorridorManifest,geometryByPath:ReadonlyMap<string,SweptCorridorMeshEvidence>):SweptCorridorRouteResult[] {
+  // Preflight the complete workload before evaluating any route. The per-mesh
+  // cap alone would still permit hundreds of individually bounded routes to
+  // monopolize the browser when a manifest is untrusted or accidentally huge.
+  let totalTriangleTests = 0;
+  for (const route of manifest.routes) {
+    const spacing = route.sampleSpacingM ?? route.radiusM;
+    const length = Math.hypot(
+      route.endM[0] - route.startM[0],
+      route.endM[1] - route.startM[1],
+      route.endM[2] - route.startM[2],
+    );
+    const segments = Math.max(1, Math.ceil(length / spacing));
+    if (!Number.isSafeInteger(segments) || segments > 100_000) {
+      throw new Error('Swept corridor route exceeds the 100,000 segment workload limit.');
+    }
+    const sampleCentres = segments + 1;
+    for (const meshPath of route.obstacleMeshPaths) {
+      const geometry = geometryByPath.get(meshPath);
+      if (!geometry) continue;
+      const positionCount = geometry.positions?.length;
+      const indexCount = geometry.indices?.length ?? (positionCount ?? 0) / 3;
+      if (!Number.isSafeInteger(positionCount) || positionCount < 9 || positionCount % 3 !== 0
+        || !Number.isSafeInteger(indexCount) || indexCount < 3 || indexCount % 3 !== 0) {
+        throw new Error(`Swept corridor obstacle "${meshPath}" has invalid geometry array lengths.`);
+      }
+      const triangleCount = indexCount / 3;
+      if (triangleCount > 1_000_000 || positionCount / 3 > 2_000_000) {
+        throw new Error(`Swept corridor obstacle "${meshPath}" exceeds the mesh geometry workload limit.`);
+      }
+      totalTriangleTests += sampleCentres * triangleCount;
+      if (!Number.isSafeInteger(totalTriangleTests) || totalTriangleTests > MAX_SWEPT_CORRIDOR_TOTAL_TRIANGLE_TESTS) {
+        throw new Error('Swept corridor manifest exceeds the aggregate 5,000,000 route/triangle-test workload limit.');
+      }
+    }
+  }
   return manifest.routes.map(route=>{
     const startM=sweptCorridorPointToWorldM(manifest.coordinateFrame,route.startM);
     const endM=sweptCorridorPointToWorldM(manifest.coordinateFrame,route.endM);
