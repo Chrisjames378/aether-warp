@@ -35,14 +35,14 @@ testCase('session endpoints require exact HTTPS same-origin requests outside loc
 testCase('password grant validates input and requests a no-store Supabase token response', async () => {
   const tokens = await requestSupabasePasswordGrant(config, 'pilot@example.com', 'example-password', fetcher);
   assert.equal(tokens.accessToken, 'a'.repeat(40));
-  await assert.rejects(() => requestSupabasePasswordGrant(config, 'not-an-email', 'x', fetcher));
-  await assert.rejects(() => requestSupabasePasswordGrant(config, 'pilot@example.com', '', fetcher));
+  assert.throws(() => requestSupabasePasswordGrant(config, 'not-an-email', 'x', fetcher));
+  assert.throws(() => requestSupabasePasswordGrant(config, 'pilot@example.com', '', fetcher));
 });
 
 testCase('refresh grant rejects malformed tokens and accepts rotated token pairs', async () => {
   const tokens = await requestSupabaseRefreshGrant(config, 'r'.repeat(40), fetcher);
   assert.equal(tokens.refreshToken, 'r'.repeat(40));
-  await assert.rejects(() => requestSupabaseRefreshGrant(config, 'short', fetcher));
+  assert.throws(() => requestSupabaseRefreshGrant(config, 'short', fetcher));
 });
 
 testCase('session grants fail closed on rejected or malformed provider responses', async () => {
