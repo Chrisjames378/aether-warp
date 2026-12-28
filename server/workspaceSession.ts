@@ -133,6 +133,10 @@ export async function revokeSupabaseSession(
   return response.ok;
 }
 
+export function clearWorkspaceAccessCookie(secure: boolean): string {
+  return `aether_access_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`;
+}
+
 export function clearWorkspaceSessionCookies(secure: boolean): string[] {
   const secureAttribute = secure ? '; Secure' : '';
   return [
