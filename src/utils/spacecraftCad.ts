@@ -150,7 +150,7 @@ export function getCadHierarchyPath(object: THREE.Object3D, root: THREE.Object3D
   const segments: string[] = [];
   let current: THREE.Object3D | null = object;
   while (current && current !== root) {
-    const parent = current.parent;
+    const parent: THREE.Object3D | null = current.parent;
     if (!parent) return '';
     const childIndex = parent.children.indexOf(current);
     if (childIndex < 0) return '';
