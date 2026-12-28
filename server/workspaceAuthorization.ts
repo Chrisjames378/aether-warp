@@ -16,14 +16,12 @@ export type WorkspaceAuthorizationDecision =
 /** Resolve an exact route or a declared colon-parameter route; unknown routes fail closed. */
 export function resolveApiRouteAccess(method: string, requestPath: string): ApiRouteAccess | null {
   const verb = method.toUpperCase();
-  let pathname: string;
-  try {
-    pathname = new URL(requestPath, 'http://aether.invalid').pathname;
-  } catch {
-    return null;
-  }
-  if (!pathname.startsWith('/') || pathname.includes('\\')) return null;
-  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const rawPath = requestPath.split(/[?#]/, 1)[0] ?? '';
+  // All reviewed routes are ASCII literals or named path parameters. Reject
+  // encoded separators, backslashes and duplicate slashes before URL parsing
+  // can normalize an ambiguous path into an authorized route.
+  if (!rawPath.startsWith('/') || rawPath.includes('\\') || rawPath.includes('%') || rawPath.includes('//')) return null;
+  const normalized = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
   const exact = API_ROUTE_POLICY[`${verb} ${normalized}` as keyof typeof API_ROUTE_POLICY];
   if (exact) return exact;
 
