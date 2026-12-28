@@ -43,3 +43,10 @@ This closes the utility-level gap between the two primitives; it does not yet wi
 The imported-model spatial preflight now requires a checksum-verified FreeCAD metadata sidecar declaring metres and the supported glTF Y-up, right-handed frame before measuring walkable meshes. It extracts each referenced mesh's local position/index buffers, applies that mesh's complete supplied Three.js world matrix through `analyzeCadTriangleGeometry`, and compares the resulting world-space metre bounds with the authored walkable bounds.
 
 A walkable reference is blocked unless measured geometry exists, its bounds fit inside the authored envelope (20 mm screening tolerance), and its measured surface has nonzero area with at least 95% near-horizontal triangle area. The UI reports the measured area and horizontal fraction. This is only a conservative geometry screen: it does not establish floor continuity, slope suitability, structural support, collision clearance, accessibility, or safe navigation. Obstacles remain inventory-only and portal dimensions remain authored values; neither has a triangle-level collision/aperture test yet.
+
+
+## Geometry-backed obstacle envelope screening
+
+The spatial preflight now requires measured world-space bounds for every authored obstacle mesh. It compares each obstacle axis-aligned bounding box with the authored walkable-surface envelope boxes. A three-axis overlap is classified as `intersects-walkable-envelope` and blocks review readiness. Where horizontal projections overlap without a 3D envelope intersection, the preflight reports the vertical separation; obstacles with no horizontal overlap have no comparable floor gap. Missing obstacle geometry also blocks readiness.
+
+This is deliberately a conservative AABB screen, not triangle-triangle collision detection, continuous free-space analysis, a swept human/robot body-volume test, or proof that an obstacle is safely mounted. Authored floor envelopes may be broader than the actual floor surface. A positive reported gap is not a safety clearance certification. Portal apertures remain authored dimensions and are still not measured from triangle geometry.
