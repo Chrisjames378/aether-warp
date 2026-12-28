@@ -70,7 +70,7 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 **Status: not release-ready.**
 
 - Integration branch and draft PR #3 contain the current work.
-- Exact-head PR CI passed on `eaafc4f16227c9794cb9a5063445928bd8ba9f05`: TypeScript, full test suite and Vite production build. This verifies the committed code, not production runtime or device acceptance. Production has not been changed.
+- Exact-head CI passed on `7b757be6d36b5aef57c54048da61dd2bf607f070` (run `52207725655`): TypeScript passed; 570 tests passed, 0 failed; Vite production build and Fleet Lab route smoke check passed. The build still emits a chunk-size advisory for the main JavaScript bundle. This verifies committed code, not production runtime or device acceptance. Production has not been changed.
 - A fresh preview and mobile/device acceptance run have not been confirmed for this head.
 
 **Acceptance:** successful Vercel preview for the exact branch head, route smoke tests, browser workflows, Android/Oppo A6x testing, desktop and responsive checks, runtime error review, then explicit approval before merge/deploy.
@@ -82,8 +82,8 @@ This is the release checklist for turning Aether Warp, Fleet Design Lab and Aegi
 - GitHub CI includes TypeScript validation, full test suite and Vite production build.
 - Added conservative HTTP response headers (`nosniff`, frame denial, strict referrer policy, restrictive browser permissions), per-request trace IDs, API `no-store` caching and disabled Express fingerprinting. These are defence-in-depth only; they do not replace identity-backed API/WebSocket authorization.
 - Corrected the realtime readiness probe so it checks whether the HTTP listener is actually listening rather than relying on the always-true `WebSocketServer.clients.size >= 0` expression.
-- Latest verified UI integration head: `3e1ae7275e81ced8487909ba239ef38958e94ef8`.
-- Its pull-request workflow completed successfully: 385 tests passed, 0 failed; TypeScript passed; Vite build passed.
+- Latest exact-head CI: `7b757be6d36b5aef57c54048da61dd2bf607f070` (run `52207725655`), with TypeScript passing, 570/570 tests passing, and Vite production build plus Fleet Lab smoke check passing.
+- Vite reports a main bundle chunk-size advisory; code splitting/performance optimization remains open.
 - `server/workspaceAuthorization.ts` now resolves exact and parameterized API routes against the reviewed inventory and makes fail-closed Supabase Auth/role decisions. Tests cover unknown routes, missing configuration, invalid tokens, authenticated reads, operator/admin separation and service-token delegation.
 - API and WebSocket enforcement is wired but opt-in and currently disabled. The browser login/session UI and HttpOnly cookie lifecycle are implemented but have not yet been configured against a live preview or verified with an actual Supabase user. Handlers do not yet apply project-owner scoping from the verified identity. This is not a completed identity-backed release gate.
 - Supabase currently reports 13 informational unused-index notices; the six workspace tables are empty, so these are expected at this stage and are not a reason to drop indexes.
