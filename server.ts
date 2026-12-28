@@ -108,7 +108,7 @@ import {
   isAllowedPublicWebhookUrl,
 } from './server/webhookSecurity';
 import { applyHttpSecurityHeaders } from './server/httpSecurityHeaders';
-import { createWorkspaceAuthorizationMiddleware } from './server/workspaceAuthorization';
+import { authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddleware } from './server/workspaceAuthorization';
 
 dotenv.config();
 
@@ -884,14 +884,35 @@ async function startServer() {
   }
 
   server.on('upgrade', (request, socket, head) => {
-    const reqUrl = new URL(request.url || '/', `http://${request.headers.host}`);
-    if (reqUrl.pathname === '/ws/telemetry') {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, request);
-      });
-    } else {
+    void (async () => {
+      let pathname = '/';
+      try { pathname = new URL(request.url || '/', `http://${request.headers.host}`).pathname; }
+      catch { socket.destroy(); return; }
+      if (pathname !== '/ws/telemetry') { socket.destroy(); return; }
+      if (process.env.WORKSPACE_AUTH_ENFORCEMENT === 'true') {
+        const decision = await authorizeWorkspaceWebSocketRequest({
+          path: pathname,
+          origin: request.headers.origin,
+          expectedOrigin: process.env.AETHER_PUBLIC_ORIGIN,
+          authorizationHeader: request.headers.authorization,
+          cookieHeader: request.headers.cookie,
+          authConfig: process.env.AETHER_SUPABASE_URL && process.env.AETHER_SUPABASE_PUBLISHABLE_KEY
+            ? { projectUrl: process.env.AETHER_SUPABASE_URL, publishableKey: process.env.AETHER_SUPABASE_PUBLISHABLE_KEY }
+            : undefined,
+        });
+        if (decision.status !== 'allow') {
+          const status = decision.status === 'deny' ? decision.httpStatus : 503;
+          const label = status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Service Unavailable';
+          socket.write(`HTTP/1.1 ${status} ${label}\\r\\nConnection: close\\r\\n\\r\\n`);
+          socket.destroy();
+          return;
+        }
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => { wss.emit('connection', ws, request); });
+    })().catch(() => {
+      socket.write('HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n');
       socket.destroy();
-    }
+    });
   });
 
   wss.on('connection', (ws) => {
