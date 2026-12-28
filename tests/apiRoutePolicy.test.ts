@@ -43,9 +43,9 @@ testCase('only health is classified public and all writes require a protected po
         assert.equal(access, 'public', 'session bootstrap endpoints are public but must enforce same-origin checks and strict rate limits in their handlers');
       } else {
         assert.notEqual(access, 'public', `${route} must never be public`);
+        assert.ok(['operator', 'admin', 'service-token', 'provider-webhook'].includes(access),
+          `${route} requires an explicit protected write policy`);
       }
-      assert.ok(['operator', 'admin', 'service-token', 'provider-webhook'].includes(access),
-        `${route} requires an explicit protected write policy`);
     }
   }
 });
