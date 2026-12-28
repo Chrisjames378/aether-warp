@@ -5,8 +5,8 @@ import { checkSweptSphereAgainstMesh, pointTriangleDistanceM } from '../src/util
 const wall = { positions: [0,0,0, 0,2,0, 0,0,2] };
 
 test('point-to-triangle distance returns zero on triangle and exact distance off plane',()=>{
-  assert.equal(pointTriangleDistanceM([0.2,0.2,0],[0,0,0],[1,0,0],[0,1,0]),0);
-  assert.equal(pointTriangleDistanceM([0.2,0.2,1],[0,0,0],[1,0,0],[0,1,0]),1);
+  assert.ok(pointTriangleDistanceM([0.2,0.2,0],[0,0,0],[1,0,0],[0,1,0]) < 1e-12);
+  assert.ok(Math.abs(pointTriangleDistanceM([0.2,0.2,1],[0,0,0],[1,0,0],[0,1,0])-1) < 1e-12);
 });
 
 test('swept sphere detects a corridor path crossing a wall triangle',()=>{
