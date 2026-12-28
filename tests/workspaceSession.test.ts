@@ -5,6 +5,7 @@ import {
   readWorkspaceRefreshCookie,
   requestSupabasePasswordGrant,
   requestSupabaseRefreshGrant,
+  revokeSupabaseSession,
   serializeWorkspaceSessionCookies,
   type SupabaseGrantFetch,
 } from '../server/workspaceSession';
@@ -52,6 +53,17 @@ testCase('session cookies are HttpOnly, SameSite Strict, scoped to root and Secu
   assert.match(cookies[0], /Max-Age=3600/);
   assert.match(cookies[1], /Max-Age=2592000/);
   assert.ok(clearWorkspaceSessionCookies(true).every((cookie) => /Max-Age=0/.test(cookie) && /Secure/.test(cookie)));
+});
+
+testCase('logout revokes only the current Supabase session', async () => {
+  let calledUrl = '';
+  const revokeFetcher: SupabaseGrantFetch = async (url, init) => {
+    calledUrl = url;
+    assert.equal(init.headers.Authorization, `Bearer ${'a'.repeat(40)}`);
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+  assert.equal(await revokeSupabaseSession(config, 'a'.repeat(40), revokeFetcher), true);
+  assert.match(calledUrl, /scope=local/);
 });
 
 testCase('refresh cookie parser rejects duplicate, malformed and oversized cookie headers', () => {
