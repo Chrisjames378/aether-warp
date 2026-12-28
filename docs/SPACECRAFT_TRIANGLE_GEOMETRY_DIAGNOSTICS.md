@@ -1,0 +1,21 @@
+# Triangle-mesh geometry diagnostics
+
+`src/utils/spacecraftTriangleGeometry.ts` adds a bounded deterministic measurement primitive for imported mesh geometry.
+
+## Inputs and outputs
+
+- Accepts indexed or non-indexed triangle data.
+- Input positions must be finite world-space coordinates already expressed in metres, after the caller applies the mesh world transform.
+- Caps input at 2,000,000 vertices and 4,000,000 triangles.
+- Measures vertex/triangle counts, axis-aligned bounds, total triangle surface area, degenerate triangle count, and the fraction of surface area whose triangle normals are within the configured horizontal threshold of the Y axis.
+- Default horizontal threshold is `abs(normal.y) >= 0.95`; the metric is orientation-only and does not classify a floor.
+
+## Safety and interpretation
+
+This primitive is not yet wired as a spacecraft walkability or collision gate. The caller must establish correct units, scale, coordinate frame and world transforms. It does not perform connected-component analysis, manifold/watertightness checks, floor continuity, obstacle intersection, swept-volume clearance, structural/load assessment, egress or accessibility validation. A near-horizontal area fraction is not evidence that a deck is continuous, level, load-bearing or safe to walk on.
+
+The existing spatial preflight remains a hierarchy-reference and authored-envelope check. This new utility provides measured triangle metrics as a separate foundation; it does not upgrade any vessel or requirement to verified status.
+
+## Tests
+
+`tests/spacecraftTriangleGeometry.test.ts` covers indexed/non-indexed geometry, horizontal/vertical orientation, area and bounds, degenerate triangles, configurable threshold, malformed data, non-finite coordinates and invalid indices.
