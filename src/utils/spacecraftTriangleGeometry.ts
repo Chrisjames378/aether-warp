@@ -121,3 +121,31 @@ export function analyzeTriangleGeometry(
     ],
   };
 }
+
+
+export type DeclaredCadLengthUnit = 'm' | 'cm' | 'mm' | 'in' | 'ft';
+const METRES_PER_UNIT: Record<DeclaredCadLengthUnit, number> = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 };
+/** Convert local CAD positions to world-space metres using an explicit source unit and column-major affine 4x4 transform. */
+export function transformCadPositionsToMetres(input: { positions: ArrayLike<number>; matrixWorldElements: ArrayLike<number>; declaredUnit: DeclaredCadLengthUnit }): Float64Array {
+  const { positions, matrixWorldElements, declaredUnit } = input;
+  if (!positions || !Number.isSafeInteger(positions.length) || positions.length < 3 || positions.length % 3 !== 0 || positions.length / 3 > 2_000_000) throw new Error('CAD positions must contain a bounded list of complete 3D vertices.');
+  if (!(declaredUnit in METRES_PER_UNIT)) throw new Error('A supported, explicitly declared CAD length unit is required.');
+  if (!matrixWorldElements || matrixWorldElements.length !== 16) throw new Error('CAD world transform must contain exactly 16 matrix elements.');
+  const e = Array.from(matrixWorldElements);
+  if (e.some((value) => typeof value !== 'number' || !Number.isFinite(value))) throw new Error('CAD world transform must contain only finite values.');
+  const tolerance = 1e-12;
+  if (Math.abs(e[3]) > tolerance || Math.abs(e[7]) > tolerance || Math.abs(e[11]) > tolerance || Math.abs(e[15] - 1) > tolerance) throw new Error('CAD world transform must be affine, not projective.');
+  const determinant = e[0] * (e[5] * e[10] - e[9] * e[6]) - e[4] * (e[1] * e[10] - e[9] * e[2]) + e[8] * (e[1] * e[6] - e[5] * e[2]);
+  if (!Number.isFinite(determinant) || Math.abs(determinant) <= 1e-15) throw new Error('CAD world transform must have a non-singular linear component.');
+  const factor = METRES_PER_UNIT[declaredUnit], output = new Float64Array(positions.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+    if (![x, y, z].every((value) => typeof value === 'number' && Number.isFinite(value))) throw new Error('CAD positions must contain only finite coordinates.');
+    const wx = (e[0] * x + e[4] * y + e[8] * z + e[12]) * factor;
+    const wy = (e[1] * x + e[5] * y + e[9] * z + e[13]) * factor;
+    const wz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * factor;
+    if (![wx, wy, wz].every(Number.isFinite)) throw new Error('CAD world transform produced non-finite metre coordinates.');
+    output[i] = wx; output[i + 1] = wy; output[i + 2] = wz;
+  }
+  return output;
+}
