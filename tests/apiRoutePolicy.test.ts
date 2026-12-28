@@ -30,10 +30,20 @@ testCase('every Express API route has an explicit access classification', () => 
 
 testCase('only health is classified public and all writes require a protected policy', () => {
   const entries = Object.entries(API_ROUTE_POLICY);
-  assert.deepEqual(entries.filter(([, access]) => access === 'public').map(([route]) => route), ['GET /health']);
+  assert.deepEqual(entries.filter(([, access]) => access === 'public').map(([route]) => route).sort(), [
+    'GET /api/auth/session',
+    'GET /health',
+    'POST /api/auth/login',
+    'POST /api/auth/logout',
+    'POST /api/auth/refresh',
+  ]);
   for (const [route, access] of entries) {
     if (/^(POST|PUT|PATCH|DELETE) /.test(route)) {
-      assert.notEqual(access, 'public', `${route} must never be public`);
+      if (route.startsWith('POST /api/auth/')) {
+        assert.equal(access, 'public', 'session bootstrap endpoints are public but must enforce same-origin checks and strict rate limits in their handlers');
+      } else {
+        assert.notEqual(access, 'public', `${route} must never be public`);
+      }
       assert.ok(['operator', 'admin', 'service-token', 'provider-webhook'].includes(access),
         `${route} requires an explicit protected write policy`);
     }
