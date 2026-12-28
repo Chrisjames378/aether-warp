@@ -36,3 +36,10 @@ This helper does not discover or verify the correct source unit, identify a trus
 `analyzeCadTriangleGeometry` now composes the explicit source-unit conversion and supplied column-major world transform with the triangle diagnostics in one call. It preserves indexed triangle topology, returns the transformed world-space metre coordinates alongside the measurements, and fails closed if either transform conversion or mesh analysis rejects the input.
 
 This closes the utility-level gap between the two primitives; it does not yet wire the result into the imported-mesh UI or spatial preflight. The CAD caller must still bind the unit and transform to trusted source provenance and prove that the matrix includes the complete parent-transform chain. The returned metrics remain geometric diagnostics, not floor, collision, walkability or safety findings.
+
+
+## Geometry-backed spatial preflight
+
+The imported-model spatial preflight now requires a checksum-verified FreeCAD metadata sidecar declaring metres and the supported glTF Y-up, right-handed frame before measuring walkable meshes. It extracts each referenced mesh's local position/index buffers, applies that mesh's complete supplied Three.js world matrix through `analyzeCadTriangleGeometry`, and compares the resulting world-space metre bounds with the authored walkable bounds.
+
+A walkable reference is blocked unless measured geometry exists, its bounds fit inside the authored envelope (20 mm screening tolerance), and its measured surface has nonzero area with at least 95% near-horizontal triangle area. The UI reports the measured area and horizontal fraction. This is only a conservative geometry screen: it does not establish floor continuity, slope suitability, structural support, collision clearance, accessibility, or safe navigation. Obstacles remain inventory-only and portal dimensions remain authored values; neither has a triangle-level collision/aperture test yet.
