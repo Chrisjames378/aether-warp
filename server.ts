@@ -896,9 +896,10 @@ async function startServer() {
   server.on('upgrade', (request, socket, head) => {
     void (async () => {
       let pathname = '/';
-      try { pathname = new URL(request.url || '/', `http://${request.headers.host}`).pathname; }
+      let requestUrl: URL;
+      try { requestUrl = new URL(request.url || '/', `http://${request.headers.host}`); pathname = requestUrl.pathname; }
       catch { socket.destroy(); return; }
-      if (pathname !== '/ws/telemetry') { socket.destroy(); return; }
+      if (pathname !== '/ws/telemetry' || requestUrl.search || requestUrl.hash) { socket.destroy(); return; }
       if (process.env.WORKSPACE_AUTH_ENFORCEMENT === 'true') {
         const decision = await authorizeWorkspaceWebSocketRequest({
           path: pathname,
