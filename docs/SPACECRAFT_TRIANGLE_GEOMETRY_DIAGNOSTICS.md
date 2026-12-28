@@ -24,3 +24,10 @@ The existing spatial preflight remains a hierarchy-reference and authored-envelo
 ## Spatial preflight completeness gate
 
 The metadata preflight now fails closed when the manifest omits all walkable-surface references, all obstacle mesh paths, or all portal-clearance records. An empty inventory is unknown coverage, not evidence that the spacecraft has no floors, obstacles or portals. Each omission is surfaced as a coverage issue and blocks the human-review-ready status. Populated references still require geometric validation; this completeness gate does not measure actual floor, obstacle or aperture geometry.
+
+
+## Explicit CAD unit and world-transform conversion
+
+`transformCadPositionsToMetres` provides a bounded conversion step for local CAD vertices. It requires an explicit declared unit (`m`, `cm`, `mm`, `in` or `ft`) and a finite, non-singular affine 4×4 world transform in column-major layout. It applies rotation, scale and translation before converting coordinates to metres. It rejects unsupported units, projective or singular transforms, non-finite inputs and oversized vertex arrays.
+
+This helper does not discover or verify the correct source unit, identify a trustworthy coordinate frame, or prove that the supplied matrix includes every parent transform. It is not automatically wired into imported-mesh preflight; callers must obtain the unit declaration and world matrix from controlled CAD provenance.
