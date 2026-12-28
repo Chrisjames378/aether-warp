@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { API_ROUTE_POLICY, type ApiRouteAccess } from './apiRoutePolicy';
+import { isAllowedWorkspaceOrigin } from './workspaceSession';
 import {
   isWorkspaceRoleAllowed,
   readBearerToken,
@@ -74,19 +75,7 @@ export async function authorizeWorkspaceWebSocketRequest(input: {
   if (input.path !== '/ws/telemetry') {
     return { status: 'deny', access: null, httpStatus: 404, reason: 'WebSocket route is not in the reviewed access inventory.' };
   }
-  if (!input.expectedOrigin || !input.origin) {
-    return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'A configured public origin and matching browser Origin are required.' };
-  }
-  let actualOrigin: URL, expectedOrigin: URL;
-  try {
-    actualOrigin = new URL(input.origin);
-    expectedOrigin = new URL(input.expectedOrigin);
-  } catch {
-    return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'WebSocket Origin is invalid.' };
-  }
-  const localHttp = expectedOrigin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(expectedOrigin.hostname);
-  if ((!localHttp && expectedOrigin.protocol !== 'https:') || actualOrigin.origin !== expectedOrigin.origin
-    || actualOrigin.username || actualOrigin.password || actualOrigin.pathname !== '/' || actualOrigin.search || actualOrigin.hash) {
+  if (!isAllowedWorkspaceOrigin(input.origin, input.expectedOrigin)) {
     return { status: 'deny', access: 'authenticated-read', httpStatus: 403, reason: 'WebSocket Origin does not match the configured public origin.' };
   }
   const cookieToken = readWorkspaceSessionCookie(input.cookieHeader);
