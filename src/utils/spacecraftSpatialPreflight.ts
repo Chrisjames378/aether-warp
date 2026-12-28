@@ -203,6 +203,7 @@ export function runSpatialPreflight(
     if (triangleIntersection) {
       return { meshPath, status: 'triangle-intersects-walkable-envelope' as const, minimumGapM: 0 };
     }
+    if (overlappingSurfaces.length > 0) return { meshPath, status: 'measured' as const, minimumGapM: null };
     const verticalGaps = manifest.walkableSurfaces.map((surface) => {
       const floor = surface.authoredBounds;
       if (bounds.max[0] <= floor.min.x || bounds.min[0] >= floor.max.x
