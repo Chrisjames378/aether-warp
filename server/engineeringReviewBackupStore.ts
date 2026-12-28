@@ -63,7 +63,8 @@ function sameAnchor(
   return left !== null
     && left.projectId === right.projectId
     && left.sequence === right.sequence
-    && left.checkpointDigest === right.checkpointDigest;
+    && left.checkpointDigest === right.checkpointDigest
+    && left.updatedAt === right.updatedAt;
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
