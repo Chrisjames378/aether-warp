@@ -21,6 +21,13 @@ test('route resolver handles exact, parameterized and query-bearing paths', () =
   assert.equal(resolveApiRouteAccess('GET', '/api/mission/status/extra'), null);
 });
 
+test('route resolver rejects encoded, backslash and duplicate-slash path aliases', () => {
+  assert.equal(resolveApiRouteAccess('GET', '/api\\\\mission\\\\status'), null);
+  assert.equal(resolveApiRouteAccess('GET', '/api%2fmission%2fstatus'), null);
+  assert.equal(resolveApiRouteAccess('GET', '/api//mission/status'), null);
+  assert.equal(resolveApiRouteAccess('GET', 'https://example.test/api/mission/status'), null);
+});
+
 test('public and dedicated service-token routes are delegated without user-token confusion', async () => {
   assert.deepEqual(await authorizeWorkspaceApiRequest({ method: 'GET', path: '/health' }), { status: 'allow', access: 'public' });
   assert.deepEqual(await authorizeWorkspaceApiRequest({ method: 'GET', path: '/api/model-call-telemetry' }), { status: 'delegated', access: 'service-token' });
