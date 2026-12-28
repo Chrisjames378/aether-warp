@@ -111,6 +111,7 @@ import { applyHttpSecurityHeaders } from './server/httpSecurityHeaders';
 import { authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddleware, readWorkspaceSessionCookie } from './server/workspaceAuthorization';
 import { verifySupabaseAccessToken } from './server/supabaseAuth';
 import {
+  clearWorkspaceAccessCookie,
   clearWorkspaceSessionCookies,
   isAllowedWorkspaceOrigin,
   readWorkspaceRefreshCookie,
@@ -1044,7 +1045,7 @@ async function startServer() {
     const accessToken = readWorkspaceSessionCookie(req.get('cookie'));
     if (!accessToken) { res.json({ authenticated: false }); return; }
     const identity = await verifySupabaseAccessToken(accessToken, workspaceAuthConfig);
-    if (!identity) { res.setHeader('Set-Cookie', clearWorkspaceSessionCookies(secureWorkspaceCookies)); res.json({ authenticated: false }); return; }
+    if (!identity) { res.setHeader('Set-Cookie', clearWorkspaceAccessCookie(secureWorkspaceCookies)); res.json({ authenticated: false }); return; }
     res.json({ authenticated: true, userId: identity.userId, role: identity.role });
   });
 
