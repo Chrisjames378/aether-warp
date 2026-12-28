@@ -10,6 +10,7 @@ export interface SweptCorridorRoute {
 }
 export interface SweptCorridorManifest {
   schemaVersion: 1;
+  coordinateFrame: { id: string; originDescription: string; xAxisDirection: string; yAxisDirection: string; zAxisDirection: string; handedness: 'right' | 'left'; units: 'm' };
   modelBinding: { fileName: string; byteLength: number; sha256: string; digestAlgorithm: 'SHA-256' };
   routes: SweptCorridorRoute[];
 }
@@ -26,6 +27,8 @@ const finiteVec=(v:unknown):v is Vec3M=>Array.isArray(v)&&v.length===3&&v.every(
 /** Validate a route plan whose coordinates are explicitly world-space metres. */
 export function validateSweptCorridorManifest(value:unknown):SweptCorridorManifest {
   if(!isRecord(value)||value.schemaVersion!==1||!isRecord(value.modelBinding)) throw new Error('Swept corridor manifest requires schemaVersion 1 and an exact model binding.');
+  const frame=value.coordinateFrame;
+  if(!isRecord(frame)||!validId(frame.id)||!validId(frame.originDescription)||!validId(frame.xAxisDirection)||!validId(frame.yAxisDirection)||!validId(frame.zAxisDirection)||!['right','left'].includes(String(frame.handedness))||frame.units!=='m') throw new Error('Swept corridor manifest requires an explicit metre coordinate frame, origin, axes and handedness.');
   const b=value.modelBinding;
   if(!validId(b.fileName)||!Number.isSafeInteger(b.byteLength)||(b.byteLength as number)<=0||b.digestAlgorithm!=='SHA-256'||typeof b.sha256!=='string'||! /^[a-f0-9]{64}$/.test(b.sha256)) throw new Error('Swept corridor model binding is invalid.');
   if(!Array.isArray(value.routes)||value.routes.length<1||value.routes.length>500) throw new Error('Swept corridor manifest must contain 1–500 routes.');
@@ -38,7 +41,7 @@ export function validateSweptCorridorManifest(value:unknown):SweptCorridorManife
     if(item.sampleSpacingM!==undefined&&(typeof item.sampleSpacingM!=='number'||!Number.isFinite(item.sampleSpacingM)||item.sampleSpacingM<=0)) throw new Error(`Corridor route ${item.id} has invalid sample spacing.`);
     return {id:item.id,startM:item.startM,endM:item.endM,radiusM:item.radiusM,...(item.sampleSpacingM===undefined?{}:{sampleSpacingM:item.sampleSpacingM}),obstacleMeshPaths:[...item.obstacleMeshPaths]};
   });
-  return {schemaVersion:1,modelBinding:{fileName:b.fileName,byteLength:b.byteLength as number,sha256:b.sha256,digestAlgorithm:'SHA-256'},routes};
+  return {schemaVersion:1,coordinateFrame:{id:frame.id,originDescription:frame.originDescription,xAxisDirection:frame.xAxisDirection,yAxisDirection:frame.yAxisDirection,zAxisDirection:frame.zAxisDirection,handedness:frame.handedness as 'right'|'left',units:'m'},modelBinding:{fileName:b.fileName,byteLength:b.byteLength as number,sha256:b.sha256,digestAlgorithm:'SHA-256'},routes};
 }
 export function verifySweptCorridorModelBinding(manifest:SweptCorridorManifest,model:{fileName:string;byteLength:number;sha256:string}):void {
   const b=manifest.modelBinding;
