@@ -112,6 +112,7 @@ import { authorizeWorkspaceWebSocketRequest, createWorkspaceAuthorizationMiddlew
 import { verifySupabaseAccessToken } from './server/supabaseAuth';
 import {
   clearWorkspaceSessionCookies,
+  isAllowedWorkspaceOrigin,
   readWorkspaceRefreshCookie,
   requestSupabasePasswordGrant,
   requestSupabaseRefreshGrant,
@@ -963,18 +964,7 @@ async function startServer() {
     : undefined;
   const workspacePublicOrigin = process.env.AETHER_PUBLIC_ORIGIN;
   const workspaceAuthRateLimiter = new BoundedRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxKeys: 5_000 });
-  const isTrustedWorkspaceOrigin = (req: Request): boolean => {
-    if (!workspacePublicOrigin) return false;
-    try {
-      const expected = new URL(workspacePublicOrigin);
-      const actual = new URL(req.get('origin') ?? '');
-      const localHttp = expected.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(expected.hostname);
-      return (expected.protocol === 'https:' || localHttp)
-        && expected.origin === workspacePublicOrigin.replace(/\\/$/, '')
-        && actual.origin === expected.origin
-        && !actual.username && !actual.password && actual.pathname === '/' && !actual.search && !actual.hash;
-    } catch { return false; }
-  };
+  const isTrustedWorkspaceOrigin = (req: Request): boolean => isAllowedWorkspaceOrigin(req.get('origin'), workspacePublicOrigin);
   const secureWorkspaceCookies = Boolean(workspacePublicOrigin?.startsWith('https://'));
   app.use('/api', createWorkspaceAuthorizationMiddleware({
     enabled: workspaceAuthEnabled,
