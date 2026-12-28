@@ -31,6 +31,16 @@ test('public and dedicated service-token routes are delegated without user-token
   assert.deepEqual(await authorizeWorkspaceApiRequest({ method: 'GET', path: '/api/model-call-telemetry' }), { status: 'delegated', access: 'service-token' });
 });
 
+test('protected API routes accept a verified HttpOnly access cookie', async () => {
+  const decision = await authorizeWorkspaceApiRequest({
+    method: 'GET', path: '/api/mission/status',
+    cookieHeader: 'theme=dark; aether_access_token=operator-token',
+    authConfig, fetcher,
+  });
+  assert.equal(decision.status, 'allow');
+  if (decision.status === 'allow') assert.equal(decision.identity?.userId, '123e4567-e89b-42d3-a456-426614174000');
+});
+
 test('protected routes fail closed for missing configuration and missing bearer tokens', async () => {
   const missingToken = await authorizeWorkspaceApiRequest({ method: 'GET', path: '/api/mission/status', authConfig });
   assert.equal(missingToken.status, 'deny');
