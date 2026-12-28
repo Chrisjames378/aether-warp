@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aether-warp-agent-journal",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AGENT_CYCLE_JOURNAL",
+        "class_name": "AgentCycleJournalObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["AgentCycleJournalObject"]
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

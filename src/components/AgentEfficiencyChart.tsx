@@ -29,6 +29,16 @@ const SHORT_ROLE_NAMES: Record<AgentRole, string> = {
   'Flight Ops Surgeon': 'Surgeon',
   'Interstellar Diplomat': 'Diplomat',
   'Fleet Safety Officer': 'Safety',
+  'Cryobiology Research': 'CryoBio',
+  'Organ Preservation Engineer': 'OrgPres',
+  'Rewarming Systems Engineer': 'Rewarm',
+  'Radiation Biology Specialist': 'RadBio',
+  'Life Support Reliability Engineer': 'LifeSupp',
+  'Cryosleep Red-Team': 'CryoCrit',
+  'Orbital Mechanics Specialist': 'Orbit',
+  'Propulsion & Fuel Analyst': 'Fuel',
+  'Spacecraft Systems Integrator': 'Systems',
+  'CAD Manufacturing Engineer': 'CAD Mfg',
 };
 
 interface AgentMetricPoint {

@@ -52,6 +52,10 @@ export const STAR_SYSTEMS: StarSystem[] = [
 export type HybridStrategy = 'eco' | 'balanced' | 'rigor' | 'custom';
 
 export type HybridModelId =
+  | 'openai-gpt-6.3-astra'
+  | 'openai-gpt-6.2-sol'
+  | 'openai-gpt-6.1-terra'
+  | 'openai-gpt-6-luna'
   | 'openai-gpt-4o-mini'
   | 'openai-gpt-4.1-mini'
   | 'openai-gpt-4o'
@@ -67,12 +71,14 @@ export type HybridModelId =
   | 'xai-grok-3-mini'
   | 'cohere-command-r-plus'
   | 'together-mixtral-8x22b'
-  | 'gemini-3.1-flash-lite'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
   | 'gemini-4-hydrogen-low'
   | 'gemini-4-hydrogen-medium'
   | 'gemini-4-hydrogen-high'
   | 'gemini-4-hydrogen-xhigh'
   | 'gemini-4-neon'
+  | 'gemini-helium'
   | 'gemini-4-carbon'
   | 'gemini-4-argon'
   | 'ollama-local'
@@ -113,7 +119,17 @@ export type AgentRole =
   | 'Materials Scientist'
   | 'Flight Ops Surgeon'
   | 'Interstellar Diplomat'
-  | 'Fleet Safety Officer';
+  | 'Fleet Safety Officer'
+  | 'Cryobiology Research'
+  | 'Organ Preservation Engineer'
+  | 'Rewarming Systems Engineer'
+  | 'Radiation Biology Specialist'
+  | 'Life Support Reliability Engineer'
+  | 'Cryosleep Red-Team'
+  | 'Orbital Mechanics Specialist'
+  | 'Propulsion & Fuel Analyst'
+  | 'Spacecraft Systems Integrator'
+  | 'CAD Manufacturing Engineer';
 
 export const AGENT_ROLES: AgentRole[] = [
   'Mission Planner',
@@ -129,6 +145,16 @@ export const AGENT_ROLES: AgentRole[] = [
   'Flight Ops Surgeon',
   'Interstellar Diplomat',
   'Fleet Safety Officer',
+  'Cryobiology Research',
+  'Organ Preservation Engineer',
+  'Rewarming Systems Engineer',
+  'Radiation Biology Specialist',
+  'Life Support Reliability Engineer',
+  'Cryosleep Red-Team',
+  'Orbital Mechanics Specialist',
+  'Propulsion & Fuel Analyst',
+  'Spacecraft Systems Integrator',
+  'CAD Manufacturing Engineer',
 ];
 
 export const AGENT_ROLE_METADATA: Record<
@@ -213,6 +239,56 @@ export const AGENT_ROLE_METADATA: Record<
     defaultPrompt:
       'Evaluate cycle safety margins and return a JSON go/no-go verdict.',
   },
+  'Cryobiology Research': {
+    code: 'CRY-14',
+    specialty: 'Comparative cryobiology evidence synthesis',
+    defaultPrompt: 'Map peer-reviewed hibernation biology and preservation evidence; separate adjacent science from demonstrated human capability.',
+  },
+  'Organ Preservation Engineer': {
+    code: 'ORG-15',
+    specialty: 'Whole-organ preservation and injury mechanisms',
+    defaultPrompt: 'Assess organ-specific preservation evidence and recovery outcomes; do not extrapolate isolated-organ results to whole-human cryosleep.',
+  },
+  'Rewarming Systems Engineer': {
+    code: 'RWM-16',
+    specialty: 'Thermal recovery modelling and control',
+    defaultPrompt: 'Model heat transfer and recovery-system requirements; identify unvalidated assumptions; do not propose human treatment protocols.',
+  },
+  'Radiation Biology Specialist': {
+    code: 'RAD-17',
+    specialty: 'Space radiation transport and biological risk',
+    defaultPrompt: 'Evaluate radiation exposure and biological evidence with uncertainty; distinguish shielding calculations from validated risk reduction.',
+  },
+  'Life Support Reliability Engineer': {
+    code: 'LSS-18',
+    specialty: 'Fault-tolerant crew support and monitoring',
+    defaultPrompt: 'Design redundant conceptual monitoring, power, thermal and life-support architectures; test failure modes.',
+  },
+  'Cryosleep Red-Team': {
+    code: 'CRT-19',
+    specialty: 'Independent cryosleep falsification and safety review',
+    defaultPrompt: 'Actively seek evidence that proposed cryosleep concepts fail; challenge reversibility, organ injury, neurological outcomes and recovery. Never rubber-stamp.',
+  },
+  'Orbital Mechanics Specialist': {
+    code: 'ORB-20',
+    specialty: 'Trajectory propagation and orbital manoeuvre analysis',
+    defaultPrompt: 'Check coordinate frames, gravitational models, orbital elements, manoeuvre budgets and numerical convergence.',
+  },
+  'Propulsion & Fuel Analyst': {
+    code: 'FUE-21',
+    specialty: 'Propellant mass flow, thrust and mission fuel budgets',
+    defaultPrompt: 'Independently calculate thrust, specific impulse, mass flow, delta-v and fuel margins; identify engine assumptions.',
+  },
+  'Spacecraft Systems Integrator': {
+    code: 'SYS-22',
+    specialty: 'Cross-subsystem architecture and interface control',
+    defaultPrompt: 'Reconcile structures, propulsion, power, thermal, avionics and crew systems; surface interface conflicts and budgets.',
+  },
+  'CAD Manufacturing Engineer': {
+    code: 'MFG-23',
+    specialty: 'Parametric CAD, tolerances and manufacturability',
+    defaultPrompt: 'Turn requirements into traceable CAD component specifications and manufacturing questions; do not imply geometry is qualified.',
+  },
 };
 
 export interface HybridModelDescriptor {
@@ -225,6 +301,27 @@ export interface HybridModelDescriptor {
   description: string;
   available: boolean;
   offline?: boolean;
+  lifecycle?: 'current' | 'legacy' | 'preview';
+  availabilityState?:
+    | 'offline'
+    | 'credential-missing'
+    | 'configured-unverified'
+    | 'model-verified'
+    | 'model-unavailable'
+    | 'credential-rejected';
+  inputUsdPerMillion?: number;
+  outputUsdPerMillion?: number;
+  cachedInputUsdPerMillion?: number;
+  longContextThresholdTokens?: number;
+  longInputUsdPerMillion?: number;
+  longOutputUsdPerMillion?: number;
+  longCachedInputUsdPerMillion?: number;
+  maxInputTokens?: number;
+  pricingSource?: string;
+  pricingVerifiedAt?: string;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  capabilities?: string[];
 }
 
 export interface AgentLogEntry {
@@ -238,6 +335,8 @@ export interface AgentLogEntry {
   tokens: number;
   costUsd: number;
   costNzd: number;
+  toolsAvailable?: string[];
+  nativeToolsExecuted?: string[];
   error?: boolean;
 }
 
@@ -378,13 +477,6 @@ export interface ScienceGroundingRecord {
   fetchedAt: string;
 }
 
-export interface SubscriptionRecord {
-  status: 'ACTIVE' | 'PAUSED';
-  planId: string;
-  planName: string;
-  updatedAt: string;
-}
-
 export interface RoutingDecision {
   classifierModel: string;
   complexityTier: TaskComplexityTier;
@@ -436,13 +528,33 @@ export interface OutreachDispatchRecord {
   createdAt: string;
 }
 
+export type IntegrationHealthState =
+  | 'disabled'
+  | 'missing-config'
+  | 'configured-unverified'
+  | 'healthy'
+  | 'stale'
+  | 'degraded'
+  | 'blocked';
+
+export type IntegrationVerification = 'not-run' | 'passed' | 'failed';
+
 export interface IntegrationStatusItem {
   id: string;
   name: string;
-  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'Billing' | 'AI Fleet';
+  category: 'Science Feed' | 'Persistence' | 'Webhook' | 'AI Fleet' | 'Platform';
   configured: boolean;
   mode: string;
   detail: string;
+  healthState?: IntegrationHealthState;
+  verification?: IntegrationVerification;
+  healthDetail?: string;
+  lastVerifiedAt?: string | null;
+  agentRole?: string;
+  capabilities?: string[];
+  approvalBoundary?: string;
+  connectionScope?: string;
+  runtimeIntegrated?: boolean;
 }
 
 export interface ScheduledCycleSlot {
@@ -480,13 +592,22 @@ export interface MissionSnapshot {
   scienceGrounding: ScienceGroundingRecord | null;
   telemetry: WarpTelemetry;
   telemetryHistory: TelemetryHistoryPoint[];
-  activeSubscriptions: Record<string, SubscriptionRecord>;
   outreachDispatches: OutreachDispatchRecord[];
   customStars?: StarSystem[];
   spaceWeather?: SpaceWeatherSnapshot | null;
   flightState?: LiveFlightState;
   alerts?: AlertEvent[];
   routePlan?: MultiLegRoutePlan | null;
+  agentCycleJournal?: Array<{
+    cycleId: string;
+    status: 'running' | 'completed' | 'failed' | 'interrupted';
+    startedAt: string;
+    updatedAt: string;
+    completedStages: string[];
+    activeStage: string | null;
+    lastError?: string;
+    recoveredAt?: string;
+  }>;
 }
 
 export interface HybridConsensusResult {
@@ -552,6 +673,25 @@ export interface FleetDeployReport {
   warnings: string[];
 }
 
+export interface AgentWorkflowBudgetUsage {
+  totalTokens: number;
+  toolCalls: number;
+  costUsd: number;
+}
+
+export interface AgentWorkflowBudgetSnapshot {
+  limits: {
+    maxTotalTokens: number;
+    maxToolCalls: number;
+    maxCostUsd: number;
+  };
+  committed: AgentWorkflowBudgetUsage;
+  reserved: AgentWorkflowBudgetUsage;
+  remaining: AgentWorkflowBudgetUsage;
+  exhausted: boolean;
+  activeReservations: number;
+}
+
 export interface EnsembleRunResult {
   role: AgentRole;
   prompt: string;
@@ -566,6 +706,8 @@ export interface EnsembleRunResult {
     tokens: number;
     latencyMs: number;
     costUsd: number;
+    toolsAvailable?: string[];
+    nativeToolsExecuted?: string[];
   };
   verifier: {
     modelId: HybridModelId;
@@ -578,6 +720,7 @@ export interface EnsembleRunResult {
   totalCostUsd: number;
   totalCostNzd: number;
   timestamp: string;
+  workflowBudget?: AgentWorkflowBudgetSnapshot;
 }
 
 export interface AgentDispatchResult {
@@ -590,6 +733,7 @@ export interface AgentDispatchResult {
   costUsd: number;
   costNzd: number;
   toolsUsed: string[];
+  nativeToolsExecuted?: string[];
   memoryDepth: number;
   log?: AgentLogEntry;
   timestamp: string;

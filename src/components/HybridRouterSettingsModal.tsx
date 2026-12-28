@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   HybridModelDescriptor,
   HybridStrategy,
-  SubscriptionRecord,
   USD_TO_NZD,
 } from '../shared/warpTypes';
-import { Cpu, CreditCard, Lock, ShieldAlert, X } from 'lucide-react';
+import { Cpu, Lock, ShieldAlert, X } from 'lucide-react';
 
-interface BillingModalProps {
+interface HybridRouterSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   routingStrategy: HybridStrategy;
@@ -15,7 +14,6 @@ interface BillingModalProps {
   autopilot24x7: boolean;
   cycleIntervalSeconds: number;
   models: HybridModelDescriptor[];
-  activeSubscriptions: Record<string, SubscriptionRecord>;
   onSaveSettings: (
     strategy: HybridStrategy,
     budgetUsd: number,
@@ -24,7 +22,7 @@ interface BillingModalProps {
   ) => Promise<void>;
 }
 
-export function BillingModal({
+export function HybridRouterSettingsModal({
   isOpen,
   onClose,
   routingStrategy,
@@ -32,11 +30,8 @@ export function BillingModal({
   autopilot24x7,
   cycleIntervalSeconds,
   models,
-  activeSubscriptions,
   onSaveSettings,
-}: BillingModalProps) {
-  const [tab, setTab] = useState<'hybrid' | 'billing'>('hybrid');
-  const [currency, setCurrency] = useState<'NZD' | 'USD'>('NZD');
+}: HybridRouterSettingsModalProps) {
 
   const [draftStrategy, setDraftStrategy] = useState<HybridStrategy>(routingStrategy);
   const [draftBudgetUsd, setDraftBudgetUsd] = useState(budgetUsd);
@@ -56,8 +51,6 @@ export function BillingModal({
   }, [isOpen, routingStrategy, budgetUsd, autopilot24x7, cycleIntervalSeconds]);
 
   if (!isOpen) return null;
-
-  const subEntries = Object.entries(activeSubscriptions);
 
   const handleSave = async () => {
     setSaving(true);
@@ -101,66 +94,6 @@ export function BillingModal({
           </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-slate-800 bg-[#070b17] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('hybrid')}
-              className={`px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 whitespace-nowrap transition-colors ${
-                tab === 'hybrid'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'bg-[#0b1120] text-slate-400 border border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>OpenAI &amp; Hybrid Router</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('billing')}
-              className={`px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-2 whitespace-nowrap transition-colors ${
-                tab === 'billing'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                  : 'bg-[#0b1120] text-slate-400 border border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Webhook Billing Ledger</span>
-            </button>
-          </div>
-
-          {tab === 'billing' && (
-            <div className="flex items-center gap-1 bg-[#0b1120] p-1 rounded-lg border border-slate-800">
-              <span className="text-[11px] font-mono text-slate-400 px-2">
-                Display:
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrency('NZD')}
-                className={`px-3 py-1 rounded text-xs font-mono font-semibold ${
-                  currency === 'NZD'
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                NZD ($)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrency('USD')}
-                className={`px-3 py-1 rounded text-xs font-mono font-semibold ${
-                  currency === 'USD'
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                USD ($)
-              </button>
-            </div>
-          )}
-        </div>
-
         <div className="p-6 max-h-[75vh] overflow-y-auto">
           {modalError && (
             <div className="mb-4 p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 font-mono">
@@ -168,7 +101,7 @@ export function BillingModal({
             </div>
           )}
 
-          {tab === 'hybrid' && (
+
             <div className="space-y-5">
               <div className="p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 flex items-start gap-3 text-xs text-slate-300">
                 <Lock className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
@@ -354,77 +287,6 @@ export function BillingModal({
                 </button>
               </div>
             </div>
-          )}
-
-          {tab === 'billing' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-slate-200 font-semibold">
-                    Verified PayPal Subscription Records
-                  </span>
-                  <span className="text-slate-400 tabular-nums">
-                    FX Reference: 1.00 USD = {USD_TO_NZD.toFixed(2)} NZD
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Subscription status is populated exclusively by signed PayPal webhook events delivered to <code className="text-cyan-300">/api/billing/paypal-webhook</code> (verified via server secret <code className="text-cyan-300">PAYPAL_WEBHOOK_SECRET</code>).
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-[#0b1120] border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-200">
-                    Active Daily Spend Cap ({currency})
-                  </span>
-                  <span className="font-mono font-bold text-cyan-300 tabular-nums">
-                    {currency === 'NZD'
-                      ? `$${(draftBudgetUsd * USD_TO_NZD).toFixed(2)} NZD / day`
-                      : `$${draftBudgetUsd.toFixed(2)} USD / day`}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400">
-                  Real API token expenditure is metered per live request and halts autonomous dispatch immediately once the cap is reached.
-                </p>
-              </div>
-
-              {subEntries.length === 0 ? (
-                <div className="p-6 rounded-xl bg-[#0b1120] border border-slate-800 text-center space-y-1.5">
-                  <p className="text-xs font-mono text-slate-300">
-                    No external PayPal webhook subscription events recorded yet.
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Running directly on your server-side AI provider secrets with zero simulated billing records.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {subEntries.map(([subId, record]) => (
-                    <div
-                      key={subId}
-                      className="p-3.5 rounded-xl bg-[#0b1120] border border-slate-800 flex items-center justify-between gap-3 text-xs font-mono"
-                    >
-                      <div>
-                        <p className="text-slate-200 font-semibold">{record.planName}</p>
-                        <p className="text-slate-400 text-[11px]">
-                          Sub ID: {subId} · Updated {record.updatedAt.slice(0, 19)} UTC
-                        </p>
-                      </div>
-                      <span
-                        className={
-                          record.status === 'ACTIVE'
-                            ? 'text-emerald-400 font-semibold'
-                            : 'text-amber-300 font-semibold'
-                        }
-                      >
-                        {record.status}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>
