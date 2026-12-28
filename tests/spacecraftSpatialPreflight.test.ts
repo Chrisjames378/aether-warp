@@ -124,3 +124,18 @@ test('spatial preflight blocks obstacle bounds intersecting an authored walkable
   assert.equal(result.obstacleGeometry[0].status, 'intersects-walkable-envelope');
   assert.equal(result.status, 'blocked');
 });
+
+test('spatial preflight does not claim a measured gap when broad bounds overlap but triangles miss', () => {
+  const manifest = validateSpatialPreflightManifest(sample);
+  const positions = [3.9,0.05,6.2, 4.2,0.05,5.9, 4.2,0.05,6.2];
+  const evidence = new Map([
+    ...floorEvidence,
+    ['Deck 01 / Equipment rack', { diagnostics: analyzeTriangleGeometry({ positions }), worldPositionsM: new Float64Array(positions) }],
+  ]);
+  const result = runSpatialPreflight(manifest, [
+    { path: 'Deck 01 / Crew floor' }, { path: 'Deck 01 / Equipment rack' }, { path: 'Deck 01 / Hatch 01' },
+  ], evidence);
+  assert.equal(result.obstacleGeometry[0].status, 'measured');
+  assert.equal(result.obstacleGeometry[0].minimumGapM, null);
+  assert.equal(result.status, 'ready-for-human-review');
+});
