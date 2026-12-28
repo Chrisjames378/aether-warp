@@ -15,7 +15,7 @@ test('validates route manifest and exact model revision binding',()=>{
 
 test('rejects duplicate route IDs, empty obstacle coverage and invalid dimensions',()=>{
  assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:frame,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:[]}] }),/obstacle mesh paths/);
- assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']},{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']}] }),/Duplicate corridor route/);
+ assert.throws(()=>validateSweptCorridorManifest({schemaVersion:1,coordinateFrame:frame,modelBinding:binding,routes:[{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']},{id:'x',startM:[0,0,0],endM:[1,0,0],radiusM:1,obstacleMeshPaths:['w']}] }),/Duplicate corridor route/);
 });
 
 test('route evaluation distinguishes collision, complete clearance and missing geometry',()=>{
