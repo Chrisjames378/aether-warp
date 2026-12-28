@@ -44,6 +44,7 @@ export interface SpatialPreflightResult {
     widthMarginM: number;
     heightMarginM: number;
   }>;
+  coverageIssues: string[];
   limitations: string[];
 }
 
@@ -172,7 +173,11 @@ export function runSpatialPreflight(
       heightMarginM,
     };
   });
-  const blocked = missingWalkableSurfacePaths.length > 0 || missingObstaclePaths.length > 0
+  const coverageIssues: string[] = [];
+  if (manifest.walkableSurfaces.length === 0) coverageIssues.push('No walkable-surface references were supplied; floor coverage is unknown.');
+  if (manifest.obstacleMeshPaths.length === 0) coverageIssues.push('No obstacle inventory was supplied; obstacle coverage is unknown.');
+  if (manifest.portalClearances.length === 0) coverageIssues.push('No portal-clearance records were supplied; egress geometry coverage is unknown.');
+  const blocked = coverageIssues.length > 0 || missingWalkableSurfacePaths.length > 0 || missingObstaclePaths.length > 0
     || portals.some((portal) => portal.geometryStatus === 'missing' || portal.clearanceStatus === 'below-authored-envelope');
   return {
     status: blocked ? 'blocked' : 'ready-for-human-review',
@@ -181,6 +186,7 @@ export function runSpatialPreflight(
     matchedObstaclePaths,
     missingObstaclePaths,
     portals,
+    coverageIssues,
     limitations: [
       'A matched walkable-surface path does not prove that the mesh contains a continuous, level or load-bearing floor.',
       'Authored bounds are not extracted floor polygons or navigable volumes.',
